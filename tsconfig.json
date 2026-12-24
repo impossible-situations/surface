@@ -10,6 +10,6 @@
     "types": [],
     "paths": { "@surface/*": ["./crates/surface/runtime/core/*", "./crates/surface/runtime/behaviours/*"] }
   },
-  "include": ["crates/surface/runtime/**/*.ts", "crates/surface-kit/**/*.ts", "tests/apps/*/app/**/*.ts", "examples/*/app/**/*.ts", "site/**/*.ts", "template/**/*.ts"],
+  "include": ["crates/surface/runtime/**/*.ts", "crates/surface-kit/**/*.ts", "tests/apps/*/app/**/*.ts", "examples/*/app/**/*.ts", "site/**/*.ts"],
   "exclude": ["**/build", "**/target"]
 }
