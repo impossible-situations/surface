@@ -154,9 +154,25 @@ impl P {
         }
         Ok(l)
     }
+    fn args(&mut self) -> R<Vec<Expr>> {
+        let mut a = vec![];
+        while !self.op(")") {
+            a.push(self.cond()?);
+            if !self.op(",") {
+                self.need(")")?;
+                break;
+            }
+        }
+        Ok(a)
+    }
     fn un(&mut self) -> R<Expr> {
         if self.op("!") {
             return Ok(Expr::Not(self.un()?.into()));
+        }
+        if let (Some(Tok::Op("-")), Some(Tok::Int(n))) = (self.t.get(self.i), self.t.get(self.i + 1)) {
+            let e = Expr::Int(-n);
+            self.i += 2;
+            return Ok(e);
         }
         let mut e = match self.t.get(self.i).cloned() {
             Some(Tok::Str(s)) => {
@@ -187,15 +203,7 @@ impl P {
             let Some(Tok::Id(n)) = self.t.get(self.i).cloned() else { return err("expected a field after `.`") };
             self.i += 1;
             if self.op("(") {
-                let mut a = vec![];
-                while !self.op(")") {
-                    a.push(self.cond()?);
-                    if !self.op(",") {
-                        self.need(")")?;
-                        break;
-                    }
-                }
-                e = Expr::Call(e.into(), n, a);
+                e = Expr::Call(e.into(), n, self.args()?);
             } else if let Expr::Path(p) = &mut e {
                 p.push(n)
             } else {
@@ -206,49 +214,30 @@ impl P {
     }
 }
 
+fn whole<T>(t: &[Tok], read: impl FnOnce(&mut P) -> R<T>) -> R<T> {
+    let mut p = P { t: t.to_vec(), i: 0 };
+    let x = read(&mut p)?;
+    if p.i < t.len() { err("there is more after the end of the expression") } else { Ok(x) }
+}
+
 pub fn parse(s: &str) -> R<Expr> {
-    let mut p = P { t: lex(s)?, i: 0 };
-    let e = p.cond()?;
-    if p.i < p.t.len() {
-        return err(format!("`{s}` has text after its end"));
-    }
-    Ok(e)
+    whole(&lex(s)?, P::cond)
 }
 
 pub fn parse_act(s: &str) -> R<Act> {
     let t = lex(s)?;
     if let (Some(Tok::Id(f)), Some(Tok::Op("("))) = (t.first(), t.get(1)) {
-        let mut p = P { i: 2, t: t.clone() };
-        let mut a = vec![];
-        while !p.op(")") {
-            a.push(p.cond()?);
-            if !p.op(",") {
-                p.need(")")?;
-                break;
-            }
-        }
-        return Ok(Act::Own(f.clone(), a));
+        return Ok(Act::Own(f.clone(), whole(&t[2..], P::args)?));
     }
     if let Some(k) = t.iter().position(|x| *x == Tok::Op("=")) {
-        let l = P { t: t[..k].to_vec(), i: 0 }.cond()?;
-        let r = P { t: t[k + 1..].to_vec(), i: 0 }.cond()?;
-        return Ok(Act::Set(l, r));
+        return Ok(Act::Set(whole(&t[..k], P::cond)?, whole(&t[k + 1..], P::cond)?));
     }
-    let neg = matches!(t.as_slice(), [.., Tok::Op("-"), Tok::Int(_), Tok::Op(")")]);
-    let t: Vec<Tok> = if neg {
-        let mut t = t;
-        let n = t.len();
-        t.remove(n - 3);
-        t
-    } else {
-        t
-    };
-    match (P { t, i: 0 }).cond()? {
+    match whole(&t, P::cond)? {
         Expr::Call(l, m, mut a) => match (m.as_str(), a.len()) {
             ("push", 0) => Ok(Act::Push(*l)),
             ("remove", 1) => Ok(Act::Remove(*l, a.remove(0))),
             ("move", 2) => match a.pop() {
-                Some(Expr::Int(n)) => Ok(Act::Move(*l, a.remove(0), if neg { -n } else { n })),
+                Some(Expr::Int(n)) => Ok(Act::Move(*l, a.remove(0), n)),
                 _ => err("move takes an item and a whole number"),
             },
             _ => Err((
@@ -261,6 +250,13 @@ pub fn parse_act(s: &str) -> R<Act> {
             Some("write `path = value`, or call push(), remove(item) or move(item, n)".into()),
         )),
     }
+}
+
+pub(crate) fn on_the_server(t: &Ty) -> (String, Option<String>) {
+    (
+        format!("{} is written for the reader on the server, so a live view cannot print it", t.name()),
+        Some("keep it out of the `live` list".into()),
+    )
 }
 
 pub struct Env {
@@ -322,7 +318,12 @@ impl Env {
                 (Ty::List(_), "len", 0) => Ty::Int,
                 (Ty::List(_) | Ty::Str | Ty::View | Ty::Wrong, "is_empty", 0) => Ty::Bool,
                 (Ty::Str, "trim", 0) => Ty::Str,
-                (Ty::Moment, "ago" | "date" | "time" | "usual" | "day" | "short", 0) => Ty::Str,
+                (t @ Ty::Moment, "ago" | "date" | "time" | "usual" | "day" | "short", 0) => {
+                    if self.live(x)? {
+                        return Err(on_the_server(&t));
+                    }
+                    Ty::Str
+                }
                 (Ty::Wrong, "at", 1) => { self.want(&a[0], &Ty::Str)?; Ty::Str }
                 (Ty::Int, "count", 2) => { self.want(&a[0], &Ty::Str)?; self.want(&a[1], &Ty::Str)?; Ty::Str }
                 (Ty::List(t), "contains", 1) => { self.want(&a[0], &t)?; Ty::Bool }
@@ -639,6 +640,7 @@ pub fn js(e: &Expr) -> String {
     let q = |s: &str| serde_json::to_string(s).unwrap();
     match e {
         Expr::Str(s) => q(s),
+        Expr::Int(n) if *n < 0 => format!("({n})"),
         Expr::Int(n) => n.to_string(),
         Expr::Bool(b) => b.to_string(),
         Expr::Path(p) => p.join("."),

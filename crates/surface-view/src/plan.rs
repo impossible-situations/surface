@@ -468,14 +468,7 @@ impl<'a> Comp<'a> {
                 let (t, live) = (self.try_(pos, env.ty(x))?, self.try_(pos, env.live(x))?);
                 let form = match t {
                     Ty::Moment | Ty::Money if live => {
-                        self.fault(
-                            pos,
-                            "reader",
-                            (
-                                format!("{} is written for the reader on the server, so a live view cannot print it", t.name()),
-                                Some("keep it out of the `live` list".into()),
-                            ),
-                        );
+                        self.fault(pos, "reader", expr::on_the_server(&t));
                         return None;
                     }
                     Ty::Moment => Form::Moment(if mode == Mode::Reader { Look::Usual } else { Look::Iso }),

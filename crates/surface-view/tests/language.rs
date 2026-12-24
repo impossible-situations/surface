@@ -198,6 +198,24 @@ fn money_and_times_compare_only_where_that_means_something() {
 }
 
 #[test]
+fn a_live_view_does_only_what_a_browser_can() {
+    let live = |src: &str| installed(&format!("<form live=\"at, n, tags, rows\">{src}</form>"), &["live"]);
+    let says = |src: &str| live(src).map(|_| ()).unwrap_err();
+    for src in ["<p>{at.ago()}</p>", "<p>{at}</p>", "<p title=\"{at.date()}\">x</p>", "<p if=\"at.day() == ''\">x</p>"] {
+        assert!(says(src).contains("written for the reader on the server"), "{src}\n{}", says(src))
+    }
+    let press = |act: &str| {
+        format!("<div each=\"r in rows\"><input type=\"hidden\" bind=\"r.id\"><button type=\"button\" on-click=\"{act}\">x</button></div>")
+    };
+    let made = |act: &str| surface_view::script::module(&live(&press(act)).unwrap());
+    assert!(made("rows.move(r, -1)").contains("move(rows,r,-1)"));
+    assert!(made("n = n - -1").contains("n=(n-(-1))"));
+    for act in ["rows.push() rows.push()", "n = 1 2", "n 1 = 2", "add(r) r"] {
+        assert!(says(&press(act)).contains("more after the end"), "{act}\n{}", says(&press(act)))
+    }
+}
+
+#[test]
 fn a_part_drawn_on_its_own_holds_its_own_kind() {
     let list = "<part name=\"Finder\"><param name=\"id\" default=\"f\"><div><Finder.List /></div></part><part name=\"Finder.List\"><param name=\"for\" default=\"{Finder.id}\"><ul id=\"{for}-list\"><children /></ul></part><part name=\"Finder.Item\"><li><children /></li></part>";
     let with = |src: &str| {
