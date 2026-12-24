@@ -1,4 +1,4 @@
-use crate::{Config, Fields, Page, Places};
+use crate::{Config, Fields, Page, Places, ReadForms};
 use std::collections::{BTreeMap, BTreeSet};
 use surface_view::{
     Fault, Files, Pos,
@@ -56,7 +56,7 @@ pub fn without_each(b: &Checked) -> BTreeMap<String, String> {
     };
     b.plans.iter().enumerate().map(|(i, p)| (p.name.clone(), all(i))).collect()
 }
-pub fn whole(c: &Config, p: &Places, pages: &[Page], forms: Option<fn() -> Result<Fields, Vec<Fault>>>) -> Result<Checked, Vec<Fault>> {
+pub fn whole(c: &Config, p: &Places, pages: &[Page], forms: Option<ReadForms>) -> Result<Checked, Vec<Fault>> {
     let mut b = check(c, p, pages);
     let Some(read) = forms else { return b };
     match (&mut b, read()) {

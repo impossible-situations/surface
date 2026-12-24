@@ -1,3 +1,5 @@
+#![deny(unreachable_pub)]
+
 #[cfg(feature = "tools")]
 pub mod add;
 #[cfg(feature = "tools")]
@@ -55,12 +57,13 @@ use surface_view::Fault;
 pub type Fields = BTreeMap<&'static str, Vec<String>>;
 
 /// What an app decides about itself. `home` holds `surface.json`, and every path in it is read from there.
+pub type ReadForms = fn() -> Result<Fields, Vec<Fault>>;
 #[derive(Clone)]
 pub struct Settings {
     pub(crate) home: &'static str,
     pub(crate) hosts: Vec<String>,
     pub(crate) store: Option<Arc<dyn Store>>,
-    pub(crate) forms: Option<fn() -> Result<Fields, Vec<Fault>>>,
+    pub(crate) forms: Option<ReadForms>,
     pub(crate) changes: Option<Changes>,
     pub(crate) shelf: usize,
     pub(crate) key: Option<Vec<u8>>,
@@ -132,7 +135,7 @@ impl Settings {
         self
     }
     /// Forms that are held as data. `check` runs this and prints its faults, and a release keeps the names so the next one can tell what open pages send.
-    pub fn forms(mut self, read: fn() -> Result<Fields, Vec<Fault>>) -> Settings {
+    pub fn forms(mut self, read: ReadForms) -> Settings {
         self.forms = Some(read);
         self
     }
@@ -180,7 +183,7 @@ impl App {
         self.settings = change(self.settings);
         self
     }
-    pub fn forms(mut self, read: fn() -> Result<Fields, Vec<Fault>>) -> App {
+    pub fn forms(mut self, read: ReadForms) -> App {
         self.settings = self.settings.forms(read);
         self
     }

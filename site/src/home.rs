@@ -235,7 +235,10 @@ fn size(bytes: u32) -> String {
 }
 fn grouped(n: u32) -> String {
     let s = n.to_string();
-    s.bytes().enumerate().flat_map(|(i, b)| ((i > 0 && (s.len() - i) % 3 == 0).then_some(',')).into_iter().chain([b as char])).collect()
+    s.bytes()
+        .enumerate()
+        .flat_map(|(i, b)| ((i > 0 && (s.len() - i).is_multiple_of(3)).then_some(',')).into_iter().chain([b as char]))
+        .collect()
 }
 /// How much a script weighs, or nothing when it was not weighed.
 pub fn weight(name: &str) -> String {

@@ -14,10 +14,12 @@ pub struct Frame {
 }
 
 /// Several apps served as one, each with its own views, styles, scripts and releases. An address belongs to one of them.
+type MakeFrame = Box<dyn FnOnce(&[(&'static str, Surface)]) -> crate::Framing>;
+
 pub struct Sites {
     home: &'static str,
     all: Vec<(&'static str, App)>,
-    frame: Option<Box<dyn FnOnce(&[(&'static str, Surface)]) -> crate::Framing>>,
+    frame: Option<MakeFrame>,
 }
 impl Sites {
     pub fn new(home: &'static str) -> Sites {

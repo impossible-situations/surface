@@ -545,7 +545,7 @@ async fn others(a: Arc<App>) {
     loop {
         let rate = a.world().others;
         tokio::time::sleep(Duration::from_millis(if rate == 0 { 200 } else { 100 })).await;
-        for _ in 0..if rate > 0 && rate < 10 { u32::from(n % (10 / rate) == 0) } else { rate / 10 } {
+        for _ in 0..if rate > 0 && rate < 10 { u32::from(n.is_multiple_of(10 / rate)) } else { rate / 10 } {
             n = n.wrapping_mul(1_103_515_245).wrapping_add(12_345);
             let pick = (n >> 8) as usize;
             let card = {

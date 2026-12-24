@@ -20,7 +20,7 @@ pub(crate) struct Drawn<'a> {
     short: Mutex<Option<(u64, Arc<str>)>>,
 }
 impl<'a> Drawn<'a> {
-    pub fn new(html: impl Into<Cow<'a, str>>) -> Drawn<'a> {
+    pub(crate) fn new(html: impl Into<Cow<'a, str>>) -> Drawn<'a> {
         Drawn { html: html.into(), outline: OnceLock::new(), short: Mutex::default() }
     }
 }
@@ -84,7 +84,7 @@ impl Name {
 
 impl Held {
     /// `most` is how many elements to remember, at 16 bytes each.
-    pub fn new(most: usize, key: Option<&[u8]>) -> Held {
+    pub(crate) fn new(most: usize, key: Option<&[u8]>) -> Held {
         Held {
             by: Keyed(key.map_or_else(
                 || RandomState::new().hash_one(0),
@@ -103,7 +103,7 @@ impl Held {
 
     /// Remembers a region, and shortens it for a page that holds `had`. A region that changes by other means is always sent whole.
     /// `small` asks for a fingerprint of one too short to be worth shortening.
-    pub fn send(&self, d: &Drawn, had: Option<&str>, small: bool) -> Option<Sent> {
+    pub(crate) fn send(&self, d: &Drawn<'_>, had: Option<&str>, small: bool) -> Option<Sent> {
         let html = &*d.html;
         if html.len() < SMALL {
             return (small && !moves(html)).then(|| Sent { is: format!("{:x}", self.by.hash_one(html)), short: None });
@@ -141,15 +141,11 @@ impl Held {
     }
 
     fn outline(&self, html: &str, had: Option<&Outline>) -> Option<(Outline, String)> {
-        let mix = |a: u64, b: &str| {
-            let mut h = self.by.build_hasher();
-            (a, b).hash(&mut h);
-            h.finish()
-        };
-        let mut open: Vec<Open<_>> = vec![Open { tag: "", from: 0, path: 0, nodes: 0, keyed: None }];
+        let mix = |a: u64, b: &str| self.by.hash_one((a, b));
+        let mut open: Vec<Open<'_, _>> = vec![Open { tag: "", from: 0, path: 0, nodes: 0, keyed: None }];
         let (mut marks, mut short, mut at, mut roots, mut told) =
             (vec![], String::with_capacity(if had.is_some() { html.len() } else { 0 }), 0, 0, 0);
-        let mut tell = |open: &mut Vec<Open<_>>, to: usize| {
+        let mut tell = |open: &mut Vec<Open<'_, _>>, to: usize| {
             if let Some(h) = open.iter_mut().rev().find_map(|o| o.keyed.as_mut()) {
                 Hasher::write(h, &html.as_bytes()[told..to])
             }
@@ -219,8 +215,8 @@ impl Held {
 
     fn close<H: Hasher>(
         &self,
-        done: Open<H>,
-        open: &mut [Open<H>],
+        done: Open<'_, H>,
+        open: &mut [Open<'_, H>],
         marks: &mut Vec<(u64, u64)>,
         short: &mut String,
         had: Option<&Outline>,

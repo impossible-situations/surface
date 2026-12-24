@@ -1,0 +1,5 @@
+[future-incompat-report]
+frequency = "never"
+
+[registry]
+global-min-publish-age = "2 days"

@@ -139,7 +139,7 @@ fn loader(kind: &str) -> String {
     if kind.is_empty() { "core".into() } else { format!("core.{kind}") }
 }
 impl Now {
-    pub fn new(release: Release, plans: Vec<Plan>, texts: Vec<Plan>, letters: BTreeMap<String, String>) -> Now {
+    pub(crate) fn new(release: Release, plans: Vec<Plan>, texts: Vec<Plan>, letters: BTreeMap<String, String>) -> Now {
         let kinds =
             release.files.keys().filter_map(|n| n.strip_prefix("core.")?.strip_suffix("js")).map(|k| k.trim_end_matches('.').to_string());
         let maps = kinds
@@ -543,7 +543,7 @@ impl Ask {
         )
     }
     /// `inside` is what the page is told it holds of the parts within these.
-    pub(crate) fn whole(&self, regions: &[(&str, &held::Drawn)], inside: &str, mut d: Document) -> Response {
+    pub(crate) fn whole(&self, regions: &[(&str, &held::Drawn<'_>)], inside: &str, mut d: Document) -> Response {
         let held: Vec<String> = if d.shared {
             vec![]
         } else {
@@ -599,7 +599,7 @@ impl Ask {
         }
     }
     /// What a page is told it holds of a region, and the region without what the page already has.
-    pub(crate) fn fingerprint(&self, id: &str, v: &held::Drawn, had: Option<&str>) -> Option<(String, Option<Arc<str>>)> {
+    pub(crate) fn fingerprint(&self, id: &str, v: &held::Drawn<'_>, had: Option<&str>) -> Option<(String, Option<Arc<str>>)> {
         let receipt = self.receipts.lock().unwrap().get(id).cloned().unwrap_or_default();
         let sent = self.surface.0.held.send(v, had.map(print), !receipt.is_empty())?;
         let is = sent.is + &receipt;
@@ -753,7 +753,7 @@ impl Patch<'_> {
         self.ask.compare(id, html.as_str());
         self.part(id, &held::Drawn::new(html.as_str()), "")
     }
-    pub(crate) fn part(mut self, id: &str, v: &held::Drawn, inside: &str) -> Self {
+    pub(crate) fn part(mut self, id: &str, v: &held::Drawn<'_>, inside: &str) -> Self {
         let had = self.ask.holds(id);
         let Some((is, short)) = (!self.shared).then(|| self.ask.fingerprint(id, v, had)).flatten() else {
             return self.add("region", id, &v.html);
@@ -772,14 +772,14 @@ impl Patch<'_> {
         self.body += &whole;
         self
     }
-    pub fn put(mut self, list: &str, at: At, html: &View) -> Self {
+    pub fn put(mut self, list: &str, at: At<'_>, html: &View) -> Self {
         self.place(list, at, "", &html.to_string());
         self
     }
     pub fn words(self, id: &str, words: &str) -> Self {
         self.add("words", id, &escape(words))
     }
-    pub fn shift(mut self, id: &str, list: &str, at: At) -> Self {
+    pub fn shift(mut self, id: &str, list: &str, at: At<'_>) -> Self {
         self.place(list, at, id, "");
         self
     }
@@ -835,7 +835,7 @@ impl Patch<'_> {
         self.short = None;
         self.send()
     }
-    fn place(&mut self, list: &str, at: At, id: &str, body: &str) {
+    fn place(&mut self, list: &str, at: At<'_>, id: &str, body: &str) {
         let at = match at {
             At::Start => "start",
             At::End => "end",

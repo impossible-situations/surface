@@ -46,7 +46,7 @@ pub enum Part {
     Text(Expr),
     Attr(String, Expr),
     Bind(Expr, Kind),
-    On(String, Act, Option<Shape>),
+    On(String, Box<Act>, Option<Shape>),
     When(Expr),
     Each(Expr),
 }

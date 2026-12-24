@@ -1,3 +1,5 @@
+#![deny(unreachable_pub)]
+
 #[cfg(feature = "check")]
 mod acts;
 #[cfg(feature = "check")]
@@ -443,7 +445,7 @@ impl Model for View {
     }
 }
 impl std::fmt::Display for View {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.0)
     }
 }
@@ -477,7 +479,7 @@ impl Fault {
 }
 
 impl std::fmt::Display for Fault {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}:{}:{} {} {}", self.file, self.pos.line, self.pos.col, self.code, self.text)?;
         if let Some(h) = &self.help {
             write!(f, "\n  help: {h}")?;

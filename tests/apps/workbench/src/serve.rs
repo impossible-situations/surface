@@ -34,10 +34,11 @@ struct Demo {
     log: Mutex<Vec<Value>>,
 }
 type S = State<Arc<Demo>>;
+type Files = Vec<(String, String)>;
 
 const HARBOUR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/themes/harbour");
 fn theme(ask: &Ask) -> Result<Arc<Theme>, Response> {
-    static KEPT: Mutex<Option<(Vec<(String, String)>, Arc<Theme>)>> = Mutex::new(None);
+    static KEPT: Mutex<Option<(Files, Arc<Theme>)>> = Mutex::new(None);
     let own = folder(HARBOUR).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e).into_response())?;
     let mut kept = KEPT.lock().unwrap();
     if let Some((was, t)) = &*kept

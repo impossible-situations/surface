@@ -1,5 +1,5 @@
 use crate::{
-    FRAMEWORK, Fields, Page, Places, Settings,
+    FRAMEWORK, Page, Places, ReadForms, Settings,
     build::build,
     check::{self, list},
     http::{News, Now, Surface},
@@ -10,7 +10,6 @@ use std::{
     thread::sleep,
     time::{Duration, Instant, SystemTime},
 };
-use surface_view::Fault;
 use tokio::sync::watch;
 
 fn now() -> u64 {
@@ -52,7 +51,7 @@ fn rust() -> Times {
     out
 }
 
-fn attempt(name: &str, among: bool, pages: &[Page], p: &Places, forms: Option<fn() -> Result<Fields, Vec<Fault>>>) -> Result<Now, String> {
+fn attempt(name: &str, among: bool, pages: &[Page], p: &Places, forms: Option<ReadForms>) -> Result<Now, String> {
     let (t, c) = (Instant::now(), p.config()?);
     let b = check::whole(&c, p, pages, forms).map_err(|f| list(&f))?;
     let (r, _) = build(&c, p, &b, true)?;
@@ -64,7 +63,7 @@ fn attempt(name: &str, among: bool, pages: &[Page], p: &Places, forms: Option<fn
 }
 
 /// Its files go in a folder of their own, so it can run beside a server of the last build.
-pub fn run(settings: Settings, pages: Vec<Page>, mut p: Places) -> Result<Surface, String> {
+pub(crate) fn run(settings: Settings, pages: Vec<Page>, mut p: Places) -> Result<Surface, String> {
     p.build.push("dev");
     let watched: Vec<PathBuf> =
         p.config()?.sources.iter().map(|s| p.at(s)).chain([p.source.join("surface.json"), format!("{FRAMEWORK}/runtime").into()]).collect();

@@ -35,13 +35,13 @@ pub(crate) struct Pack {
     now: Option<DeflateEncoder<Vec<u8>>>,
 }
 impl Pack {
-    pub fn new(ask: &Ask) -> Pack {
+    pub(crate) fn new(ask: &Ask) -> Pack {
         Pack {
             on: ask.headers.get(header::ACCEPT_ENCODING).is_some_and(|e| e.to_str().unwrap_or("").contains("gzip")),
             ..Default::default()
         }
     }
-    pub fn pack(&mut self, said: String) -> Bytes {
+    pub(crate) fn pack(&mut self, said: String) -> Bytes {
         if !self.on {
             return said.into();
         }
@@ -52,10 +52,10 @@ impl Pack {
         z.write_all(said.as_bytes()).and_then(|_| z.flush()).expect("writing to memory");
         std::mem::take(z.get_mut()).into()
     }
-    pub fn rest(&mut self) {
+    pub(crate) fn rest(&mut self) {
         self.now = None
     }
-    pub fn answer(&self, body: Body) -> Response {
+    pub(crate) fn answer(&self, body: Body) -> Response {
         let mut r = streaming(body);
         if self.on {
             r.headers_mut().insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
@@ -162,7 +162,7 @@ impl Live {
             }
             let due = self.due().map_or(quiet, |d| d.max(soonest)).min(quiet).min(self.until);
             tokio::select! {
-                _ = sleep_until(due) => { let now = Instant::now(); if now >= self.until { return None } if now >= quiet { return Some(":\n\n".into()) } }
+                _ = sleep_until(due) => { let now = Instant::now(); if now >= self.until { return None }; if now >= quiet { return Some(":\n\n".into()) } }
                 r = self.news.changed() => r.ok()?,
                 _ = self.ask.surface.stopped() => return None,
             }

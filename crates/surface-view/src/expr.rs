@@ -501,7 +501,7 @@ impl<'a> V<'a> {
             _ => None,
         }
     }
-    fn same(&self, o: &V) -> bool {
+    fn same(&self, o: &V<'_>) -> bool {
         match (self, o) {
             (V::Held(a), V::Held(b)) => a == b,
             _ => match (self.str(), o.str()) {

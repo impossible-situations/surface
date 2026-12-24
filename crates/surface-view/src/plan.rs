@@ -1339,7 +1339,7 @@ impl<'a> Comp<'a> {
                     }
                 };
                 if self.try_(pos, ok).is_some() {
-                    let id = self.part(Part::On(n[3..].into(), act, shape));
+                    let id = self.part(Part::On(n[3..].into(), Box::new(act), shape));
                     t.parts.push(id)
                 }
             }

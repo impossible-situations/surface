@@ -17,7 +17,7 @@ pub fn entry() -> Entry {
     }
 }
 
-fn all(a: &Around) -> Vec<AlertView> {
+fn all(a: &Around<'_>) -> Vec<AlertView> {
     let (e, c) = (a.job, &a.job.piece);
     let lacks = |id: &str, title: &str, words: &str| AlertView {
         id: id.into(),

@@ -63,7 +63,7 @@ fn each<T: Sync, R: Send>(all: &[T], make: impl Fn(&T) -> R + Sync) -> Vec<R> {
 }
 
 /// `own` is what the stylesheet carries for one view alone, compressed.
-pub struct Sizes {
+pub(crate) struct Sizes {
     files: BTreeMap<String, (usize, usize)>,
     own: BTreeMap<String, usize>,
 }
@@ -71,7 +71,7 @@ pub struct Sizes {
 const OWN: &str = "one view's styles";
 
 /// Writes hashed files and the release that names them. `scripts` false skips the bundler's work on types only.
-pub fn build(c: &Config, p: &Places, b: &Checked, dev: bool) -> Result<(Release, Sizes), String> {
+pub(crate) fn build(c: &Config, p: &Places, b: &Checked, dev: bool) -> Result<(Release, Sizes), String> {
     let io = |e: std::io::Error| e.to_string();
     let (work, out) = (p.build.join("modules"), p.build.join("assets"));
     let _ = std::fs::remove_dir_all(&work);
@@ -223,18 +223,19 @@ fn beside(f: &std::path::Path) -> PathBuf {
     PathBuf::from(format!("{}.br", f.display()))
 }
 
+type Group<'a> = (&'a str, &'a dyn Fn(&str) -> bool);
+
 impl Sizes {
-    pub fn print(&self, c: &Config) {
-        println!("{}{}", format!("{:>31}", "bytes"), format!("{:>8}", "brotli"));
+    pub(crate) fn print(&self, c: &Config) {
+        println!("{:>31}{:>8}", "bytes", "brotli");
         let is = |n: &str, l: &[String]| l.iter().any(|m| n == format!("{m}.js"));
-        let groups: [(&str, Box<dyn Fn(&str) -> bool>); 4] = [
-            ("on every page", Box::new(|n| n.starts_with("core.") || n == "app.css")),
-            ("modules, when wanted", Box::new(|n| is(n, &c.modules.wanted))),
-            (
-                "views and islands",
-                Box::new(|n| n.ends_with(".js") && !n.starts_with("core.") && !n.starts_with("surface.") && !is(n, &c.modules.wanted)),
-            ),
-            ("other files", Box::new(|n| !n.ends_with(".js") && n != "app.css")),
+        let groups: [Group<'_>; 4] = [
+            ("on every page", &|n| n.starts_with("core.") || n == "app.css"),
+            ("modules, when wanted", &|n| is(n, &c.modules.wanted)),
+            ("views and islands", &|n| {
+                n.ends_with(".js") && !n.starts_with("core.") && !n.starts_with("surface.") && !is(n, &c.modules.wanted)
+            }),
+            ("other files", &|n| !n.ends_with(".js") && n != "app.css"),
         ];
         for (g, f) in groups {
             println!("{g}");

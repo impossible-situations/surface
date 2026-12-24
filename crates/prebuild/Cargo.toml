@@ -10,3 +10,6 @@ publish = false
 [dependencies]
 surface = { workspace = true, features = ["tools"] }
 surface-kit.workspace = true
+
+[lints]
+workspace = true

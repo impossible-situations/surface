@@ -40,7 +40,7 @@ pub fn module(p: &Plan) -> String {
                 use_.insert("on");
                 format!(
                     "on({ev:?},({a})=>{})",
-                    match act {
+                    match &**act {
                         Act::Set(l, r) => format!("{}={}", js(l), js(r)),
                         Act::Push(l) => {
                             use_.insert("add");
@@ -107,14 +107,12 @@ fn decl(t: &Ty, seen: &mut BTreeSet<String>, o: &mut String) {
                 o.push_str(&format!("export type {n} = {};\n", v.iter().map(|x| format!("{x:?}")).collect::<Vec<_>>().join(" | ")))
             }
         }
-        Ty::Struct(Shape { name, fields, .. }) => {
-            if seen.insert(name.clone()) {
-                o.push_str(&format!(
-                    "export type {name} = {{\n{}}};\n",
-                    fields.iter().map(|(n, t)| format!("  {n}: {};\n", ts(t))).collect::<String>()
-                ));
-                fields.iter().for_each(|f| decl(&f.1, seen, o));
-            }
+        Ty::Struct(Shape { name, fields, .. }) if seen.insert(name.clone()) => {
+            o.push_str(&format!(
+                "export type {name} = {{\n{}}};\n",
+                fields.iter().map(|(n, t)| format!("  {n}: {};\n", ts(t))).collect::<String>()
+            ));
+            fields.iter().for_each(|f| decl(&f.1, seen, o));
         }
         _ => {}
     }

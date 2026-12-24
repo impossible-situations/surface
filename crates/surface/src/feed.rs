@@ -21,6 +21,7 @@ use tokio::{
 };
 
 type Item<T> = (u64, Arc<T>);
+type Since<T> = (Receiver<Item<T>>, u64, Option<Vec<Arc<T>>>);
 
 pub struct Feed<T> {
     tell: broadcast::Sender<Item<T>>,
@@ -78,7 +79,7 @@ impl<T: Send + Sync + 'static> Feed<T> {
         let _ = self.tell.send(item);
     }
 
-    fn since(&self, from: &str) -> (Receiver<Item<T>>, u64, Option<Vec<Arc<T>>>) {
+    fn since(&self, from: &str) -> Since<T> {
         let past = self.past.lock().unwrap();
         let from = from
             .split_once('-')

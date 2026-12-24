@@ -51,7 +51,7 @@ pub(crate) fn attr(n: &str, x: &str, o: &mut String) {
         o.push('"')
     }
 }
-fn put(n: &str, e: &Expr, v: &Vars, o: &mut String) {
+fn put(n: &str, e: &Expr, v: &Vars<'_>, o: &mut String) {
     let x = eval(e, v);
     match x.flag() {
         Some(b) if n.starts_with("aria-") || n.starts_with("data-") => attr(n, if b { "true" } else { "false" }, o),
@@ -188,7 +188,7 @@ impl Out<'_> {
                 put(n, e, v, o)
             }
         }
-        let own = || -> Cow<str> {
+        let own = || -> Cow<'_, str> {
             t.plain
                 .iter()
                 .find(|a| a.0 == "value")

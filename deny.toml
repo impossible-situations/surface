@@ -1,0 +1,47 @@
+[graph]
+all-features = true
+targets = [
+    "aarch64-unknown-linux-gnu",
+    "aarch64-unknown-linux-musl",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+]
+
+[advisories]
+yanked = "deny"
+unmaintained = "all"
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+deny = [
+    { crate = "surface-kit", wrappers = ["pressure", "prebuild", "site", "workbench", "workshop"], reason = "The kit is opt-in, so no framework crate may depend on it." },
+    { crate = "lightningcss", wrappers = ["surface-view"], reason = "Only the checker reads styles, and a deployed app is built without the checker." },
+    { crate = "rustls", reason = "An app chooses its TLS stack and hands surface-postgres the connector." },
+    { crate = "native-tls", reason = "An app chooses its TLS stack and hands surface-postgres the connector." },
+    { crate = "openssl-sys", reason = "An app chooses its TLS stack and hands surface-postgres the connector." },
+]
+
+[licenses]
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "Unicode-3.0",
+    "Zlib",
+]
+private = { ignore = true }
+exceptions = [
+    { crate = "cssparser", allow = ["MPL-2.0"] },
+    { crate = "cssparser-color", allow = ["MPL-2.0"] },
+    { crate = "cssparser-macros", allow = ["MPL-2.0"] },
+    { crate = "dtoa-short", allow = ["MPL-2.0"] },
+    { crate = "lightningcss", allow = ["MPL-2.0"] },
+    { crate = "lightningcss-derive", allow = ["MPL-2.0"] },
+    { crate = "parcel_selectors", allow = ["MPL-2.0"] },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

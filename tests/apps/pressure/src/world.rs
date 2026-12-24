@@ -116,6 +116,6 @@ impl World {
     }
     pub fn refuses(&mut self) -> bool {
         self.asked += 1;
-        self.refuse > 0 && self.asked % self.refuse == 0
+        self.refuse > 0 && self.asked.is_multiple_of(self.refuse)
     }
 }

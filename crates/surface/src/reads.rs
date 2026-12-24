@@ -30,7 +30,7 @@ pub(crate) struct Used {
     pub title: Option<String>,
 }
 impl Used {
-    pub fn add(&mut self, u: &Used) {
+    pub(crate) fn add(&mut self, u: &Used) {
         self.topics.extend(&u.topics);
         self.until = self.until.into_iter().chain(u.until).min();
         self.loose |= u.loose;
@@ -118,7 +118,7 @@ pub(crate) struct Mine {
 }
 const TOPICS: usize = 16;
 impl Mine {
-    pub fn read(text: &str) -> Option<Mine> {
+    pub(crate) fn read(text: &str) -> Option<Mine> {
         let mut p = text.split('.');
         let mut n = || u64::from_str_radix(p.next()?, 36).ok();
         let (order, at, when) = (n()?, n()?, n()?);
@@ -131,7 +131,7 @@ impl Mine {
             topics: rest.split('-').filter_map(|t| u64::from_str_radix(t, 36).ok()).collect(),
         })
     }
-    pub fn text(&self) -> String {
+    pub(crate) fn text(&self) -> String {
         format!(
             "{}.{}.{}.{}",
             code(self.order),
@@ -166,16 +166,16 @@ pub(crate) fn code(mut n: u64) -> String {
 const SKEW: u64 = 2_000;
 
 impl Reads {
-    pub fn new(changes: Changes, most: usize) -> Reads {
+    pub(crate) fn new(changes: Changes, most: usize) -> Reads {
         Reads { by: [RandomState::new(), RandomState::new()], shelf: Mutex::default(), most, changes, counts: Counts::default() }
     }
     /// Keyed by a secret, because part of a name can be chosen by whoever is asking.
-    pub fn key(&self, x: impl Hash) -> u128 {
+    pub(crate) fn key(&self, x: impl Hash) -> u128 {
         (self.by[0].hash_one(&x) as u128) << 64 | self.by[1].hash_one(&x) as u128
     }
 
     /// Whether something read here or elsewhere can be shown to this person now.
-    pub fn stands(&self, used: &Used, since: Place, born: Option<u64>, mine: Option<&Mine>) -> bool {
+    pub(crate) fn stands(&self, used: &Used, since: Place, born: Option<u64>, mine: Option<&Mine>) -> bool {
         if used.loose || used.until.is_some_and(|u| u <= clock()) {
             return false;
         }
@@ -218,11 +218,11 @@ impl Reads {
         k
     }
     /// Something already made, with what it used.
-    pub fn made<T: Send + Sync + 'static>(&self, key: u128, mine: Option<&Mine>) -> Option<(Arc<T>, Used, Place)> {
+    pub(crate) fn made<T: Send + Sync + 'static>(&self, key: u128, mine: Option<&Mine>) -> Option<(Arc<T>, Used, Place)> {
         let k = self.find(key).filter(|k| self.stands(&k.used, k.since, Some(k.born), mine))?;
         Some((k.cell.get()?.clone().downcast().ok()?, k.used.clone(), k.since))
     }
-    pub fn store<T: Send + Sync + 'static>(&self, key: u128, value: Arc<T>, used: Used, since: Place, weight: usize) {
+    pub(crate) fn store<T: Send + Sync + 'static>(&self, key: u128, value: Arc<T>, used: Used, since: Place, weight: usize) {
         self.keep(key, Arc::new(Kept { since, born: clock(), used, cell: OnceCell::new_with(Some(value as Value)), weight }));
     }
 }
@@ -235,15 +235,15 @@ pub(crate) struct Own {
     pub tally: Arc<Counts>,
 }
 impl Own {
-    pub fn anew(&self) -> Own {
+    pub(crate) fn anew(&self) -> Own {
         Own { tally: self.tally.clone(), ..Default::default() }
     }
     /// What was read outside any part. Any part may have been given it.
-    pub fn apart(&self) -> Used {
+    pub(crate) fn apart(&self) -> Used {
         self.apart.lock().unwrap().clone()
     }
     /// What was read before a change made here is not what a read after it should get.
-    pub fn forget(&self) {
+    pub(crate) fn forget(&self) {
         self.cells.lock().unwrap().clear()
     }
     fn note(&self, u: &Used) {

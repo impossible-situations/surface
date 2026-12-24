@@ -51,13 +51,13 @@ impl Reader {
     }
     /// The date where the reader is, as a date field writes it.
     pub fn today(&self) -> String {
-        jiff::Timestamp::from_second(self.now.0).unwrap_or_default().to_zoned(self.zone.clone()).date().to_string()
+        jiff::Timestamp::from_second(self.now.0).unwrap_or_default().to_zoned_datetime(self.zone.clone()).date().to_string()
     }
     /// When a day that a date field sent begins where the reader is, or with `end`, when the next one does.
     pub fn day(&self, d: &str, end: bool) -> Option<Moment> {
         let d = d.parse::<jiff::civil::Date>().ok()?;
         let d = if end { d.tomorrow().ok()? } else { d };
-        d.to_zoned(self.zone.clone()).ok().map(|z| Moment(z.timestamp().as_second()))
+        d.to_zoned_datetime(self.zone.clone()).ok().map(|z| Moment(z.timestamp().as_second()))
     }
     pub fn now() -> Moment {
         Moment(Timestamp::now().as_second())
@@ -71,7 +71,8 @@ impl Reader {
         if look == Look::Ago {
             return self.ago(m);
         }
-        let (z, now) = (t.to_zoned(self.zone.clone()), Timestamp::from_second(self.now.0).unwrap_or(t).to_zoned(self.zone.clone()));
+        let (z, now) =
+            (t.to_zoned_datetime(self.zone.clone()), Timestamp::from_second(self.now.0).unwrap_or(t).to_zoned_datetime(self.zone.clone()));
         let day = if z.year() == now.year() { "%-d %B" } else { "%-d %B %Y" };
         let time = if self.named { "%-I:%M %P %Z" } else { "%-I:%M %P" };
         let form = match look {
@@ -101,7 +102,7 @@ impl Reader {
         let d = n.unsigned_abs().to_string();
         let mut o = String::new();
         for (i, c) in d.chars().enumerate() {
-            if i > 0 && (d.len() - i) % 3 == 0 {
+            if i > 0 && (d.len() - i).is_multiple_of(3) {
                 o.push(',')
             }
             o.push(c)

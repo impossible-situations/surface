@@ -15,7 +15,7 @@ struct Wanted {
 }
 
 /// Draws views for a program in any language: a line of JSON in, a line of JSON out, in the same order.
-pub fn serve(places: &Places, pages: &[Page]) -> Result<(), String> {
+pub(crate) fn serve(places: &Places, pages: &[Page]) -> Result<(), String> {
     let b = Compiled::read(&places.build)?;
     b.fits(pages)?;
     let mut out = io::stdout().lock();

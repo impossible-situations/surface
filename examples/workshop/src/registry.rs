@@ -19,12 +19,12 @@ pub struct Entry {
     pub icon: Icon,
     pub order: u32,
     pub opens: Opens,
-    pub applies: fn(&Around) -> bool,
-    pub count: fn(&Around) -> u32,
-    pub draw: fn(&Around) -> View,
+    pub applies: fn(&Around<'_>) -> bool,
+    pub count: fn(&Around<'_>) -> u32,
+    pub draw: fn(&Around<'_>) -> View,
 }
 
-pub fn entries(a: &Around) -> Vec<Entry> {
+pub fn entries(a: &Around<'_>) -> Vec<Entry> {
     let mut all: Vec<Entry> = panels::ALL.iter().map(|e| e()).filter(|e| (e.applies)(a)).collect();
     all.sort_by_key(|e| e.order);
     all

@@ -29,6 +29,9 @@ pub struct Decl {
     pub css: String,
     pub sets: Vec<String>,
 }
+type Set = (Vec<String>, String);
+/// The class list to print, then which of its names are the component's own and which are utilities.
+type Resolved = (String, Vec<String>, Vec<String>);
 pub struct Class {
     pub pos: Pos,
     pub base: Vec<Decl>,
@@ -155,7 +158,7 @@ impl<'i> Visitor<'i> for Look {
 }
 
 /// Every longhand a property sets, with logical sides folded onto physical ones so `margin-top` meets `margin-block-start`.
-fn sets(id: &PropertyId) -> Vec<String> {
+fn sets(id: &PropertyId<'_>) -> Vec<String> {
     match id.longhands() {
         Some(l) => l.iter().flat_map(sets).collect(),
         None => {
@@ -268,7 +271,7 @@ impl Styles {
         });
         let tokens = &own;
         let mut classes: BTreeMap<String, Class> = BTreeMap::new();
-        let (mut states, mut open): (Vec<_>, Vec<(String, Vec<(Vec<String>, String)>)>) = (vec![], vec![]);
+        let (mut states, mut open): (Vec<_>, Vec<(String, Vec<Set>)>) = (vec![], vec![]);
         scan(src, &mut |bit| {
             let mut fault = |i: usize, text: String, help: Option<String>| {
                 bad.push(Fault { file: file.into(), pos: at(src, i), text, help, code: "style" })
@@ -380,7 +383,7 @@ impl Styles {
             .collect()
     }
 
-    pub fn resolve(&self, comp: &str, list: &str, own: bool) -> Result<(String, Vec<String>, Vec<String>), (String, Option<String>)> {
+    pub fn resolve(&self, comp: &str, list: &str, own: bool) -> Result<Resolved, (String, Option<String>)> {
         let sheet = self.sheets.get(comp).filter(|_| own);
         let (mut out, mut used, mut utils) = (vec![], vec![], vec![]);
         let mut held: HashMap<String, &str> = HashMap::new();
@@ -474,7 +477,7 @@ impl Styles {
         for s in SCALED {
             o += &format!("  {:<16} {}: var(--space-…)\n", format!("{}-{{{}}}", s.0, self.steps().join(",")), s.1)
         }
-        o += &format!("stylesheets\n");
+        o += "stylesheets\n";
         for s in self.sheets.values() {
             o += &format!(
                 "  {:<16} {}\n",

@@ -17,7 +17,7 @@ pub(crate) fn name(v: &Value) -> Option<&str> {
 #[derive(Serialize, Deserialize)]
 pub(crate) enum Piece {
     Html(String),
-    Wait(Ir, Map<String, Value>),
+    Wait(Box<Ir>, Map<String, Value>),
 }
 
 /// It holds no reader and none of the values it waits for, so one copy serves everyone, from memory or from a store.
@@ -71,13 +71,13 @@ fn walk<'v>(p: &[String], v: &Vars<'v>) -> (Option<&'v Value>, usize) {
     }
     (Some(x), p.len())
 }
-pub(crate) fn later(e: &Expr, v: &Vars) -> bool {
+pub(crate) fn later(e: &Expr, v: &Vars<'_>) -> bool {
     let mut waits = timed(e);
     paths(e, &mut |p| waits |= walk(p, v).0.is_some_and(|x| name(x).is_some()));
     waits
 }
 /// Whether this piece of a view cannot be drawn yet. What is inside it is asked in its turn.
-pub(crate) fn waits(n: &Ir, v: &Vars) -> bool {
+pub(crate) fn waits(n: &Ir, v: &Vars<'_>) -> bool {
     match n {
         Ir::Raw(_) | Ir::Text(_) => false,
         Ir::Attr(_, e) | Ir::Print(e) | Ir::Drawn(e) => later(e, v),
@@ -149,7 +149,7 @@ fn needs<'e>(n: &'e Ir, bound: &mut Vec<&'e str>, out: &mut dyn FnMut(&'e [Strin
     bound.truncate(at);
 }
 /// Puts a piece aside with the few values it reads, so nothing else has to be kept for it.
-pub(crate) fn set_aside(pieces: &mut Vec<Piece>, o: &mut String, n: &Ir, v: &Vars) {
+pub(crate) fn set_aside(pieces: &mut Vec<Piece>, o: &mut String, n: &Ir, v: &Vars<'_>) {
     if !o.is_empty() {
         pieces.push(Piece::Html(std::mem::take(o)))
     }
@@ -164,7 +164,7 @@ pub(crate) fn set_aside(pieces: &mut Vec<Piece>, o: &mut String, n: &Ir, v: &Var
         }
         at.insert(p[steps - 1].clone(), x.clone());
     });
-    pieces.push(Piece::Wait(n.clone(), scope));
+    pieces.push(Piece::Wait(Box::new(n.clone()), scope));
 }
 
 /// Draws a page as far as it can be drawn without its `Later` values and without knowing who reads it.
@@ -216,7 +216,8 @@ impl Kept {
             match p {
                 Piece::Html(h) => out.o.push_str(h),
                 Piece::Wait(n, scope) => {
-                    let scope: Vec<(&str, std::borrow::Cow<Value>)> = scope.iter().map(|(k, v)| (k.as_str(), known_in(v, known))).collect();
+                    let scope: Vec<(&str, std::borrow::Cow<'_, Value>)> =
+                        scope.iter().map(|(k, v)| (k.as_str(), known_in(v, known))).collect();
                     let mut v = Vars { names: scope.iter().map(|(k, v)| (*k, &**v)).collect(), reader };
                     out.all(std::slice::from_ref(n), &mut v, false)?;
                 }

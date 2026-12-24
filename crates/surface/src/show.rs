@@ -55,7 +55,7 @@ pub(crate) struct Receipt {
 }
 const TOPICS: usize = 48;
 impl Receipt {
-    pub fn read(held: &str) -> Option<Receipt> {
+    pub(crate) fn read(held: &str) -> Option<Receipt> {
         let p: Vec<&str> = held.split('~').skip(1).collect();
         let n = |i: usize| u64::from_str_radix(p.get(i)?, 36).ok();
         let topics = p.get(4)?.split('.').filter(|t| !t.is_empty()).map(|t| u64::from_str_radix(t, 36).ok()).collect::<Option<_>>()?;
@@ -78,7 +78,7 @@ impl Receipt {
             self.used.topics.iter().map(|t| code(*t)).collect::<Vec<_>>().join(".")
         )
     }
-    pub fn stands(&self, ask: &Ask) -> bool {
+    pub(crate) fn stands(&self, ask: &Ask) -> bool {
         ask.surface.reads().stands(&self.used, self.since, None, ask.mine().as_deref())
     }
 }
@@ -194,7 +194,7 @@ impl<'a, E: Send + 'a> Show<'a, E> {
         if ask.surface.proofs().is_some() && !document.shared && ask.reads() {
             prove(ask, &parts, &regions, &since).await
         }
-        let mut out: Vec<(&str, Arc<Drawn>, String)> = vec![];
+        let mut out: Vec<(&str, Arc<Drawn<'_>>, String)> = vec![];
         for (n, f) in frames.iter().enumerate().rev().filter(|f| !stands[f.0]) {
             let inside: Vec<_> = regions.iter().filter(|r| parts.iter().any(|p| p.id == r.0 && p.within == Some(n))).cloned().collect();
             regions.retain(|r| !inside.iter().any(|i| i.0 == r.0));
