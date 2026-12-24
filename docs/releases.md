@@ -10,11 +10,13 @@ What a build makes, what loads when, and how an app runs.
 | When a pointer or focus reaches it | The island there, in one file with the behaviours it composes |
 | When a pointer or focus reaches a link or form | `patch` |
 | When a pointer rests on a link | The page behind it, which the click then uses |
-| When a pointer or focus reaches the control | What a menu or dialog holds, if it has a `from` address |
+| When a pointer or focus reaches a menu's or a dialog's trigger with a `from` address | `later`, which fetches what it opens |
 | When the page is idle, on a touch screen | Every island on the page and `patch`, because a finger gives no notice before it lands |
 | When the page is idle | `live` and the page's own script, on a page with a live view |
-| When the page has the feature | `unsaved`, `filter`, `draft`, `refresh`, `stream`, `upload` and `fill` |
+| When the page has the feature | `unsaved`, `filter`, `draft`, `refresh`, `stream`, `follow` and `fill` |
 | When a pointer or focus reaches a form with `guess` | `guess` |
+| When a form with files is sent | `upload` |
+| When a new release replaces a page with something typed in it | `keep` |
 | With the first menu, or a control that has a `from` address | `overlay` |
 
 A module belongs under `always` only if a page needs it before anyone touches the page, or if the first touch would be lost without it.
@@ -112,7 +114,9 @@ surface::serve(&surface, surface::listen(4400).await?, app).await?;
 | `PUBLIC_HOST` | The names people reach it by over HTTPS, with commas between them |
 | `OPEN` | `1` opens the app in a browser once it listens. `cargo surface dev` sets it on a Mac, and `0` stops that |
 | `SURFACE_PROVE` | Checks every part against one made from nothing. It is not in a program built without `tools` |
-| `SURFACE_BUILD` | The folder to serve, if it is not the app's own |
+| `SURFACE_SOURCE` | The folder that holds `surface.json` and the views, if it is not the app's own |
+| `SURFACE_BUILD` | The folder to serve, if it is not `build/` in the app's own |
+| `SURFACE_STORE` | The folder for the files of older releases, if it is not `build/store/` |
 | `SURFACE_CLOSE_MS`, `SURFACE_DRAIN_MS` | How long each step of [stopping](#stopping) takes, in milliseconds: 5,000 and 20,000 if not set |
 
 Run `publish` once for each release, before any copy of it starts. It keeps trying for a few seconds when the store does not answer. If every copy ran it, none could start or go back to an older release while the store was down.
@@ -139,5 +143,3 @@ Answer a patch with `ask.answer().open("signed-out").signed_out().send()`, and a
 - A proxy that caches a shared page answers `Accept: text/markdown` with the page it kept. To avoid that, have it add `_format=md` to the query when the header asks for markdown.
 - Clear shared pages from the proxy's cache when a release goes out.
 - A stream sends something at least every 20 seconds and ends after about ten minutes, when the browser opens another. The proxy must not hold it back or cut it off sooner.
-
-Icons are from Lucide (ISC licence). The typeface is [Allo by Josh Puckett](https://allo.joshpuckett.me) (SIL Open Font License 1.1, in `kit/theme/allo-OFL.txt`).

@@ -1,6 +1,6 @@
 # Wire format
 
-What a page and its server say to each other. The browser half is in `crates/surface/runtime/core/`, and the server half in `crates/surface/src/http.rs`, `held.rs` and `live.rs`. Both come from one build, so an app never has to write any of this.
+What a page and its server say to each other. The browser half is in `crates/surface/runtime/core/`, and the server half in `http/`, `held.rs`, `show.rs` and `live.rs` in `crates/surface/src/`. Both come from one build, so an app never has to write any of this.
 
 ## Versions
 
@@ -16,10 +16,11 @@ A page asks with `_format=patch` in the address. These headers go with it:
 | --- | --- |
 | `surface-holds` | What the page has, as `region=drawing` with commas between |
 | `idempotency-key` | The name of one attempt to change something. A repeat has the same one |
+| `surface-ahead` | `1` when the page is fetched before anyone has pressed its link |
 
 ## An answer
 
-An answer is HTML: a row of `<template>` elements, applied in order.
+An answer is HTML: a row of `<template>` elements, applied in order. `surface-kind` in its headers names the kind of page it is for. A page of another kind has other scripts, so the browser loads the address in full.
 
 | Attribute | Does |
 | --- | --- |

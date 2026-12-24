@@ -39,12 +39,12 @@ Each is a script that takes about a minute or less. `tests/harness.py` compiles 
 | Any Rust | `cargo fmt --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo test --workspace` and `cargo clippy -p workshop --no-default-features -- -D warnings` |
 | `Cargo.toml` or `Cargo.lock` | `cargo deny check` |
 | `.github/` | `actionlint` |
-| `serve.rs` | `tests/release.py` |
+| `serve.rs` or `release.rs` | `tests/release.py` |
 | Any Python | `ruff format --check` and `ruff check` |
 | Any TypeScript | `npm run types` and `cargo run -p prebuild -- --check` |
-| `runtime/core/`, `feed.rs` or `http.rs` | `tests/pressure.py` |
-| `held.rs`, `patch.ts` or `draft.ts` | `tests/answers.py` |
-| `changes.rs`, `reads.rs`, `show.rs`, `live.rs`, `follow.ts` or `surface-postgres` | `tests/reads.py`, with a Postgres to use. A line that says `STALE` is a page that was wrong |
+| `runtime/core/`, `feed.rs`, `stream.rs` or `http/` | `tests/pressure.py` |
+| `held.rs`, `patch.ts`, `patch/` or `draft.ts` | `tests/answers.py` |
+| `changes.rs`, `reads.rs`, `shelf.rs`, `show.rs`, `live.rs`, `follow.ts` or `surface-postgres` | `tests/reads.py`, with a Postgres to use. A line that says `STALE` is a page that was wrong |
 | `behaviours/` or `kit/components/` | `tests/kit.py` in all three engines |
 | `upload.rs`, `upload.ts` or the signature | `tests/uploads.py` |
 | `cargo-surface`, the starter or `site/start.json` | `tests/portable.py` and `tests/start.py` |

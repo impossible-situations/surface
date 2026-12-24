@@ -45,7 +45,7 @@ An `<iframe>` can show another page of the same site, such as a preview. The pag
 
 ## Letters
 
-A view marked as a letter in `views!` is drawn for email: `surface.letter("Your order", &model, &reader, site)` answers with its HTML and its text. The same components, tokens and languages work, with its styles inside it and each token as a plain colour or length. `check` refuses what a mail client would drop, such as a form, an island or an icon.
+A view marked as a letter in `views!` is drawn for email: `surface.letter("Your order", &model, &reader, site)` answers with its HTML and its text. The same components and tokens work, with its styles inside it and each token as a plain colour or length. `check` refuses what a mail client would drop, such as a form, an island or an icon.
 
 ## Drawing for another language
 

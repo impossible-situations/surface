@@ -6,12 +6,12 @@ The kit, the behaviours under it and how a page opens things.
 
 Each can be used without the ones after it.
 
-| Layer | Holds | Like |
-| --- | --- | --- |
-| Framework | The language, the loader, releases, and what opens over a page. No components and no styles | A renderer |
-| Behaviours | Keys, focus, dragging and what is spoken, for menus, pickers, trees, sliders and more. An island imports the ones it needs | Base UI |
-| Kit | Components with a look, as source | shadcn |
-| Blocks | Arrangements of the kit that make up an app's frame | shadcn blocks |
+| Layer | Holds |
+| --- | --- |
+| Framework | The language, the loader, releases, and what opens over a page. No components and no styles |
+| Behaviours | Keys, focus, dragging and what is spoken, for menus, pickers, trees, sliders and more. An island imports the ones it needs |
+| Kit | Components with a look, as source |
+| Blocks | Arrangements of the kit that make up an app's frame |
 
 `sources` in `surface.json` lists the folders an app reads, in order. A component in a later folder replaces the earlier one whole. `tokens.css`, `base.css`, `reset.css` and `icons.svg` add up instead, so an app sets a token by declaring it again. `faces.css` names the typefaces, and the last one is used whole. Each page asks for the first file in it straight away, so put the face most text is in first. `favicon.svg` is the icon for the browser's tab. `@kit` and `@blocks` name the folders that `App::library` was given. An app can list them, copy single components out of them with `add`, or do without them.
 
@@ -47,7 +47,7 @@ HTML comes first. A choice from a short list is `<select>`, a fold is `<Fold>`, 
 | A few words on hover | `<Tip>` |
 | Ticking a whole list | `<Check.All>` |
 
-An island replays an early press on its own. It replays a key only when its markup names it, as in `data-keys="Arrow|Home|End"`.
+An early press on an island is replayed once its script arrives. So are the arrow keys, Home and End on a tab or a menu's trigger, and the up and down arrows and Enter in a combobox. Any other control names the keys to replay, as in `data-keys="Arrow|Home|End"`.
 
 ## What opens over a page
 

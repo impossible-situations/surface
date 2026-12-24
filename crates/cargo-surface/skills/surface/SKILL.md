@@ -28,7 +28,7 @@ The new app is a reading list with two pages and two forms. Read `src/main.rs`, 
 | `cargo surface check` | Reads every view, and names the file, line and fix for each fault |
 | `cargo surface parts` | Lists the components, and what each one takes |
 | `cargo surface parts dialog` | Says when to use one, its keys and what it takes, with an example |
-| `cargo surface styles` | Lists the classes |
+| `cargo surface styles` | Lists the tokens and the classes |
 | `cargo surface add dialog` | Copies a component from the kit into the app, where it can be changed |
 | `cargo surface build` | Makes a release, which `cargo surface serve` runs |
 
@@ -52,7 +52,7 @@ Run `parts` before writing a component, because the kit may have it. To choose, 
   <ul>
     <li each="book in books" data-key="{book.id}"><a href="/books/{book.id}">{book.title}</a></li>
   </ul>
-  <p if="books.empty">Nothing here yet.</p>
+  <p if="books.is_empty()">Nothing here yet.</p>
 </main>
 ```
 
@@ -65,7 +65,7 @@ Run `parts` before writing a component, because the kit may have it. To choose, 
 - A stylesheet applies to its own view. Colours, spaces and sizes are tokens, such as `var(--space-4)`. Set your own in `app/theme/tokens.css`.
 - Give every control a name. Put a field in `<Field>` with a `<Field.Label>`, and say what is wrong with it in `error`.
 - Use `<NumberField>` for a number, `<select>` for a short list and `<Picker>` for a long one.
-- Use `Moment` and `Money` from `surface::view` in models. They print for the reader's language and time zone.
+- Use `Moment` and `Money` from `surface::view` in models. A `Moment` prints in the reader's time zone.
 
 ## Adding behaviour
 
