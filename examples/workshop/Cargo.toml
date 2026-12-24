@@ -1,7 +1,7 @@
 [package]
 name = "workshop"
 description = "A museum workshop: forms drawn from data, drafts, files and a signature"
-version = "0.0.0"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false

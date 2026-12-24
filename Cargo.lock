@@ -180,7 +180,7 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "cargo-surface"
-version = "0.1.0"
+version = "0.0.0"
 
 [[package]]
 name = "cc"
@@ -1023,7 +1023,7 @@ dependencies = [
 
 [[package]]
 name = "prebuild"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "surface",
  "surface-kit",
@@ -1302,7 +1302,7 @@ dependencies = [
 
 [[package]]
 name = "surface"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "axum",
  "base64",
@@ -1324,7 +1324,7 @@ dependencies = [
 
 [[package]]
 name = "surface-derive"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "quote",
  "syn 3.0.10",
@@ -1332,7 +1332,7 @@ dependencies = [
 
 [[package]]
 name = "surface-kit"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1341,7 +1341,7 @@ dependencies = [
 
 [[package]]
 name = "surface-postgres"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "futures-util",
  "surface",
@@ -1351,7 +1351,7 @@ dependencies = [
 
 [[package]]
 name = "surface-view"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "jiff",
  "lightningcss",

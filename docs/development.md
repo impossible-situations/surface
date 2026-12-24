@@ -88,8 +88,17 @@ docker run --rm --read-only -p 8080:8080 surface-workshop
 - Both allocate with mimalloc. The programs use it only when built for musl, whose own allocator slows down when many threads use it at once. The `CFLAGS` in the `Dockerfile` turn off huge pages, which mimalloc's own CMake build does by default and its Rust crate does not.
 - Views, styles and scripts are built inside the image, from the same commit as the program.
 
+## Versions
+
+A version is `YY.WWD.S`: the ISO week-year, the ISO week times ten plus the day of the week, and the seconds since midnight UTC. `26.527.60000` was committed on Sunday of week 52 in 2026. None of the three has leading zeros, so it is a version Cargo accepts.
+
+`tools/stamp.py` works it out from the time of the last commit, so building a commit again gives the same version. It writes the version into `Cargo.toml` and `Cargo.lock`, which every crate here takes it from, and prints it. In the repository both say `0.0.0`, and a stamped copy is not committed to `main`.
+
+CI stamps the checkout it builds images from. The version is the image's tag and label, and a running program gives it at `/healthz/alive`.
+
 ## A release
 
-1. Set `version` in `Cargo.toml`.
-2. Run the suites in all three engines.
-3. Tag the commit `v<version>`. `cargo surface new` gives new apps that tag, so an app cannot be made from a version with no tag.
+1. Wait for the checks of the last commit on `main` to pass.
+2. Run the `Release` workflow. It stamps the crates, commits that beside `main` and pushes the tag `v<version>`.
+
+`cargo surface new` gives an app the release its own command came from. A command installed from `main` gives it `main`.
