@@ -1,4 +1,4 @@
-use crate::{models::*, registry::Entry};
+use crate::{models::*, tools::Entry};
 use surface::view::Money;
 
 pub fn entry() -> Entry {
@@ -6,7 +6,6 @@ pub fn entry() -> Entry {
         id: "estimate",
         label: "Estimate",
         icon: Icon::Calculator,
-        order: 1,
         opens: Opens::Panel,
         applies: |a| a.job.form("treatment").is_some(),
         count: |_| 0,

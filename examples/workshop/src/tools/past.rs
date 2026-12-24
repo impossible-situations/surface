@@ -1,11 +1,10 @@
-use crate::{models::*, registry::Entry};
+use crate::{models::*, tools::Entry};
 
 pub fn entry() -> Entry {
     Entry {
         id: "past",
         label: "Past treatments",
         icon: Icon::Archive,
-        order: 3,
         opens: Opens::Panel,
         applies: |a| !a.job.past.is_empty(),
         count: |_| 0,

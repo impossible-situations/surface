@@ -1,6 +1,6 @@
 <div class="grid gap-4">
   <form class="grid gap-2" method="post" action="{path}/notes">
-    <Field error="{refusal}"><Field.Label>Add a note</Field.Label><textarea name="words">{typed}</textarea></Field>
+    <Field><Field.Label>Add a note</Field.Label><textarea name="words"></textarea></Field>
     <button type="submit">Add note</button>
   </form>
   <Empty if="notes.is_empty()">No notes yet.</Empty>

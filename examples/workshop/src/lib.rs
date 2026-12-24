@@ -1,9 +1,8 @@
 mod data;
 mod engine;
 mod models;
-mod panels;
-mod registry;
 mod serve;
+mod tools;
 
 use axum::{Router, response::Redirect, routing::get};
 use models::*;

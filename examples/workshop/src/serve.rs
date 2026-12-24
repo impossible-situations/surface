@@ -1,8 +1,8 @@
 use crate::{
     data::{self, Attached, Here, Job},
-    engine::Answers,
+    engine::{Answers, Definition},
     models::*,
-    registry::{Around, entries},
+    tools::{Around, entries},
 };
 use axum::{
     Router,
@@ -118,7 +118,7 @@ fn keep(e: &mut Job, b: &Bytes) {
         }
     }
 }
-fn part(name: &str) -> Option<(&'static crate::engine::Definition, &str)> {
+fn part(name: &str) -> Option<(&'static Definition, &str)> {
     let (form, rest) = name.split_once('.')?;
     Some((data::definitions().iter().find(|d| d.id == form)?, rest))
 }

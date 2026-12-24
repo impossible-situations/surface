@@ -1,11 +1,10 @@
-use crate::{models::*, registry::Entry};
+use crate::{models::*, tools::Entry};
 
 pub fn entry() -> Entry {
     Entry {
         id: "print",
         label: "Print",
         icon: Icon::Printer,
-        order: 6,
         opens: Opens::Menu,
         applies: |_| true,
         count: |_| 0,

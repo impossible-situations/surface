@@ -1,11 +1,10 @@
-use crate::{models::*, registry::Entry};
+use crate::{models::*, tools::Entry};
 
 pub fn entry() -> Entry {
     Entry {
         id: "look-again",
         label: "Look again",
         icon: Icon::CalendarPlus,
-        order: 5,
         opens: Opens::Dialog,
         applies: |_| true,
         count: |_| 0,

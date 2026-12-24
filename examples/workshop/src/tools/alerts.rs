@@ -1,7 +1,6 @@
 use crate::{
-    engine,
     models::*,
-    registry::{Around, Entry},
+    tools::{Around, Entry},
 };
 
 pub fn entry() -> Entry {
@@ -9,7 +8,6 @@ pub fn entry() -> Entry {
         id: "alerts",
         label: "Alerts",
         icon: Icon::TriangleAlert,
-        order: 0,
         opens: Opens::Panel,
         applies: |_| true,
         count: |a| all(a).iter().filter(|x| !x.seen).count() as u32,
@@ -36,11 +34,7 @@ fn all(a: &Around<'_>) -> Vec<AlertView> {
     }
     for f in e.forms() {
         out.extend(f.alerts().map(|x| AlertView {
-            level: match x.level {
-                engine::Level::Info => Level::Info,
-                engine::Level::Warning => Level::Warning,
-                engine::Level::Critical => Level::Critical,
-            },
+            level: x.level,
             title: x.title.clone(),
             words: x.words.clone(),
             ask: x.ask,

@@ -1,7 +1,15 @@
+mod alerts;
+mod estimate;
+mod files;
+mod look_again;
+mod notes;
+mod past;
+mod print;
+mod profile;
+
 use crate::{
     data::Job,
     models::{Icon, Opens},
-    panels,
 };
 use surface::{Ask, view::View};
 
@@ -16,7 +24,6 @@ pub struct Entry {
     pub id: &'static str,
     pub label: &'static str,
     pub icon: Icon,
-    pub order: u32,
     pub opens: Opens,
     pub applies: fn(&Around<'_>) -> bool,
     pub count: fn(&Around<'_>) -> u32,
@@ -24,7 +31,9 @@ pub struct Entry {
 }
 
 pub fn entries(a: &Around<'_>) -> Vec<Entry> {
-    let mut all: Vec<Entry> = panels::ALL.iter().map(|e| e()).filter(|e| (e.applies)(a)).collect();
-    all.sort_by_key(|e| e.order);
-    all
+    [alerts::entry, estimate::entry, notes::entry, past::entry, profile::entry, look_again::entry, print::entry, files::entry]
+        .into_iter()
+        .map(|entry| entry())
+        .filter(|e| (e.applies)(a))
+        .collect()
 }

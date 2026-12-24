@@ -1,11 +1,10 @@
-use crate::{models::*, registry::Entry};
+use crate::{models::*, tools::Entry};
 
 pub fn entry() -> Entry {
     Entry {
         id: "files",
         label: "Photos and papers",
         icon: Icon::Paperclip,
-        order: 7,
         opens: Opens::Panel,
         applies: |_| true,
         count: |a| a.job.files.len() as u32,

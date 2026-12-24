@@ -1,11 +1,10 @@
-use crate::{models::*, registry::Entry};
+use crate::{models::*, tools::Entry};
 
 pub fn entry() -> Entry {
     Entry {
         id: "profile",
         label: "In the register",
         icon: Icon::FileText,
-        order: 4,
         opens: Opens::Panel,
         applies: |_| true,
         count: |_| 0,

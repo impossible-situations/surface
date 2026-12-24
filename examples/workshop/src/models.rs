@@ -21,7 +21,6 @@ model! {
     pub struct BenchRow { pub id: String, pub name: String, pub number: String, pub started: bool, pub done: bool }
     pub struct Bench { pub rows: Vec<BenchRow> }
 
-
     pub struct Choice { pub value: String, pub label: String, pub on: bool }
     pub struct Question { pub id: String, pub name: String, pub kind: Kind, pub input: Input, pub label: String, pub hint: String, pub required: bool, pub value: String, pub error: String, pub min: String, pub max: String, pub step: String, pub choices: Vec<Choice> }
     pub struct Row { pub id: String, pub key: String, pub heading: String, pub spare: bool, pub questions: Vec<Question> }
@@ -38,7 +37,7 @@ model! {
     pub struct Past { pub rows: Vec<Treated> }
     pub struct LookAgain { pub path: String, pub on: String, pub refusal: String }
     pub struct Note { pub id: String, pub words: String, pub by: String, pub at: Moment }
-    pub struct Notes { pub path: String, pub typed: String, pub refusal: String, pub notes: Vec<Note> }
+    pub struct Notes { pub path: String, pub notes: Vec<Note> }
     pub struct Fact { pub label: String, pub value: String }
     pub struct Profile { pub facts: Vec<Fact> }
     pub struct FileRow { pub id: String, pub name: String, pub size: String, pub at: Moment }
