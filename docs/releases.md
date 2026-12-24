@@ -31,7 +31,7 @@ A page for the public often needs less than the rest of the app. List it under `
 
 ## What a page may weigh
 
-`budgets` in `surface.json` limits each file, compressed, and `build` fails when one is over. `"one view's styles"` limits what a single view adds to `app.css`, which every page downloads. `build` lists the largest.
+`budgets` in `surface.json` limits each file, compressed, and `build` fails when one is over. `"view_css"` limits what a single view adds to `app.css`, which every page downloads. `build` lists the largest.
 
 The icon file holds only the icons a view uses. An icon chosen by data is a value of an enum, so the build knows which there can be:
 
@@ -76,17 +76,17 @@ pub fn app() -> App {
 `surface::run(app())` runs it by itself. `Sites` runs several as one program, as `site/src/main.rs` does:
 
 ```rust
-Sites::new(env!("CARGO_MANIFEST_DIR")).add("home", home::app()).add("workshop", workshop::app()).frame(bar::frame).run(4400);
+Sites::new(env!("CARGO_MANIFEST_DIR")).add("home", home::app()).add("workshop", workshop::app()).chrome(bar::frame).run(4400);
 ```
 
 - Each keeps its own routes, styles, scripts, budgets and releases, and owns whole addresses. Two may not own the same one.
 - `alone` holds what an app answers only when it has the host to itself.
-- `frame` puts markup around every page of every site. The sites cannot see it.
+- `chrome` puts markup around every page of every site. The sites cannot see it.
 
 A program that has more to it puts the same pieces together itself:
 
 ```rust
-let settings = Settings::new(env!("CARGO_MANIFEST_DIR")).hosts(hosts).store(bucket).changes(changes).key(secret);
+let settings = Settings::new(env!("CARGO_MANIFEST_DIR")).hosts(hosts).store(bucket).changes(changes).outline_key(secret);
 let Some(surface) = surface::start(settings, models::views()).await else { return Ok(()) };
 let pages = surface.around(pages().with_state(state));
 let app = Router::new().merge(pages).merge(session()).merge(surface.health());
@@ -103,7 +103,7 @@ surface::serve(&surface, surface::listen(4400).await?, app).await?;
 
 - An address goes outside `around` when something else posts to it, such as a webhook, a JSON API or a browser acting by itself. It then has to know its caller some other way, and gets none of those headers.
 - `views!` lists each model with its view, so a handler calls `ask.draw(&MembersPage { … })` and a model without a view does not compile. A model with two views is named each time, with `ask.view("ship-live", &model)`.
-- An error's `into_response` calls `surface::later(|ask| …)` to become a page, a patch or a sign-in, whichever was asked for. Handlers then use `?`.
+- An error's `into_response` calls `surface::defer(|ask| …)` to become a page, a patch or a sign-in, whichever was asked for. Handlers then use `?`.
 - `store` says where the files of older releases are kept. Left out, they are in `build/store/`.
 
 `build` writes the compiled views to `build/views.json`. A program built with `--no-default-features` serves and publishes them, and holds no checker, build or dev loop. It refuses a build whose data has other types than its own. Themes held as data need the checker, so an app that takes them keeps the `tools` feature.

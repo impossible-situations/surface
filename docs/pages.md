@@ -37,7 +37,7 @@ Add `("color-scheme", "light dark")` to a `Document`'s `meta`, so the empty page
 
 ## Pages inside a page
 
-An `<iframe>` can show another page of the same site, such as a preview. The page that holds it is drawn with `Document { frames: true, .. }`, and the page inside it with `framed: true`. No other site can show either.
+An `<iframe>` can show another page of the same site, such as a preview. The page that holds it is drawn with `Document { allow_frames: true, .. }`, and the page inside it with `allow_embedding: true`. No other site can show either.
 
 ## Layout
 
