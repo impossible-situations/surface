@@ -1,0 +1,22 @@
+.root { display: inline-block; }
+.link { color: var(--link); }
+.content {
+  position: fixed;
+  position-area: block-end span-inline-end;
+  position-try-fallbacks: flip-block, flip-inline, block-start span-all, block-end span-all;
+  inset: auto;
+  inline-size: min(var(--size-popover), 100vw - var(--space-4));
+  margin: var(--space-1) 0;
+  padding: var(--space-4);
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: var(--float), var(--lift);
+  opacity: 0;
+  transition: opacity var(--fast), overlay var(--fast) allow-discrete, display var(--fast) allow-discrete;
+}
+.content:popover-open { opacity: 1; }
+@starting-style {
+  .content:popover-open { opacity: 0; }
+}

@@ -1,0 +1,96 @@
+.search {
+  flex: 1 1 calc(var(--size-menu) / 2);
+  min-inline-size: 0;
+  max-inline-size: var(--size-menu);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--quiet);
+}
+.search:focus-within { outline: 2px solid var(--accent); }
+.query {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: calc(var(--size-control) - 2px);
+  border: 0;
+  background: none;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  outline: none;
+}
+.room { container-type: inline-size; }
+.table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  text-align: start;
+}
+.cell {
+  padding: var(--space-2) var(--space-4);
+}
+.cell:first-child { inline-size: 100%; }
+.table th {
+  padding-block: var(--space-3) var(--space-2);
+  color: var(--quiet);
+  font-size: var(--text-small);
+  font-weight: 500;
+  text-align: inherit;
+}
+.stops {
+  display: flex;
+  justify-content: space-between;
+  padding-inline: var(--space-4);
+}
+.row {
+  position: relative;
+  border-block-start: 1px solid var(--line);
+  transition: background var(--fast);
+}
+.row:is(:hover, :has([aria-expanded="true"])) { background: var(--hover); }
+.row[data-open="true"] { background: var(--wash); }
+.name {
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+.name::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.about {
+  display: block;
+  contain: inline-size;
+  overflow: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.act {
+  position: relative;
+  inline-size: 1%;
+  text-align: end;
+}
+.wide { white-space: nowrap; }
+.none { padding: var(--space-8); }
+.facts {
+  display: grid;
+  grid-template-columns: 5em 1fr;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+.commits {
+  display: grid;
+  gap: var(--space-3);
+}
+.commit { display: grid; }
+@container (width < 60rem) {
+  .wide { display: none; }
+}
+@container (width < 40rem) {
+  .about { display: none; }
+  .cell { padding-inline: var(--space-2); }
+  .stops { padding-inline: var(--space-2); }
+}

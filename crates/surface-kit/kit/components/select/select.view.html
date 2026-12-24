@@ -1,0 +1,4 @@
+<part name="select" reads="Field" about="one choice from a list; the browser's own list, styled where it can be">
+  <param name="id" default="{Field.id}">
+  <select class="root" id="{id}" aria-describedby="{Field.about}" aria-invalid="{Field.error != ''}"><children /></select>
+</part>

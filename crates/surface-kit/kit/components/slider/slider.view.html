@@ -1,0 +1,23 @@
+<part name="Slider" about="a value on a line, or two that never cross; give it one Slider.Thumb or two">
+  <param name="label">
+  <param name="min" takes="number" default="0">
+  <param name="max" takes="number" default="100">
+  <param name="from" takes="number" default="{min}">
+  <param name="to" takes="number">
+  <param name="before" default="">
+  <param name="after" default="">
+  <slide-ends class="root" role="group" aria-label="{label}" data-load="visible" data-before="{before}" data-after="{after}">
+    <span class="words"><span>{label}</span> <output class="said" data-part="said"><group if="given.from">{before}{from}{after} – </group>{before}{to}{after}</output></span>
+    <span class="line" data-track>
+      <svg class="track" viewBox="{min} 0 {max - min} 1" preserveAspectRatio="none" aria-hidden="true"><line class="fill" data-part="fill" x1="{from}" x2="{to}" y1="0.5" y2="0.5" /></svg>
+      <children />
+    </span>
+  </slide-ends>
+</part>
+<part name="Slider.Thumb" required>
+  <param name="name">
+  <param name="value" takes="number">
+  <param name="label" default="{Slider.label}">
+  <param name="step" default="1">
+  <input kind="bare" class="input" type="range" name="{name}" value="{value}" min="{Slider.min}" max="{Slider.max}" step="{step}" aria-label="{label}">
+</part>

@@ -1,0 +1,21 @@
+.root {
+  position: fixed;
+  position-area: block-end span-inline-start;
+  position-try-fallbacks: flip-inline, flip-block, block-start span-all, block-end span-all;
+  inset: auto;
+  inline-size: min(var(--size-popover), 100vw - var(--space-4));
+  margin: var(--space-1) 0;
+  padding: var(--space-3);
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: var(--float), var(--lift);
+  opacity: 0;
+  transition: opacity var(--fast), overlay var(--fast) allow-discrete, display var(--fast) allow-discrete;
+}
+.root[data-side="start"] { position-area: block-end span-inline-end; }
+.root:popover-open { opacity: 1; }
+@starting-style {
+  .root:popover-open { opacity: 0; }
+}

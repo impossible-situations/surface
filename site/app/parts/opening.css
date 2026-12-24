@@ -1,0 +1,17 @@
+.root {
+  display: grid;
+  align-content: start;
+  gap: var(--space-6);
+}
+.title {
+  font-size: var(--text-display);
+  font-weight: 700;
+  line-height: 0.98;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+.text {
+  max-inline-size: var(--size-read);
+  font-size: var(--text-lead);
+  line-height: 1.45;
+}

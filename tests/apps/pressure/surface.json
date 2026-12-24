@@ -1,0 +1,14 @@
+{
+  "sources": ["@kit", "@blocks", "app"],
+  "modules": {
+    "always": ["links", "forms", "shortcuts", "commands", "zone", "ahead"],
+    "wanted": ["patch", "keep", "live", "overlay", "draft", "guess", "stream", "fill", "filter", "follow"]
+  },
+  "remembers": { "scheme": ["light", "dark"] },
+  "reader": { "language": "en-AU", "zone": "Australia/Sydney", "follow": true },
+  "layout": {
+    "pages": ["/board", "/thread", "/desk", "/table?rows=20", "/ledger", "/sheet?rows=20", "/sale/mug", "/stock"],
+    "widths": [320, 390, 820, 1280]
+  },
+  "budgets": { "core.js": 1900, "app.css": 6500, "one view's styles": 900 }
+}

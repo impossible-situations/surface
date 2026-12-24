@@ -1,0 +1,2 @@
+.page { max-inline-size: var(--size-page); }
+.yours { min-block-size: var(--size-bag); }

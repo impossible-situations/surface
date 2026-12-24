@@ -1,0 +1,24 @@
+.root { display: flex; }
+.content {
+  position: fixed;
+  position-area: block-start;
+  position-try-fallbacks: flip-block, flip-inline;
+  inset: auto;
+  inline-size: max-content;
+  max-inline-size: var(--size-popover);
+  margin: var(--space-2);
+  font-size: var(--text-small);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius-small);
+  background: var(--ink);
+  color: var(--ground);
+  opacity: 0;
+  transition: opacity var(--fast);
+}
+.content:popover-open { opacity: 1; }
+@starting-style {
+  .content:popover-open { opacity: 0; }
+}
+.content[data-side="end"] { position-area: inline-end; }
+.content[data-side="start"] { position-area: inline-start; }

@@ -1,0 +1,129 @@
+{
+  "site": "workbench",
+  "name": "Workbench",
+  "about": "Every component in the kit, and a small app made of them",
+  "href": "/services",
+  "from": "In tests/apps/workbench, with an invented set of services.",
+  "unlocks": [
+    "Any component can be copied into an app and changed. The app’s copy then replaces the kit’s."
+  ],
+  "stops": [
+    {
+      "path": "/services",
+      "name": "Services",
+      "about": "A table, a panel and a menu.",
+      "notes": [
+        {
+          "title": "Row menu",
+          "text": "Right-clicking a row opens the same menu as its button."
+        },
+        {
+          "title": "Filter",
+          "text": "The filter is a GET form, so each result has an address and Back undoes it.",
+          "code": "<form method=\"get\" filter>"
+        }
+      ]
+    },
+    {
+      "path": "/ship",
+      "name": "New ship",
+      "about": "A form that the server redraws.",
+      "notes": [
+        {
+          "title": "Draft form",
+          "text": "Each change posts the form, and the server returns it redrawn. The rules are on the server only.",
+          "code": "draft=\"/ship/draft\""
+        },
+        {
+          "title": "Unsaved changes",
+          "text": "Edit something and follow a link to see the warning.",
+          "code": "unsaved"
+        }
+      ]
+    },
+    {
+      "path": "/ship/live",
+      "name": "New ship, as a live view",
+      "about": "The same form as a live view.",
+      "notes": [
+        {
+          "title": "Live view",
+          "text": "The view and its Rust handlers are compiled for the browser, so the form responds without the server. It sends more script than the draft.",
+          "code": "live=\"ship\""
+        }
+      ]
+    },
+    {
+      "path": "/rollout",
+      "name": "Rollout",
+      "about": "A page that refreshes while you type.",
+      "notes": [
+        {
+          "title": "Typing during a refresh",
+          "text": "Open a row and type a reason. The page refreshes around the field and keeps your text."
+        }
+      ]
+    },
+    {
+      "path": "/findings",
+      "name": "Findings",
+      "about": "A list and a reading pane.",
+      "notes": [
+        {
+          "title": "Reading pane",
+          "text": "Each finding has an address. Opening one sends only the pane."
+        }
+      ]
+    },
+    {
+      "path": "/client",
+      "name": "App access",
+      "about": "A long form with rules that depend on each other.",
+      "notes": [
+        {
+          "title": "Nested rows",
+          "text": "Each rule holds pairs, and the form and the handler share one Rust type for them.",
+          "code": "<Field if=\"rule.kind == 'const'\">"
+        }
+      ]
+    },
+    {
+      "path": "/parts",
+      "name": "Parts",
+      "about": "Every component in the kit, with its states.",
+      "notes": [
+        {
+          "title": "Copying a component",
+          "text": "The add command copies a component into an app, where it can be changed.",
+          "code": "cargo surface add dialog"
+        },
+        {
+          "title": "Scripts",
+          "text": "The select, fold and popover have no script. The others load theirs on first use."
+        },
+        {
+          "title": "Behaviours",
+          "text": "Keys, focus and announcements are functions that a component imports. A copied component still gets fixes to them.",
+          "code": "roving(parts.tabs, tabs, signal, pick)"
+        },
+        {
+          "title": "Number field",
+          "text": "Type 1,5 in Copies. Browsers read number fields differently, so the kit reads the text itself and shows an error when it is not a number."
+        }
+      ]
+    },
+    {
+      "path": "/shop",
+      "name": "Shop",
+      "about": "A page drawn from a theme.",
+      "notes": [
+        {
+          "title": "Theme checks",
+          "text": "The theme is loaded as files at run time, and must pass the same checks as the app’s own views.",
+          "code": "Theme::read(parts, own, \"product\", &files)"
+        }
+      ],
+      "href": "/shop/tide-mug"
+    }
+  ]
+}

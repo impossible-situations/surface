@@ -1,0 +1,20 @@
+.root { display: block; }
+.input {
+  --cells: 6;
+  box-sizing: content-box;
+  inline-size: calc(var(--cells) * 3ch);
+  min-block-size: var(--size-control);
+  padding: 0 0 0 0.75ch;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: repeating-linear-gradient(to right, var(--hover) 0 2.5ch, transparent 2.5ch 3ch) 0 0 / calc(var(--cells) * 3ch - 0.5ch) 100% no-repeat;
+  font: 500 var(--text-title) / 1 var(--mono);
+  letter-spacing: 2ch;
+  direction: ltr;
+}
+.input[data-length="4"] { --cells: 4; }
+.input[data-length="8"] {
+  --cells: 8;
+  font-size: var(--text-large);
+}
+.input[aria-invalid="true"] { color: var(--bad); }

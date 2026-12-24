@@ -1,0 +1,7 @@
+<section id="picked" class="grid gap-3" aria-label="What you took">
+  <h2>What you took</h2>
+  <p if="rows.is_empty()">Nothing yet.</p>
+  <ul class="plain" role="list">
+    <li each="g in rows" data-key="{g.id}" class="line"><span>{g.name}</span> <strong>{g.left}</strong> <form method="post" action="/stock/{g.id}/return"><button type="submit" aria-label="Return {g.name}">Return</button></form></li>
+  </ul>
+</section>

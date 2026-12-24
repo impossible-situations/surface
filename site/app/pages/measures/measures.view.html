@@ -1,0 +1,29 @@
+<Shown at="measures">
+  <Opening>
+    <Opening.Title>Measures</Opening.Title>
+    <Opening.Text>What each section sends, what the runtime and the kit weigh, and how long a page takes to draw. The bar at the foot of the page has the figures for your own visit.</Opening.Text>
+  </Opening>
+
+  <Chapter title="First visit" text="{first}">
+    <ul class="legend" aria-label="Colours"><li><i class="key" data-of="page"></i>HTML</li><li><i class="key" data-of="styles"></i>Styles</li><li><i class="key" data-of="scripts"></i>Scripts</li><li><i class="key" data-of="fonts"></i>Typefaces</li></ul>
+    <ol class="sites"><li each="s in sites" class="site"><a class="name" href="{s.path}">{s.name}</a><svg class="chart" viewBox="0 0 1000 24" preserveAspectRatio="none" aria-hidden="true"><rect each="b in s.bars" class="bar" data-of="{b.of}" x="{b.from}" y="0" width="{b.wide}" height="24"></rect></svg><span class="sum">{s.total}</span><p class="split">{s.said}</p></li></ol>
+  </Chapter>
+
+  <Chapter id="whole" title="Whole runtime: {whole}" text="The size with brotli if one page used every feature. The kit is left out, because an app takes only the controls it wants.">
+    <svg class="chart" viewBox="0 0 1000 24" preserveAspectRatio="none" aria-hidden="true"><rect each="p in pieces" class="bar" data-of="{p.of}" x="{p.from}" y="0" width="{p.wide}" height="24"></rect></svg>
+    <dl class="modules"><div each="m in modules" class="module"><dt class="part">{m.name}<b>{m.cost}</b></dt><dd>{m.text}</dd></div></dl>
+  </Chapter>
+
+  <Chapter title="Drawing time" text="The server draws the overview 1,000 times, from its data to finished HTML, and reports the average.">
+    <form method="post" action="/measures"><button type="submit" kind="primary">Draw it 1,000 times</button></form>
+    <Drawn time="{drawn.time}" rate="{drawn.rate}" bytes="{drawn.bytes}" slow="{drawn.slow}" />
+  </Chapter>
+
+  <Chapter id="controls" title="Kit controls and two libraries" text="The script each control adds to a page, with brotli. The Base UI 1.10.0 figures leave out React, which it needs. The ui-sdk 0.1.0-beta.26 figures include its own core. The controls in both libraries have more features than the kit’s.">
+    <table class="beside"><thead><tr><th>Control</th><th class="number">Surface</th><th class="number">Base UI</th><th class="number">ui-sdk</th></tr></thead><tbody><tr each="k in kit"><td>{k.name}</td><td class="number"><strong>{k.here}</strong></td><td class="number">{k.base}</td><td class="number">{k.ui}</td></tr></tbody></table>
+  </Chapter>
+
+  <Chapter title="Automated checks" text="Size budgets are set in surface.json. A build that goes over one fails and names the file.">
+    <ul class="held"><li each="h in held">{h}</li></ul>
+  </Chapter>
+</Shown>

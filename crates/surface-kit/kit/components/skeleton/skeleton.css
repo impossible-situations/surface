@@ -1,0 +1,14 @@
+.root {
+  display: grid;
+  gap: var(--space-2);
+}
+.bone {
+  block-size: 0.75em;
+  border-radius: var(--radius-small);
+  background: var(--line);
+  animation: breathe calc(var(--wait) * 4) infinite alternate ease-in-out;
+}
+.bone:last-child { inline-size: 60%; }
+@keyframes breathe {
+  to { opacity: 0.45; }
+}

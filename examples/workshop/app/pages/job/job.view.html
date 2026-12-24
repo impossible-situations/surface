@@ -1,0 +1,66 @@
+<Stage name="job">
+  <Stage.Bar>
+    <a href="/jobs" kind="icon" aria-label="Back to the bench" title="Back to the bench"><Icon name="arrow-left" /></a>
+    <Stage.Title>{name}</Stage.Title>
+    <small class="state">{done ? 'Finished' : dirty ? 'Draft kept' : 'Saved'}</small>
+    <button type="submit" form="job" disabled="{!dirty}" aria-keyshortcuts="Meta+S Control+S" title="Save (⌘S)">Save</button>
+    <button type="submit" form="job" formaction="{path}/complete{query}" kind="primary" disabled="{!ready}">{amending ? 'Submit changes' : 'Finish'}</button>
+  </Stage.Bar>
+  <Stage.Aside label="Forms">
+    <div class="contents">
+      <section class="outline" each="f in forms" data-key="{f.id}">
+        <strong class="flex items-center gap-2">{f.title} <Icon if="f.locked" name="lock" /></strong>
+        <a class="jump" each="s in f.sections" data-key="{s.id}" href="#{s.id}" data-state="{s.state}"><span class="dot"></span><span class="grow">{s.label}</span><small>{s.filled}/{s.total}</small></a>
+      </section>
+    </div>
+  </Stage.Aside>
+  <Stage.Body>
+    <div class="page">
+      <header><p class="made">{made}, lent by {lender}</p></header>
+      <Alert if="wrong > 0">{wrong.count('answer needs', 'answers need')} another look. <a href="#at-{first_wrong}">Go to the first</a></Alert>
+      <form id="job" class="forms" method="post" action="{path}/save{query}" draft="{path}/draft{query}" novalidate>
+        <section class="form" each="f in forms" data-key="{f.id}">
+          <header class="head"><h2 class="grow">{f.title}</h2><small>{f.filled} of {f.total}</small><progress class="progress" max="{f.total}" value="{f.filled}" aria-label="{f.title}, answered"></progress></header>
+          <div if="f.submitted" class="notice"><Icon name="lock" /> <span class="grow"><group if="f.locked">Submitted <time value="{f.at}" />.</group><group if="!f.locked">Open for changes. The first submission stays as it was sent.</group></span><button if="f.locked" type="submit" formaction="{path}/draft{query}" name="unlock" value="{f.id}">Edit</button><button if="!f.locked" type="submit" formaction="{path}/draft{query}" name="lock" value="{f.id}">Undo edits</button></div>
+          <fieldset class="sections" disabled="{f.locked}" aria-label="{f.title}">
+            <details class="section" each="s in f.sections" data-key="{s.id}" open>
+              <summary class="summary"><span class="dot" data-state="{s.state}"></span><span class="grow">{s.label}</span><small>{s.filled}/{s.total}</small><Icon name="chevron-down" /></summary>
+              <div class="rows" id="{s.id}">
+                <div class="line" each="r in s.rows" data-key="{r.id}">
+                  <group if="s.many"><input type="hidden" name="{s.name}" value="{r.key}"><header class="flex items-center justify-between"><h3>{r.heading}</h3><button if="r.spare" type="submit" kind="icon" formaction="{path}/draft{query}" name="drop" value="{s.name}.{r.key}" aria-label="Remove {r.heading}"><Icon name="trash-2" /></button></header></group>
+                  <Questions items="{r.questions}" />
+                </div>
+                <div if="s.room"><button type="submit" formaction="{path}/draft{query}" name="add" value="{s.name}"><Icon name="plus" /> {s.add}</button></div>
+              </div>
+            </details>
+          </fieldset>
+        </section>
+      </form>
+    </div>
+  </Stage.Body>
+  <group if="panel != ''">
+    <Panel id="panel-{panel}">
+      <Panel.Header><Panel.Title>{panel_title}</Panel.Title><Panel.Close href="{path}" /></Panel.Header>
+      <Panel.Body>{panel_body}</Panel.Body>
+    </Panel>
+  </group>
+  <Stage.Tools label="Beside this job">
+    <Tip each="t in tools" silent id="tool-{t.id}">
+      <span class="tool">
+        <a if="t.opens == 'panel'" kind="icon" href="{path}{t.on ? '' : '?panel=' + t.id}" aria-label="{t.label}" aria-current="{t.on}"><Icon name="{t.icon}" /></a>
+        <button if="t.opens == 'dialog'" kind="icon" command="show-modal" commandfor="tool" from="{path}/tools/{t.id}" aria-label="{t.label}"><Icon name="{t.icon}" /></button>
+        <group if="t.opens == 'menu'"><Menu.Trigger for="tool-menu" from="{path}/tools/{t.id}" kind="icon" aria-label="{t.label}"><Icon name="{t.icon}" /></Menu.Trigger></group>
+        <span class="count" if="t.count > 0">{t.count}</span>
+      </span>
+      <Tip.Content side="start">{t.label}</Tip.Content>
+    </Tip>
+  </Stage.Tools>
+  <Menu id="tool-menu"><Menu.Content label="Print"></Menu.Content></Menu>
+  <Dialog id="complete">
+    <Dialog.Content>
+      <Dialog.Title>Finished</Dialog.Title>
+      <p>The record is complete, and a copy stays with the piece.</p>
+      <Dialog.Footer><Dialog.Close kind="quiet">Stay here</Dialog.Close> <a href="/jobs" kind="primary">Return to the bench</a></Dialog.Footer>
+    </Dialog.Content>
+  </Dialog>
+</Stage>

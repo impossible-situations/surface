@@ -1,0 +1,11 @@
+<part name="Code" reads="Field" about="a code that was sent to someone; one field drawn as boxes, so a phone can fill it">
+  <param name="name">
+  <param name="length" values="4 6 8" default="6">
+  <param name="value" default="">
+  <param name="send" takes="bool">
+  <param name="id" default="{Field.id}">
+  <param name="label" default="">
+  <one-code class="root" data-send="{send}">
+    <input kind="bare" class="input" data-part="input" data-length="{length}" id="{id}" name="{name}" value="{value}" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" minlength="{length}" maxlength="{length}" aria-label="{label}" aria-describedby="{Field.about}" aria-invalid="{Field.error != ''}">
+  </one-code>
+</part>

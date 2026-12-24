@@ -1,0 +1,8 @@
+<section id="yours" class="root grid gap-3" aria-label="Your bag">
+  <p>{hello}</p>
+  <Alert if="refusal != ''">{refusal}</Alert>
+  <form class="grid gap-3" method="post" action="/yours?at={at}" draft="/yours?at={at}">
+    <div class="line" each="l in lines" data-key="{l.id}"><span>{l.name}</span> <NumberField name="{l.id}" min="0" max="99" value="{l.many}" label="How many: {l.name}" /> <strong class="sum">{l.sum}</strong></div>
+    <p class="total">{total}</p>
+  </form>
+</section>

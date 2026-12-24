@@ -1,0 +1,11 @@
+{
+  "id": "approval", "title": "Approval",
+  "fields": [
+    {"id": "agreed", "label": "The lender agrees to this treatment", "type": "tick", "required": true},
+    {"id": "signed_by", "label": "Name of the person who agreed", "type": "text", "required": true},
+    {"id": "signature", "label": "Signature", "type": "sign", "hint": "Typing the name above counts as well."},
+    {"id": "signed_on", "label": "Date", "type": "date", "required": true, "default": "$today"}
+  ],
+  "sections": [{"id": "approval", "label": "Agreement", "fields": ["agreed", "signed_by", "signature", "signed_on"]}],
+  "alerts": []
+}

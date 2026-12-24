@@ -1,0 +1,30 @@
+:root {
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --hue: 250;
+  --marker: light-dark(oklch(0.9 0.19 122), oklch(0.62 0.16 128));
+  --on-marker: light-dark(oklch(0.2 0.03 250), oklch(0.98 0.01 120));
+  --accent: light-dark(oklch(0.22 0.03 250), oklch(0.95 0.01 250));
+  --on-accent: light-dark(oklch(0.99 0.002 250), oklch(0.18 0.02 250));
+  --floor: light-dark(oklch(0.985 0.003 250), oklch(0.17 0.012 250));
+  --ground: light-dark(oklch(1 0 0), oklch(0.21 0.014 250));
+  --ink: light-dark(oklch(0.2 0.025 250), oklch(0.94 0.006 250));
+  --quiet: light-dark(oklch(0.48 0.02 250), oklch(0.72 0.015 250));
+  --line: light-dark(oklch(0.89 0.008 250), oklch(0.33 0.014 250));
+  --link: light-dark(oklch(0.2 0.025 250), oklch(0.94 0.006 250));
+  --code-ground: light-dark(oklch(0.2 0.025 250), oklch(0.13 0.012 250));
+  --code-ink: oklch(0.94 0.006 250);
+  --text-body: 1rem;
+  --text-small: 0.875rem;
+  --text-lead: 1.25rem;
+  --text-display: clamp(2.5rem, 7vw, 4.75rem);
+  --text-heading: clamp(1.625rem, 3vw, 2.25rem);
+  --space-12: 3rem;
+  --space-20: 5rem;
+  --clear: 7rem;
+  --size-wide: 72rem;
+  --size-read: 42rem;
+  --size-half: 20rem;
+  --size-code: 26rem;
+  --size-short: 4rem;
+  --size-label: 10rem;
+}

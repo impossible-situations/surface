@@ -1,0 +1,32 @@
+.steps {
+  display: grid;
+  counter-reset: step;
+}
+.step {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+  gap: var(--space-4) var(--space-12);
+}
+.steps .step {
+  padding-block: var(--space-6);
+  border-block-start: 1px solid var(--line);
+}
+.say, .stack {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+.stack { gap: var(--space-4); }
+.name { font-size: var(--text-lead); }
+.steps .name::before {
+  content: counter(step) ". ";
+  counter-increment: step;
+}
+.next {
+  display: grid;
+  gap: var(--space-2);
+}
+@media (width < 60rem) {
+  .step { grid-template-columns: minmax(0, 1fr); }
+}

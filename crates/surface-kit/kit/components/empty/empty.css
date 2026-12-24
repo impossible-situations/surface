@@ -1,0 +1,4 @@
+.root {
+  color: var(--quiet);
+  text-wrap: pretty;
+}

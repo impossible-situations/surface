@@ -1,0 +1,17 @@
+<Page name="board">
+  <Page.Header><Page.Title>Board</Page.Title> <You name="{me}" /> <span id="here" class="here">{here}</span></Page.Header>
+  <Page.Body>
+    <div class="grid gap-4 p-4" stream="/board/live?at={at}">
+      <form if="edits" class="add" method="post" action="/board" guess>
+        <template into="todo" at="start">{mine}</template>
+        <input name="title" aria-label="New card" placeholder="What needs doing" autocomplete="off" maxlength="80" required> <button type="submit" kind="primary">Add</button>
+      </form>
+      <div class="columns">
+        <details class="column" open each="c in columns">
+          <summary class="name">{c.name}</summary>
+          <ul class="cards" id="{c.id}" aria-label="{c.name}">{c.cards}</ul>
+        </details>
+      </div>
+    </div>
+  </Page.Body>
+</Page>

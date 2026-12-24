@@ -1,0 +1,13 @@
+<Menu id="row-menu">
+  <Menu.Content label="Actions for {name}">
+    <Menu.Item href="/services/{id}"><Icon name="box" /> Open</Menu.Item>
+    <copy-value data-value="{live}"><Menu.Item on-click="copy()"><Icon name="copy" /> Copy live version</Menu.Item></copy-value>
+    <group if="stage == 'test' || stage == 'canary'">
+      <Menu.Line />
+      <form if="stage == 'test' && health == 'good'" method="post" action="/services/{id}/promote"><Menu.Item type="submit"><Icon name="arrow-right" /> Move to canary</Menu.Item></form>
+      <Menu.Item if="stage == 'canary' && health == 'good'" command="show-modal" commandfor="release-row" from="/services/{id}/release"><Icon name="arrow-right" /> Release to live…</Menu.Item>
+      <form if="health == 'good'" method="post" action="/services/{id}/hold"><Menu.Item type="submit" tone="bad"><Icon name="pause" /> Hold</Menu.Item></form>
+      <form if="health != 'good'" method="post" action="/services/{id}/resume"><Menu.Item type="submit"><Icon name="play" /> Resume</Menu.Item></form>
+    </group>
+  </Menu.Content>
+</Menu>

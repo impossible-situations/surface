@@ -1,0 +1,5 @@
+{
+  "sources": ["@kit", "app"],
+  "reader": { "language": "en-AU", "zone": "Australia/Sydney", "follow": true },
+  "layout": { "pages": ["/", "/books/1"], "widths": [320, 390, 820, 1280] }
+}

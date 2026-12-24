@@ -1,0 +1,20 @@
+.root {
+  display: grid;
+  grid-template-columns: var(--size-when) var(--size-kind) 1fr auto;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-4);
+  border-block-start: 1px solid var(--line);
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto var(--size-control);
+}
+.when { color: var(--quiet); }
+.words {
+  overflow: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sum { font-variant-numeric: tabular-nums; }
+@container (width < 40rem) {
+  .root { grid-template-columns: 1fr auto; }
+  .kind { text-align: end; }
+}

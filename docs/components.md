@@ -1,0 +1,42 @@
+# Components
+
+The kit, the behaviours under it and how a page opens things.
+
+## Framework, behaviours and kit
+
+Each can be used without the ones after it.
+
+| Layer | Holds | Like |
+| --- | --- | --- |
+| Framework | The language, the loader, releases, and what opens over a page. No components and no styles | A renderer |
+| Behaviours | Keys, focus, dragging and what is spoken, for menus, pickers, trees, sliders and more. An island imports the ones it needs | Base UI |
+| Kit | Components with a look, as source | shadcn |
+| Blocks | Arrangements of the kit that make up an app's frame | shadcn blocks |
+
+`sources` in `surface.json` lists the folders an app reads, in order. A component in a later folder replaces the earlier one whole. `tokens.css`, `base.css`, `reset.css` and `icons.svg` add up instead, so an app sets a token by declaring it again. `faces.css` names the typefaces, and the last one is used whole. Each page asks for the first file in it straight away, so put the face most text is in first. `favicon.svg` is the icon for the browser's tab. `@kit` and `@blocks` name the folders that `App::library` was given. An app can list them, copy single components out of them with `add`, or do without them.
+
+## Choosing a control
+
+HTML comes first. A choice from a short list is `<select>`, a fold is `<Fold>`, and neither has a script. The kit adds one where the browsers have no answer, or do not agree:
+
+| For | Use |
+| --- | --- |
+| A number | `<NumberField>`. `type="number"` reads the same keys differently in each browser |
+| One or many from a long list, or one the server searches | `<Picker>` |
+| Free text with suggestions | `<Combobox>` |
+| Words that are not in a list | `<Tags>` |
+| A value on a line, or two | `<Slider>` |
+| An order | `<Reorder>` |
+| A few words on hover | `<Tip>` |
+| Ticking a whole list | `<Check.All>` |
+
+An island replays an early press on its own. It replays a key only when its markup names it, as in `data-keys="Arrow|Home|End"`.
+
+## What opens over a page
+
+Menus, drawers and dialogs share `@surface/overlay`. It records which control opened each one, returns focus there, and closes them when the page changes. From a script, `open` answers when the dialog closes:
+
+    const answer = await open(dialog, button);
+    if (!answer.cancelled) save(answer.value);
+
+One dialog or menu can serve a whole list. Its trigger names it with `for`, and `from` is the address that fills it. Pointing at the trigger fetches the content, and only opening it changes what is shown.

@@ -1,0 +1,10 @@
+<div id="dock-notes" class="root">
+  <nav if="pages.len() > 1" class="pages" aria-label="Pages of {site}"><a each="p in pages" class="page" href="{p.href}" aria-current="{p.here ? 'page' : ''}">{p.name}</a></nav>
+  <h2 class="title">{name}</h2>
+  <p class="about">{about}</p>
+  <dl class="list">
+    <div each="n in notes" data-key="{n.title}"><dt class="term">{n.title}</dt><dd class="text">{n.text} <code class="code" if="!n.code.is_empty()">{n.code}</code></dd></div>
+  </dl>
+  <group if="!unlocks.is_empty()"><h3 class="term makes">Capabilities</h3><ul class="unlocks"><li class="text" each="u in unlocks">{u}</li></ul></group>
+  <p if="!from.is_empty()" class="from">{from}</p>
+</div>

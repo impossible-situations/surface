@@ -1,0 +1,9 @@
+<Dialog id="tool">
+  <Dialog.Content side="end">
+    <Dialog.Header><Dialog.Title>{who}</Dialog.Title><Dialog.Close /></Dialog.Header>
+    <form class="grid gap-4" method="post" action="{path}/piece?panel=alerts" novalidate>
+      <Field error="{refusal}"><Field.Label>{label}</Field.Label><input name="{field}" value="{typed}" autocomplete="off"></Field>
+      <Dialog.Footer><button type="submit" kind="primary">Save</button></Dialog.Footer>
+    </form>
+  </Dialog.Content>
+</Dialog>

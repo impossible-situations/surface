@@ -1,0 +1,41 @@
+.root {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+}
+.group {
+  display: flex;
+  gap: var(--bar);
+}
+.line {
+  align-self: stretch;
+  margin: var(--space-1);
+  border-inline-start: 1px solid var(--line);
+}
+.toggle {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-inline-size: var(--size-control);
+  min-block-size: var(--size-control);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-small);
+  color: var(--quiet);
+  cursor: pointer;
+  transition: background var(--fast), color var(--fast);
+}
+.toggle:hover { background: var(--hover); }
+.toggle:has(:checked) {
+  background: var(--wash);
+  color: var(--ink);
+}
+.toggle:has(:focus-visible) { outline: 2px solid var(--accent); }
+.input {
+  position: absolute;
+  opacity: 0;
+}

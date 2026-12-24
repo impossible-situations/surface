@@ -1,0 +1,15 @@
+<li id="card-{id}" class="root" version="{version}">
+  <strong class="title">{title}</strong>
+  <small class="about">{who}{cost != '' ? ' · ' : ''}{cost}</small>
+  <div class="acts" if="edits">
+    <form method="post" action="/board/{id}/star" guess="change">
+      <label class="star"><input kind="bare" class="box" type="checkbox" name="on" checked="{starred}" aria-label="Star {title}"> <Icon name="star" /> <span class="off">{others}</span><span class="on">{others + 1}</span></label>
+      <span class="plain"><button type="submit">Save star</button></span>
+    </form>
+    <form class="flex grow gap-1" method="post" action="/board/{id}" guess>
+      <button if="before != ''" type="submit" kind="icon" data-key="back" name="to" value="{before}" aria-label="Move {title} back"><Icon name="arrow-left" /><template into="{before}" at="start" move="card-{id}"></template></button>
+      <button if="after != ''" type="submit" kind="icon" data-key="on" name="to" value="{after}" aria-label="Move {title} on"><Icon name="arrow-right" /><template into="{after}" at="start" move="card-{id}"></template></button>
+      <button type="submit" kind="icon" data-key="out" name="to" value="out" aria-label="Archive {title}"><Icon name="x" /><template gone="card-{id}"></template></button>
+    </form>
+  </div>
+</li>

@@ -1,0 +1,22 @@
+<part name="Page" about="the region that changes between pages; everything outside it stays">
+  <param name="name">
+  <main id="main" class="root" data-key="{name}"><children /></main>
+</part>
+<part name="Page.Header" required once about="the page's name and its main actions">
+  <header class="header">
+    <span class="opener"><button kind="icon" popovertarget="sidebar" aria-label="Open navigation"><Icon name="menu" /></button></span>
+    <side-toggle class="toggle"><button kind="icon" on-click="toggle()" aria-label="Toggle sidebar" aria-controls="sidebar" aria-keyshortcuts="Meta+B Control+B" title="Toggle sidebar (⌘B)"><Icon name="panel-left" /></button></side-toggle>
+    <children />
+  </header>
+</part>
+<part name="Page.Title" required once>
+  <h1 class="title"><children /></h1>
+</part>
+<part name="Page.List" about="a column of links beside the body; with little room, only one of the two shows">
+  <param name="label">
+  <param name="picked" takes="bool">
+  <nav class="list" aria-label="{label}" data-picked="{picked}"><children /></nav>
+</part>
+<part name="Page.Body" required once>
+  <div class="body" tabindex="-1"><children /></div>
+</part>

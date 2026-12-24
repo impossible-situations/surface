@@ -1,0 +1,11 @@
+<part name="Fold" about="shows and hides its body; folds that share a group close each other">
+  <param name="group" default="">
+  <param name="open" takes="bool">
+  <details class="root" name="{group}" open="{open}"><children /></details>
+</part>
+<part name="Fold.Title" required once>
+  <summary class="title"><children /> <Icon name="chevron-down" /></summary>
+</part>
+<part name="Fold.Body" required once>
+  <div class="body"><children /></div>
+</part>

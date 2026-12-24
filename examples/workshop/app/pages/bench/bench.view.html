@@ -1,0 +1,8 @@
+<Stage name="bench">
+  <Stage.Bar><Stage.Title>On the bench</Stage.Title></Stage.Bar>
+  <Stage.Body>
+    <Rows>
+      <Rows.Item each="j in rows" key="{j.id}" href="/jobs/{j.id}"><strong>{j.name}</strong><span>{j.number == '' ? 'Not in the register' : j.number}</span><Chip tone="{j.done ? 'good' : j.started ? 'warn' : 'plain'}">{j.done ? 'Finished' : j.started ? 'Under way' : 'To do'}</Chip></Rows.Item>
+    </Rows>
+  </Stage.Body>
+</Stage>

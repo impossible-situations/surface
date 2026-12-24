@@ -1,0 +1,37 @@
+<part name="Side" about="the navigation beside every page">
+  <aside id="sidebar" class="root" popover aria-label="Navigation"><children /></aside>
+</part>
+<part name="Side.Text" about="words that go when the sidebar narrows to icons">
+  <span class="text"><children /></span>
+</part>
+<part name="Side.Find" once about="opens the Finder">
+  <param name="label" default="Find">
+  <param name="from" default="/palette">
+  <Tip silent>
+    <button kind="row" command="show-modal" commandfor="palette" from="{from}" aria-label="{label}" aria-keyshortcuts="Meta+K Control+K"><Icon name="search" /> <span class="text">{label}</span> <kbd class="text key" aria-hidden="true">⌘K</kbd></button>
+    <span class="tip" aria-hidden="true"><Tip.Content side="end">{label}</Tip.Content></span>
+  </Tip>
+</part>
+<part name="Side.Nav" once>
+  <nav class="nav" aria-label="Main"><children /></nav>
+</part>
+<part name="Side.Group">
+  <param name="label">
+  <div>
+    <small class="heading"><span class="text">{label}</span></small>
+    <ul><children /></ul>
+  </div>
+</part>
+<part name="Side.Link">
+  <param name="href">
+  <param name="icon">
+  <param name="name">
+  <param name="count" takes="number" default="0">
+  <param name="current" takes="bool">
+  <li>
+    <Tip silent id="tip-{href}">
+      <a class="link" href="{href}" aria-current="{current ? 'page' : 'false'}"><Icon name="{icon}" /> <span class="label">{name}</span> <span class="count" if="count > 0">{count}</span></a>
+      <span class="tip" aria-hidden="true"><Tip.Content side="end">{name}</Tip.Content></span>
+    </Tip>
+  </li>
+</part>

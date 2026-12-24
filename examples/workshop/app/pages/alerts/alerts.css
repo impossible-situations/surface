@@ -1,0 +1,10 @@
+.alert {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-inline-start: var(--bar) solid var(--quiet);
+  border-radius: var(--radius-small);
+  background: var(--hover);
+}
+.alert[data-level="warning"] { border-color: var(--warn); }
+.alert[data-level="critical"] { border-color: var(--bad); }

@@ -1,0 +1,33 @@
+<Shown at="start">
+  <Opening>
+    <Opening.Title>Get started</Opening.Title>
+    <Opening.Text>Make an app, change it and build a release. You need Rust 1.97 or later, and no Node.</Opening.Text>
+  </Opening>
+
+  <Chapter id="agent" title="With a coding agent" text="Paste this into the agent and fill in the part in brackets. The new app comes with an AGENTS.md that explains views, components and checks.">
+    <Code name="Prompt" text="{prompt}" wrap="{true}" />
+    <div class="step">
+      <div class="say"><p>In a project you already have, this writes the same guide as a skill, in .claude/skills. Name another folder if your agent reads its skills from there. You can also <a href="/skill.md">read the skill</a>.</p></div>
+      <Code name="Terminal" text="cargo surface skill" wrap="{true}" />
+    </div>
+  </Chapter>
+
+  <Chapter id="by-hand" title="By hand">
+    <ol class="steps">
+      <li class="step"><div class="say"><h3 class="name">Install the command</h3></div><div class="stack"><Code name="Terminal" text="{install}" wrap="{true}" /></div></li>
+      <li class="step"><div class="say"><h3 class="name">Make an app</h3><p>The app is a reading list with two pages and two forms. It opens on port 4400, and an open page updates when you save a file.</p></div><div class="stack"><Code name="Terminal" text="{make}" /></div></li>
+      <li class="step"><div class="say"><h3 class="name">Break a view</h3><p>In {broken.name}, change book.title to book.titel. The page and the terminal both name the mistake. Change it back to go on.</p></div><div class="stack"><Code name="cargo surface check" text="{broken.text}" /></div></li>
+      <li class="step"><div class="say"><h3 class="name">Add a field</h3><p>These five changes record who a book is lent to. The page asks for it, the handler keeps it, and the list shows it.</p></div><div class="stack"><Code each="e in edits" name="{e.name}" text="{e.text}" /></div></li>
+      <li class="step"><div class="say"><h3 class="name">Find a component</h3><p>The Field and Chip above are from the kit. The first command lists every component and what it takes. The second copies one into your app, where you can change it.</p></div><div class="stack"><Code name="Terminal" text="{parts}" /></div></li>
+      <li class="step"><div class="say"><h3 class="name">Build a release</h3><p>A release is the program and its build folder. Set HOST to 0.0.0.0 to accept visitors from other machines, and PUBLIC_HOST to the name people reach it by.</p></div><div class="stack"><Code name="Terminal" text="{release}" /></div></li>
+    </ol>
+  </Chapter>
+
+  <Chapter title="Read next">
+    <ul class="next">
+      <li><a href="/framework">Framework</a>: how pages update, the ways to add behaviour, and the limits.</li>
+      <li><a href="/parts">Kit</a>: every component with its states.</li>
+      <li><a href="/jobs">Workshop</a>: a larger example, with long forms, files and a signature.</li>
+    </ul>
+  </Chapter>
+</Shown>

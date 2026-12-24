@@ -1,0 +1,56 @@
+{
+  "site": "workshop",
+  "name": "Workshop",
+  "about": "A museum workshop’s jobs, with two long forms and the tools beside them",
+  "href": "/jobs",
+  "from": "In examples/workshop. Every piece, person and museum is invented.",
+  "unlocks": [
+    "The questions are data, and check reads them before the app runs.",
+    "The forms work with no script."
+  ],
+  "stops": [
+    {
+      "path": "/jobs",
+      "name": "On the bench",
+      "about": "The pieces waiting for treatment.",
+      "notes": [
+        {
+          "title": "Links",
+          "text": "Each row is a link. The browser fetches the job as the pointer nears it."
+        }
+      ]
+    },
+    {
+      "path": "/jobs/*",
+      "name": "Job",
+      "about": "An approval and a treatment record, with alerts, notes and files beside them.",
+      "href": "/jobs/j1",
+      "notes": [
+        {
+          "title": "Form definitions",
+          "text": "The questions, their conditions and the totals come from a JSON file. A name that does not exist is a fault with a line number.",
+          "code": "forms/treatment.json"
+        },
+        {
+          "title": "Conditions and totals",
+          "text": "Choose Textile, or type a number of pieces. The form is posted, and the server returns only what changed.",
+          "code": "<form draft=\"{path}/draft\">"
+        },
+        {
+          "title": "Panels",
+          "text": "Alerts, notes and files open beside the form from links, so Back closes them.",
+          "code": "?panel=alerts"
+        },
+        {
+          "title": "Files and a signature",
+          "text": "Files are judged by their first bytes, and the signature is sent as an image.",
+          "code": "looks_like(&start)"
+        },
+        {
+          "title": "Changes after finishing",
+          "text": "A finished form locks. Opening it again keeps what was first sent."
+        }
+      ]
+    }
+  ]
+}

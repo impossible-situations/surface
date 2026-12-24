@@ -1,0 +1,44 @@
+<Page name="findings">
+  <Page.Header><Page.Title>{title}</Page.Title></Page.Header>
+  <Page.List label="Findings" picked="{open != ''}">
+    <a class="item" each="f in findings" data-key="{f.id}" href="/findings/{f.id}" aria-current="{f.id == open}">
+      <span class="line"><strong class="service">{f.service}</strong> <small><time value="{f.found}" show="ago" /></small></span>
+      <span>{f.title}</span>
+      <span class="line"><Chip tone="{f.when_to_fix == 'now' ? 'bad' : f.when_to_fix == 'soon' ? 'warn' : 'plain'}">{f.when_to_fix == 'now' ? 'Fix today' : f.when_to_fix == 'soon' ? 'This week' : 'When you can'}</Chip></span>
+    </a>
+  </Page.List>
+  <Page.Body>
+    <article class="detail" if="open != ''" data-key="{here.id}">
+      <a class="back" href="/findings"><Icon name="arrow-right" /> All findings</a>
+      <header class="grid gap-2">
+        <h2 class="title">{here.title}</h2>
+        <p class="calm">Found in {here.service} on <time value="{here.found}" show="date" /></p>
+      </header>
+      <p each="p in here.body">{p}</p>
+      <h3>What to do</h3>
+      <ol class="steps"><li each="s in here.steps">{s}</li></ol>
+      <div class="flex gap-2">
+        <form method="post" action="/findings/{here.id}/done"><button type="submit" kind="primary"><Icon name="check" /> Mark as fixed</button></form>
+        <Dialog>
+          <Dialog.Trigger>Hand it over</Dialog.Trigger>
+          <Dialog.Content side="end">
+            <Dialog.Header><Dialog.Title>Hand this over</Dialog.Title> <Dialog.Close /></Dialog.Header>
+            <p>They get a notice, and it leaves your list.</p>
+            <form class="grid gap-4" method="post" action="/findings/{here.id}/done">
+              <Field>
+                <Field.Label>Team</Field.Label>
+                <select name="team"><option>Platform</option><option>Stores</option><option>Payments</option></select>
+              </Field>
+              <Field>
+                <Field.Label>Note</Field.Label>
+                <textarea name="note" placeholder="Anything they should know first"></textarea>
+              </Field>
+              <Dialog.Footer><button type="submit" kind="primary">Hand it over</button></Dialog.Footer>
+            </form>
+          </Dialog.Content>
+        </Dialog>
+      </div>
+    </article>
+    <div class="none" if="open == ''"><Empty>{findings.is_empty() ? 'Everything is fixed. New findings land here after each scan.' : 'Pick a finding to read it.'}</Empty></div>
+  </Page.Body>
+</Page>

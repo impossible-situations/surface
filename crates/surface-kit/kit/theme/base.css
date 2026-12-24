@@ -1,0 +1,47 @@
+:root {
+  interpolate-size: allow-keywords;
+  touch-action: manipulation;
+}
+body {
+  min-block-size: 100dvh;
+  background: var(--floor);
+  color: var(--ink);
+  font: 400 var(--text-body) / 1.5 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+h1, h2, h3, strong, dt, th, legend { font-weight: 600; }
+h1 { font-size: var(--text-large); }
+h2, h3 { font-size: var(--text-body); }
+a {
+  color: var(--link);
+  text-underline-offset: 0.2em;
+}
+small, summary, dt, figcaption {
+  color: var(--quiet);
+  font-size: var(--text-small);
+}
+kbd {
+  color: var(--quiet);
+  font-size: var(--text-small);
+}
+legend { margin-block-end: var(--space-2); }
+:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+/* Safari on iPhone zooms the page when a field with text under 16px takes focus. */
+@media (pointer: coarse) {
+  input, select, textarea { font-size: var(--text-touch); }
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+@view-transition { navigation: auto; }
+:root { view-transition-name: none; }
+::view-transition { pointer-events: none; }
+::view-transition-group(*) {
+  animation-duration: var(--slow);
+  animation-timing-function: var(--ease);
+}
+::view-transition-old(*), ::view-transition-new(*) { animation-duration: var(--fast); }

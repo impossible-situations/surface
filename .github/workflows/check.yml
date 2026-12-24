@@ -1,0 +1,54 @@
+name: Check
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  code:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: cargo fmt --check
+      - run: cargo test --workspace --locked
+      - run: cargo check -p workshop --no-default-features --locked
+      - run: cargo run -p prebuild --locked -- --check
+      - run: cargo run -p site --locked -- check
+      - run: npm run types
+
+  suites:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chrome, webkit, firefox]
+        suite: [tests/browser.py, tests/kit.py, tests/pressure.py, tests/answers.py, tests/uploads.py, tests/site.py, examples/workshop/checks.py]
+        include:
+          - { browser: chrome, suite: tests/release.py }
+          - { browser: chrome, suite: tests/dev.py }
+          - { browser: chrome, suite: tests/layout.py }
+          - { browser: chrome, suite: tests/portable.py }
+          - { browser: chrome, suite: tests/start.py }
+          - { browser: chrome, suite: tests/reads.py }
+    env:
+      BROWSER: ${{ matrix.browser }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13", cache: pip, cache-dependency-path: tests/requirements.txt }
+      - run: npm ci
+      - run: pip install -r tests/requirements.txt
+      - if: matrix.browser == 'webkit'
+        run: playwright install --with-deps webkit
+      - if: matrix.suite == 'tests/reads.py'
+        run: docker run -d --name surface-try-pg -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:55432:5432 postgres:17-alpine
+      - run: cargo build --workspace --locked
+      - run: python ${{ matrix.suite }}

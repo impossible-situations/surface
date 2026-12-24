@@ -1,0 +1,16 @@
+.root {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+}
+.now { font-size: var(--text-title); }
+.was {
+  color: var(--quiet);
+  text-decoration: line-through;
+}
+.said {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: clip;
+}

@@ -1,0 +1,12 @@
+<div class="grid gap-3">
+  <Empty if="alerts.is_empty()">Nothing needs your attention.</Empty>
+  <section class="alert" each="a in alerts" data-key="{a.id}" data-level="{a.level}">
+    <strong>{a.title}</strong>
+    <p>{a.words}</p>
+    <div class="flex gap-2">
+      <button if="a.fix != ''" command="show-modal" commandfor="tool" from="{a.fix}">Add</button>
+      <button if="a.ask && !a.seen" type="submit" form="job" formaction="{path}/draft?panel=alerts" name="ack" value="{a.id}">Acknowledge</button>
+      <small if="a.seen">Acknowledged</small>
+    </div>
+  </section>
+</div>

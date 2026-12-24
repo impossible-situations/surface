@@ -1,0 +1,15 @@
+.root {
+  display: grid;
+  gap: var(--space-4);
+  max-inline-size: var(--size-page);
+  margin-inline: auto;
+  padding: var(--space-6) var(--space-4);
+}
+.author {
+  color: var(--quiet);
+}
+.edit {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+}

@@ -1,0 +1,29 @@
+.root {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.name {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  color: var(--quiet);
+  font-size: var(--text-small);
+}
+.text {
+  overflow: auto;
+  padding: var(--space-4);
+  border-radius: var(--radius);
+  background: var(--code-ground);
+  color: var(--code-ink);
+  font-family: var(--mono);
+  font-size: var(--text-small);
+  line-height: 1.6;
+}
+.text[data-wrap="true"] { white-space: pre-wrap; }

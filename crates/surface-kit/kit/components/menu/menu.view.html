@@ -1,0 +1,39 @@
+<part name="Menu" about="joins a trigger to a menu; it makes no element">
+  <param name="id" auto>
+  <children />
+</part>
+<part name="Menu.Trigger" about="opens it; pass `for` to open a menu that is elsewhere on the page">
+  <param name="for" default="{Menu.id}">
+  <button popovertarget="{for}" aria-haspopup="menu" aria-expanded="false"><children><Icon name="ellipsis" /></children></button>
+</part>
+<part name="Menu.Content" required once>
+  <param name="label">
+  <param name="side" values="end start up" default="end">
+  <pop-menu class="root" id="{Menu.id}" popover role="menu" aria-label="{label}" data-side="{side}"><children /></pop-menu>
+</part>
+<part name="Menu.Item" about="a button, or a link when it has an href">
+  <param name="tone" values="plain bad" default="plain">
+  <a if="given.href" class="item" role="menuitem" data-tone="{tone}"><children /></a>
+  <button if="!given.href" kind="bare" class="item" role="menuitem" data-tone="{tone}"><children /></button>
+</part>
+<part name="Menu.Group">
+  <param name="label">
+  <div role="group" aria-label="{label}"><small class="heading">{label}</small><children /></div>
+</part>
+<part name="Menu.Line">
+  <div class="line" role="separator"></div>
+</part>
+<part name="Menu.Sub" about="an item that opens more items beside it">
+  <param name="id" auto>
+  <param name="label">
+  <button kind="bare" class="item" role="menuitem" popovertarget="{id}" aria-haspopup="menu" aria-expanded="false"><span class="grow">{label}</span> <Icon name="chevron-right" /></button>
+  <pop-menu class="root" id="{id}" popover role="menu" aria-label="{label}" data-beside><children /></pop-menu>
+</part>
+<part name="Menu.Check" about="an item that is on or off; what it sends turns it over">
+  <param name="on" takes="bool">
+  <button kind="bare" class="item" role="menuitemcheckbox" aria-checked="{on}"><span class="tick"><Icon name="check" /></span> <children /></button>
+</part>
+<part name="Menu.Choice" about="one of a Menu.Group, of which only one is on">
+  <param name="on" takes="bool">
+  <button kind="bare" class="item" role="menuitemradio" aria-checked="{on}"><span class="tick"><Icon name="check" /></span> <children /></button>
+</part>

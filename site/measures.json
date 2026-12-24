@@ -1,0 +1,81 @@
+{
+ "pages": [
+  {
+   "site": "workshop",
+   "path": "/jobs",
+   "page": 1839,
+   "styles": 4698,
+   "scripts": 1895,
+   "fonts": 21704
+  },
+  {
+   "site": "home",
+   "path": "/",
+   "page": 4279,
+   "styles": 6001,
+   "scripts": 2569,
+   "fonts": 21704
+  },
+  {
+   "site": "workbench",
+   "path": "/services",
+   "page": 4425,
+   "styles": 8353,
+   "scripts": 1895,
+   "fonts": 21704
+  },
+  {
+   "site": "pressure",
+   "path": "/board",
+   "page": 6053,
+   "styles": 5199,
+   "scripts": 6518,
+   "fonts": 21704
+  }
+ ],
+ "files": {
+  "byte-log.js": 914,
+  "client.js": 678,
+  "command-palette.js": 1262,
+  "copy-text.js": 387,
+  "copy-value.js": 394,
+  "core.js": 1895,
+  "day-pick.js": 1495,
+  "draft.js": 869,
+  "fill.js": 678,
+  "filter.js": 185,
+  "follow.js": 439,
+  "guess.js": 1664,
+  "keep.js": 578,
+  "later.js": 612,
+  "link-peek.js": 1029,
+  "live.js": 1769,
+  "one-code.js": 525,
+  "overlay.js": 507,
+  "patch.js": 4196,
+  "pick-from.js": 2515,
+  "pick-one.js": 1216,
+  "pop-menu.js": 2003,
+  "re-order.js": 1481,
+  "refresh.js": 150,
+  "scheme-pick.js": 526,
+  "sheet.js": 389,
+  "ship-live.js": 380,
+  "show-word.js": 409,
+  "side-toggle.js": 407,
+  "sign-here.js": 705,
+  "site-dock.js": 1481,
+  "slide-ends.js": 861,
+  "split-view.js": 866,
+  "step-by.js": 1581,
+  "stream.js": 427,
+  "tab-set.js": 859,
+  "tag-in.js": 1443,
+  "tick-all.js": 627,
+  "tip-over.js": 750,
+  "tool-bar.js": 802,
+  "tree-view.js": 1213,
+  "unsaved.js": 612,
+  "upload.js": 547
+ }
+}

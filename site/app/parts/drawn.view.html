@@ -1,0 +1,11 @@
+<part name="Drawn" about="how long the server just took to draw a page many times">
+  <param name="time" default="">
+  <param name="rate" default="">
+  <param name="bytes" default="">
+  <param name="slow" takes="bool">
+  <div id="drawn" class="root" aria-live="polite">
+    <p if="time == ''" class="none">Not drawn yet.</p>
+    <p if="time != ''" class="time">{time}</p>
+    <p if="time != ''">for each page of {bytes}, or {rate} pages a second on one core.<group if="slow"> This server is a development build, which is many times slower than a release.</group></p>
+  </div>
+</part>

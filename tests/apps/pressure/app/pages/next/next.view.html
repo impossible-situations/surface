@@ -1,0 +1,4 @@
+<group>
+  <More if="from != ''" for="entries" key="{after}" href="{href}" from="{from}" />
+  <div if="from == ''" id="entries-more" class="p-4"><a if="href != ''" kind="plain" href="{href}">Older entries</a><Empty if="href == ''">That is everything.</Empty></div>
+</group>

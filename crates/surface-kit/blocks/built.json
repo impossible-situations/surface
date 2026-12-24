@@ -1,0 +1,29 @@
+{
+  "command-palette": {
+    "from": {
+      "blocks:finder/command-palette.ts": "35df3b2b5ad5",
+      "surface:runtime/behaviours/listbox.ts": "3267ffb283a1",
+      "surface:runtime/core/island.ts": "a394675e009c"
+    },
+    "needs": [],
+    "code": "import{served as A}from\"@surface/core\";var x=(o,t)=>customElements.define(o,class extends HTMLElement{#e;connectedCallback(){A.has(this)||A.set(this,this.cloneNode(!0));let{signal:s}=this.#e=new AbortController,a=new Proxy({},{get:(l,d)=>this.querySelector(`[data-part=\"${String(d)}\"]`)}),i=t(this,a,s);for(let l of[\"click\",\"input\",\"change\",\"keydown\",\"submit\"])this.addEventListener(l,d=>{let m=d.target.closest(`[data-on^=\"${l}:\"]`)?.dataset.on;m&&i[m.slice(l.length+1)]?.(d)},{signal:s})}connectedMoveCallback(){}disconnectedCallback(){this.#e?.abort()}});var H=0,M=(o,t,s,a,{ask:i,many:l,chosen:d,found:m}={})=>{let g=()=>[...t.querySelectorAll(\"[role=option]:not([data-none])\")],u=()=>g().filter(e=>!e.hidden&&e.ariaDisabled!==\"true\"),r,p=!1,c=!t.popover,E,k=0,T=e=>{r&&(r.toggleAttribute(\"data-at\",e),d||(r.ariaSelected=String(e)))},L=()=>{let e=d?.();if(e)for(let n of g())n.ariaSelected=String(e.includes(n.dataset.value))},h=e=>{T(!1),r=e,T(!0),r?(r.id||=`option-${++H}`,r.scrollIntoView({block:\"nearest\"}),o.setAttribute(\"aria-activedescendant\",r.id)):o.removeAttribute(\"aria-activedescendant\")},f=e=>{t.popover&&t.togglePopover(e),o.ariaExpanded=String(e),e||h()},y=()=>{let e=c?o.value.trim().toLowerCase():\"\";if(!i)for(let n of g())n.hidden=!` ${n.textContent.toLowerCase()}`.includes(` ${e}`);f(u().length>0||!!t.querySelector(\"[data-none]\")),L(),h(!c&&!l&&u().find(n=>n.ariaSelected===\"true\")||u()[0]),m?.(u().length),p&&r&&w(r)},v=()=>{if(!i)return y();clearTimeout(k),E?.abort(),E=new AbortController;let e=E.signal;t.ariaBusy=\"true\",k=setTimeout(()=>i(c?o.value.trim():\"\",e).catch(b=>e.aborted||reportError(b)).finally(()=>e.aborted||(t.ariaBusy=null)),c?150:0)},w=e=>{p=!1,c=!t.popover,t.popover&&!l&&f(!1),s(e.dataset.value,e),L()},C={ArrowDown:(e,n)=>e[(n+1)%e.length],ArrowUp:(e,n)=>e.at(n<1?-1:n-1)};return t.popover?(f(!1),o.addEventListener(\"blur\",()=>{E?.abort(),f(!1)},{signal:a}),o.addEventListener(\"click\",()=>o.ariaExpanded!==\"true\"&&v(),{signal:a}),document.activeElement===o&&o.value!==o.defaultValue&&(c=!0,v())):y(),o.addEventListener(\"input\",()=>{p=!1,c=!0,v()},{signal:a}),t.addEventListener(\"filled\",()=>{t.popover&&document.activeElement!==o||y()},{signal:a}),o.addEventListener(\"keydown\",e=>{if(e.isComposing||e.keyCode===229)return;let n=C[e.key];if(n)if(o.ariaExpanded!==\"true\")v();else{let b=u();h(n(b,b.indexOf(r)))}else if(e.key===\"Enter\"&&r)w(r);else if(e.key===\"Enter\"&&!t.popover&&!t.childElementCount)p=!0;else if(e.key===\"Escape\"&&t.popover&&o.ariaExpanded===\"true\")f(!1);else{e.key===\"Tab\"&&t.popover&&f(!1);return}e.preventDefault()},{signal:a}),t.addEventListener(\"pointerdown\",e=>e.preventDefault(),{signal:a}),t.addEventListener(\"click\",e=>{let n=e.target.closest(\"[role=option]\");n&&n.ariaDisabled!==\"true\"&&w(n)},{signal:a}),L};x(\"command-palette\",(o,t,s)=>{let a=o.closest(\"dialog\");M(t.input,t.list,l=>{a.close(),location.href=l},s);let i=()=>{t.input.value=\"\",t.input.dispatchEvent(new Event(\"input\"))};return a.addEventListener(\"close\",i,{signal:s}),{}});\n"
+  },
+  "copy-code": {
+    "from": {
+      "blocks:copyable/copy-code.ts": "33180281ab66",
+      "surface:runtime/core/island.ts": "a394675e009c"
+    },
+    "needs": [
+      "patch"
+    ],
+    "code": "import{served as i}from\"@surface/core\";var r=(o,n)=>customElements.define(o,class extends HTMLElement{#t;connectedCallback(){i.has(this)||i.set(this,this.cloneNode(!0));let{signal:s}=this.#t=new AbortController,c=new Proxy({},{get:(t,e)=>this.querySelector(`[data-part=\"${String(e)}\"]`)}),l=n(this,c,s);for(let t of[\"click\",\"input\",\"change\",\"keydown\",\"submit\"])this.addEventListener(t,e=>{let a=e.target.closest(`[data-on^=\"${t}:\"]`)?.dataset.on;a&&l[a.slice(t.length+1)]?.(e)},{signal:s})}connectedMoveCallback(){}disconnectedCallback(){this.#t?.abort()}});r(\"copy-code\",(o,n)=>({async copy(){await navigator.clipboard.writeText(n.source.textContent),(await import(\"@surface/patch\")).toast(\"Copied\")}}));\n"
+  },
+  "side-toggle": {
+    "from": {
+      "blocks:page/side-toggle.ts": "d00efcc1995e",
+      "surface:runtime/core/island.ts": "a394675e009c"
+    },
+    "needs": [],
+    "code": "import{served as a}from\"@surface/core\";var i=(n,l)=>customElements.define(n,class extends HTMLElement{#t;connectedCallback(){a.has(this)||a.set(this,this.cloneNode(!0));let{signal:s}=this.#t=new AbortController,r=new Proxy({},{get:(t,e)=>this.querySelector(`[data-part=\"${String(e)}\"]`)}),c=l(this,r,s);for(let t of[\"click\",\"input\",\"change\",\"keydown\",\"submit\"])this.addEventListener(t,e=>{let o=e.target.closest(`[data-on^=\"${t}:\"]`)?.dataset.on;o&&c[o.slice(t.length+1)]?.(e)},{signal:s})}connectedMoveCallback(){}disconnectedCallback(){this.#t?.abort()}});i(\"side-toggle\",()=>({toggle(){let n=document.documentElement.toggleAttribute(\"data-rail\");document.cookie=`rail=${n?1:0}; path=/; max-age=31536000; samesite=lax`}}));\n"
+  }
+}

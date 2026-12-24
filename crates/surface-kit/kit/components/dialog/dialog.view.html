@@ -1,0 +1,28 @@
+<part name="Dialog" about="joins a trigger to a dialog; it makes no element">
+  <param name="id" auto>
+  <children />
+</part>
+<part name="Dialog.Trigger" about="opens it; pass `for` to open a dialog that is elsewhere on the page">
+  <param name="for" default="{Dialog.id}">
+  <button command="show-modal" commandfor="{for}"><children /></button>
+</part>
+<part name="Dialog.Content" required once about="what opens">
+  <param name="side" values="middle end top bottom" default="middle">
+  <param name="open" takes="bool">
+  <dialog class="root" id="{Dialog.id}" aria-labelledby="{Dialog.id}-title" closedby="any" data-side="{side}" open="{open}"><children /></dialog>
+</part>
+<part name="Dialog.Header">
+  <header class="header"><children /></header>
+</part>
+<part name="Dialog.Title" required once about="a screen reader announces it as the dialog opens">
+  <param name="unseen" takes="bool">
+  <h2 if="!unseen" class="title" id="{Dialog.id}-title"><children /></h2>
+  <h2 if="unseen" class="unseen" id="{Dialog.id}-title"><children /></h2>
+</part>
+<part name="Dialog.Footer">
+  <footer class="footer"><children /></footer>
+</part>
+<part name="Dialog.Close" about="a cross, or whatever it holds">
+  <button if="given.children" command="close" commandfor="{Dialog.id}"><children /></button>
+  <button if="!given.children" kind="icon" command="close" commandfor="{Dialog.id}" aria-label="Close"><Icon name="x" /></button>
+</part>

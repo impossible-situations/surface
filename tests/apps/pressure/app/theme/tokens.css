@@ -1,0 +1,11 @@
+:root {
+  --hue: 262;
+  --accent: oklch(0.47 0.15 262);
+  --size-lane: 15rem;
+  --size-cell: 8rem;
+  --size-bag: 11rem;
+  --size-sum: 6rem;
+  --size-when: 14rem;
+  --size-kind: 5rem;
+  --size-kind-sum: 9rem;
+}

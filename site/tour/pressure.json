@@ -1,0 +1,143 @@
+{
+  "site": "pressure",
+  "name": "Pressure",
+  "about": "Pages that test streams, guesses, races and long lists",
+  "href": "/board",
+  "from": "In tests/apps/pressure. The sidebar slows the server down and makes it refuse.",
+  "unlocks": [
+    "Guesses, other people’s changes and a slow server are tested together, and every page ends correct.",
+    "A list of a million entries costs the same to open as its first screen.",
+    "The same tests run in Chromium, WebKit and Firefox."
+  ],
+  "stops": [
+    {
+      "path": "/board",
+      "name": "Board",
+      "about": "Several people move cards at the same time.",
+      "notes": [
+        {
+          "title": "Moving a card",
+          "text": "A move shows before the server answers. If the server refuses, the card goes back and any typed text returns.",
+          "code": "<template into=\"done\" at=\"start\" move=\"card-{id}\">"
+        },
+        {
+          "title": "Slow server",
+          "text": "In the sidebar, set the server to be slow and to refuse, then move a few cards quickly in two windows."
+        },
+        {
+          "title": "Late updates",
+          "text": "Each card has a version, so an older copy that arrives late is dropped.",
+          "code": "version=\"{c.version}\""
+        }
+      ]
+    },
+    {
+      "path": "/thread",
+      "name": "Thread",
+      "about": "A chat that shows your message before the server has it.",
+      "notes": [
+        {
+          "title": "One view",
+          "text": "The browser and the server draw a message from the same view, so it does not move when the answer arrives.",
+          "code": "<template into=\"lines\">{mine}</template>"
+        },
+        {
+          "title": "No connection",
+          "text": "A message written offline waits and is retried with the same key, so the server handles it once.",
+          "code": "idempotency-key"
+        }
+      ]
+    },
+    {
+      "path": "/desk",
+      "name": "Desk",
+      "about": "240 prices that change many times a second.",
+      "notes": [
+        {
+          "title": "Updates",
+          "text": "Each message on the stream holds only the cells that changed, already drawn.",
+          "code": "moved.iter().fold(ask.answer(), |a, i| a.region(&cell(i), &drawn(i)))"
+        },
+        {
+          "title": "Last answer",
+          "text": "Leave this panel open to see the size and time of each answer."
+        }
+      ]
+    },
+    {
+      "path": "/table",
+      "name": "Table",
+      "about": "10,000 rows in one page.",
+      "notes": [
+        {
+          "title": "Size of an answer",
+          "text": "The page tells the server which rows it holds, and the answer leaves those rows out."
+        }
+      ]
+    },
+    {
+      "path": "/sheet",
+      "name": "Sheet",
+      "about": "A form that adds up as you type.",
+      "notes": [
+        {
+          "title": "Live view",
+          "text": "This form’s view is also compiled for the browser, so its totals change without the server. Only pages with a live view load that code.",
+          "code": "<form live=\"sheet\">"
+        }
+      ]
+    },
+    {
+      "path": "/sale",
+      "name": "Sale",
+      "about": "A public page with a personal bag.",
+      "notes": [
+        {
+          "title": "Shared page",
+          "text": "The page holds nothing about you. The bag comes from a second request.",
+          "code": "<section from=\"/yours?at={id}\">"
+        }
+      ],
+      "href": "/sale/mug"
+    },
+    {
+      "path": "/ledger",
+      "name": "Ledger",
+      "about": "A million entries, with totals that take a while.",
+      "notes": [
+        {
+          "title": "Slow totals",
+          "text": "Placeholders hold the totals’ space until they arrive.",
+          "code": "<Late id=\"totals\" from=\"{totals}\">"
+        },
+        {
+          "title": "Long list",
+          "text": "The next rows load before you reach the end.",
+          "code": "<More for=\"entries\" key=\"{after}\" from=\"{from}\" />"
+        },
+        {
+          "title": "Rows off screen",
+          "text": "One line of CSS lets the browser skip laying out rows until they are near.",
+          "code": "content-visibility: auto"
+        }
+      ]
+    },
+    {
+      "path": "/stock",
+      "name": "Stock",
+      "about": "Several people take from the same shelf.",
+      "notes": [
+        {
+          "title": "Updates",
+          "text": "Taking an item names the topic that changed, and the server sends that part to each open page that read it.",
+          "code": "ask.changed([\"stock\"]).await"
+        },
+        {
+          "title": "Several servers",
+          "text": "With Postgres, the news of a change commits in the same transaction as the change.",
+          "code": "select surface_changed('stock');"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+.root {
+  color: var(--quiet);
+  font-size: var(--text-small);
+  white-space: nowrap;
+}
+.name { color: var(--ink); }

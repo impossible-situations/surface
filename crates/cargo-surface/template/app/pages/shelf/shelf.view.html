@@ -1,0 +1,21 @@
+<main id="main" class="root" data-key="shelf">
+  <h1>Reading list</h1>
+  <p class="left">{left.count('book', 'books')} to read</p>
+  <ul class="books">
+    <li each="book in books" data-key="{book.id}" data-read="{book.read}">
+      <a class="title" href="/books/{book.id}">{book.title}</a>
+      <span class="author">{book.author}</span>
+    </li>
+  </ul>
+  <form class="add" method="post" action="/">
+    <Field error="{error}">
+      <Field.Label>Title</Field.Label>
+      <input name="title" value="{title}" required>
+    </Field>
+    <Field>
+      <Field.Label>Author</Field.Label>
+      <input name="author" value="{author}" required>
+    </Field>
+    <button type="submit" kind="primary">Add</button>
+  </form>
+</main>

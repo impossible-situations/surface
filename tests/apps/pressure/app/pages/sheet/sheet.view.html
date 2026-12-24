@@ -1,0 +1,22 @@
+<Page name="sheet">
+  <Page.Header><Page.Title>Sheet</Page.Title> <You name="{me}" /></Page.Header>
+  <Page.Body>
+    <form id="sheet" method="post" action="/sheet" live="sheet">
+      <div class="flex flex-wrap items-center gap-2 p-4">
+        <button on-click="fill(sheet)">Replace all</button>
+        <button on-click="tenth(sheet)">Change every tenth</button>
+        <button on-click="swap(sheet)">Swap two</button>
+        <button on-click="more(sheet)">Add 1,000</button>
+        <button on-click="clear(sheet)">Clear</button>
+        <span>{sheet.lines.len().count('row', 'rows')}</span>
+      </div>
+      <table class="table" aria-label="Rows"><tbody>
+        <tr class="row" each="line in sheet.lines" data-picked="{line.id == sheet.picked}">
+          <td class="cell"><input type="hidden" bind="line.id"><span>{line.id}</span></td>
+          <td class="main"><button kind="bare" class="pick" on-click="sheet.picked = line.id">{line.label}</button></td>
+          <td class="cell"><button kind="icon" on-click="sheet.lines.remove(line)" aria-label="Remove {line.label}"><Icon name="x" /></button></td>
+        </tr>
+      </tbody></table>
+    </form>
+  </Page.Body>
+</Page>

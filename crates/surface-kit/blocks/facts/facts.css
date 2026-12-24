@@ -1,0 +1,9 @@
+.root {
+  display: grid;
+  gap: var(--space-4);
+}
+.item {
+  display: grid;
+  gap: var(--space-1);
+}
+.value { overflow-wrap: anywhere; }

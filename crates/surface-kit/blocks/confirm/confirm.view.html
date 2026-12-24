@@ -1,0 +1,13 @@
+<part name="Confirm" about="asks before something that is hard to undo; it is filled by whatever opens it">
+  <param name="title" default="">
+  <param name="action" default="">
+  <param name="label" default="">
+  <Dialog id="confirm">
+    <Dialog.Content>
+      <Dialog.Title>{title}</Dialog.Title>
+      <Skeleton if="action == ''" />
+      <p if="action != ''"><children /></p>
+      <form if="action != ''" method="post" action="{action}"><Dialog.Footer><Dialog.Close kind="quiet">Cancel</Dialog.Close> <button type="submit" kind="danger">{label}</button></Dialog.Footer></form>
+    </Dialog.Content>
+  </Dialog>
+</part>

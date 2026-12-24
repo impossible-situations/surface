@@ -1,0 +1,32 @@
+<part name="Table" about="rows of records; with little room each row stacks">
+  <param name="label">
+  <div class="room"><table class="root" aria-label="{label}"><children /></table></div>
+</part>
+<part name="Table.Head" required once>
+  <thead class="head"><tr><children /></tr></thead>
+</part>
+<part name="Table.Column" required>
+  <th class="column" scope="col"><children /></th>
+</part>
+<part name="Table.Acts" once about="the column above each row's own menu, which has no words of its own">
+  <param name="label" default="Actions">
+  <th class="column" scope="col" aria-label="{label}"></th>
+</part>
+<part name="Table.Body" required once>
+  <tbody><children /></tbody>
+</part>
+<part name="Table.Row" about="a right click opens its menu">
+  <param name="key">
+  <param name="open" takes="bool">
+  <tr class="row" data-key="{key}" data-area data-open="{open}"><children /></tr>
+</part>
+<part name="Table.Main" about="the cell that names the record; its link covers the row">
+  <param name="href" default="">
+  <td class="main"><a if="href != ''" class="name" href="{href}"><children /></a><span if="href == ''" class="plain"><children /></span></td>
+</part>
+<part name="Table.Cell">
+  <td class="cell"><children /></td>
+</part>
+<part name="Table.Act" about="the row's own menu">
+  <td class="act"><children /></td>
+</part>

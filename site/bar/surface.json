@@ -1,0 +1,6 @@
+{
+  "sources": ["app"],
+  "modules": { "always": [], "wanted": ["patch"] },
+  "reader": { "language": "en-AU", "zone": "Australia/Sydney", "follow": false },
+  "budgets": { "app.css": 1700, "site-dock.js": 1900 }
+}

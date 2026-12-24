@@ -1,0 +1,126 @@
+import { island } from "@surface/island";
+
+const DAY = 86_400_000;
+const text = (day: number) => new Date(day * DAY).toISOString().slice(0, 10);
+const read = (words: string) => (/^\d{4}-\d\d-\d\d$/.test(words) ? Date.parse(words) / DAY : undefined);
+const month = (day: number, by: number) => {
+  const at = new Date(day * DAY);
+  const last = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + by + 1, 0)).getUTCDate();
+  return Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + by, Math.min(at.getUTCDate(), last)) / DAY;
+};
+const start = (day: number) => day - new Date(day * DAY).getUTCDate() + 1;
+const FIRST: Record<string, number> = { sunday: 0, monday: 1, saturday: 6 };
+
+island("day-pick", (host, parts, signal) => {
+  const { lang } = document.documentElement;
+  const say = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(lang, { timeZone: "UTC", ...options });
+  const [named, whole, short, long] = [say({ month: "long", year: "numeric" }), say({ dateStyle: "full" }), say({ weekday: "narrow" }), say({ weekday: "long" })];
+  const field = (which: string) => document.getElementById(`${host.dataset.for}-${which}`) as HTMLInputElement;
+  const ends = () => [read(field("start").value), read(field("end").value)] as const;
+  const now = new Date();
+  const today = () => read(host.dataset.today!) ?? Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / DAY;
+  const week = (day: number) => (new Date(day * DAY).getUTCDay() - FIRST[host.dataset.week!]! + 7) % 7;
+  const one = (name: string) => (parts[name] as HTMLTemplateElement).content.firstElementChild!.cloneNode(true) as HTMLElement;
+
+  let at = ends()[0] ?? today();
+  let half: number | undefined;
+  const cells: HTMLElement[] = [];
+  const rows = Array.from({ length: 6 }, () => {
+    const row = document.createElement("tr");
+    for (let n = 0; n < 7; n++) cells.push(one("day"));
+    row.append(...cells.slice(-7));
+    return row;
+  });
+  const top = () => start(at) - week(start(at));
+  parts.week.append(
+    ...Array.from({ length: 7 }, (_, n) => {
+      const head = one("weekday");
+      head.textContent = short.format((top() + n) * DAY);
+      head.setAttribute("abbr", long.format((top() + n) * DAY));
+      return head;
+    }),
+  );
+  parts.days.append(...rows);
+
+  const draw = (over?: number) => {
+    const [from, to] = half === undefined ? ends() : [Math.min(half, over ?? half), Math.max(half, over ?? half)];
+    const name = named.format(at * DAY);
+    if (parts.name.textContent !== name) parts.name.textContent = name;
+    cells.forEach((cell, n) => {
+      const day = top() + n;
+      const button = cell.firstElementChild as HTMLButtonElement;
+      button.textContent = String(new Date(day * DAY).getUTCDate());
+      button.ariaLabel = whole.format(day * DAY);
+      button.value = text(day);
+      button.tabIndex = day === at ? 0 : -1;
+      button.ariaCurrent = day === today() ? "date" : null;
+      cell.ariaSelected = String(day === from || day === to);
+      cell.toggleAttribute("data-in", from !== undefined && to !== undefined && day >= from && day <= to);
+      cell.toggleAttribute("data-outside", start(day) !== start(at));
+    });
+  };
+  const go = (day: number) => {
+    at = day;
+    draw();
+    cells[at - top()]!.querySelector("button")!.focus();
+  };
+  const pick = (day: number) => {
+    at = day;
+    if (half === undefined) {
+      half = day;
+      return draw();
+    }
+    const [from, to] = [Math.min(half, day), Math.max(half, day)];
+    half = undefined;
+    field("start").value = text(from);
+    field("end").value = text(to);
+    known = ends().join();
+    draw();
+    for (const type of ["input", "change"]) field("end").dispatchEvent(new Event(type, { bubbles: true }));
+  };
+  const hit = (event: Event) => read((event.target as Element).closest<HTMLButtonElement>("button[value]")?.value ?? "");
+  const hear = (type: string, run: (event: any) => void, on: EventTarget = parts.days) => on.addEventListener(type, run, { signal });
+
+  hear("click", (event) => {
+    const day = hit(event);
+    if (day === undefined) return;
+    pick(day);
+    cells[at - top()]!.querySelector("button")!.focus();
+  });
+  hear("pointerover", (event) => half !== undefined && draw(hit(event)));
+  hear("keydown", (event: KeyboardEvent) => {
+    const day = hit(event);
+    if (day === undefined || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === "Escape" && half !== undefined) {
+      half = undefined;
+      draw();
+    } else {
+      const to = { ArrowLeft: day - 1, ArrowRight: day + 1, ArrowUp: day - 7, ArrowDown: day + 7, Home: day - week(day), End: day - week(day) + 6, PageUp: month(day, event.shiftKey ? -12 : -1), PageDown: month(day, event.shiftKey ? 12 : 1) }[event.key];
+      if (to === undefined) return;
+      go(to);
+    }
+    event.preventDefault();
+    event.stopPropagation();
+  });
+  let known = ends().join();
+  const follow = () => {
+    if (half !== undefined || ends().join() === known) return;
+    known = ends().join();
+    at = ends()[0] ?? at;
+    draw();
+  };
+  hear("shown", follow, document);
+  for (const which of ["start", "end"]) hear("change", follow, field(which));
+  draw();
+
+  return {
+    before() {
+      at = month(at, -1);
+      draw();
+    },
+    after() {
+      at = month(at, 1);
+      draw();
+    },
+  };
+});

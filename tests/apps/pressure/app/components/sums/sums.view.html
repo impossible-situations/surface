@@ -1,0 +1,12 @@
+<part name="Sums" about="a total and what it is made of; with no amounts yet it holds their place">
+  <param name="all" default="…">
+  <param name="note" default="">
+  <div class="root">
+    <p class="all"><strong>{all}</strong> <small>{note}</small></p>
+    <dl class="list"><children /></dl>
+  </div>
+</part>
+<part name="Sums.Item" required>
+  <param name="label">
+  <div><dt class="label">{label}</dt><dd class="sum"><children>…</children></dd></div>
+</part>

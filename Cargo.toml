@@ -1,0 +1,28 @@
+[workspace]
+members = ["crates/*", "tests/apps/*", "examples/*", "site"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+repository = "https://github.com/impossible-situations/surface"
+publish = false
+
+[workspace.dependencies]
+surface = { path = "crates/surface", default-features = false }
+surface-kit = { path = "crates/surface-kit" }
+surface-postgres = { path = "crates/surface-postgres" }
+surface-view = { path = "crates/surface-view", default-features = false }
+surface-derive = { path = "crates/surface-derive" }
+axum = { version = "0.8", features = ["form"] }
+form_urlencoded = "1"
+futures-util = { version = "0.3", default-features = false }
+jiff = { version = "0.2", default-features = false, features = ["std", "alloc", "tzdb-bundle-always"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tokio = "1"
+tokio-postgres = "0.7"
+
+[profile.dev]
+debug = 0

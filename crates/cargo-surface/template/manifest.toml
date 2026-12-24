@@ -1,0 +1,13 @@
+[package]
+name = "{{name}}"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+surface = {{surface}}
+surface-kit = {{kit}}
+axum = { version = "0.8", features = ["form"] }
+serde = { version = "1", features = ["derive"] }
+
+[profile.dev]
+debug = 0

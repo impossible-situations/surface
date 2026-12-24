@@ -1,0 +1,46 @@
+<Shown at="home">
+  <div class="first">
+    <Opening>
+      <Opening.Title>A page framework for Rust services</Opening.Title>
+      <Opening.Text>Surface checks views when you build and draws them on the server. The browser gets HTML, one stylesheet and a {core} script. Other scripts load when someone uses the part that needs them.</Opening.Text>
+      <p class="acts"><a kind="primary" href="/start">Get started</a> <a kind="plain" href="/framework">How it works</a></p>
+    </Opening>
+
+    <byte-log class="scale" data-load="idle">
+      <h2 class="say">What each control loads</h2>
+      <p class="hint">Use a control, and the list shows what the browser fetched for it.</p>
+      <div class="controls">
+        <span data-try="menu"><Menu id="try-menu"><Menu.Trigger>Open a menu</Menu.Trigger><Menu.Content label="Things to do" side="start"><Menu.Item href="/framework">Read how it works</Menu.Item><Menu.Item href="/jobs">Open the workshop</Menu.Item><Menu.Item>Close this</Menu.Item></Menu.Content></Menu></span>
+        <span data-try="dialog"><Dialog id="try-dialog"><Dialog.Trigger from="/hello">Ask the server</Dialog.Trigger><Dialog.Content><Dialog.Header><Dialog.Title>From the server</Dialog.Title><Dialog.Close></Dialog.Close></Dialog.Header><div id="hello"><Skeleton /></div></Dialog.Content></Dialog></span>
+        <details class="plain" data-try="fold"><summary>Unfold this</summary>This is a details element, so nothing was fetched.</details>
+      </div>
+      <div data-try="tabs"><Tabs id="try-tabs" value="one"><Tabs.List label="Two tabs"><Tabs.Tab value="one">One</Tabs.Tab><Tabs.Tab value="two">Two</Tabs.Tab></Tabs.List><Tabs.Panel value="one">These tabs work before their script loads. The runtime replays an early press.</Tabs.Panel><Tabs.Panel value="two">Arrow keys move between the tabs.</Tabs.Panel></Tabs></div>
+      <ul class="log" role="list" aria-label="Fetched since you arrived">
+        <li data-for="menu"><span>Menu</span><span class="came">Not used yet</span><b></b></li>
+        <li data-for="dialog"><span>Answer</span><span class="came">Not used yet</span><b></b></li>
+        <li data-for="fold"><span>Fold</span><span class="came">Not used yet</span><b></b></li>
+        <li data-for="tabs"><span>Tabs</span><span class="came">Not used yet</span><b></b></li>
+        <li data-for="links"><span>Links</span><span class="came">Hover over one below</span><b></b></li>
+      </ul>
+      <p class="sum"><span>Total fetched</span> <output data-part="total">0 B</output></p>
+    </byte-log>
+  </div>
+
+  <Chapter title="What it does">
+    <dl class="gives"><div each="g in gives" class="give"><dt class="what">{g.name}</dt><dd>{g.text}</dd></div></dl>
+  </Chapter>
+
+  <Chapter title="Start an app" text="The new app has two pages, two forms and a guide for coding agents.">
+    <div class="begin"><Code name="Terminal" text="{begin}" wrap="{true}" /><p class="acts"><a kind="plain" href="/start#by-hand">Follow the steps</a> <a kind="plain" href="/start#agent">Give it to an agent</a></p></div>
+  </Chapter>
+
+  <Chapter id="sites" title="Examples" text="Workshop is an app with invented content. Pressure and Workbench test the framework and the kit. The bar at the foot of each page moves between them and explains the page you are on.">
+    <ol class="sites">
+      <li each="s in sites" class="site">
+        <a class="name" href="{s.href}">{s.name}</a>
+        <div class="words"><p>{s.about}.</p><p if="s.unlock != ''" class="unlock">{s.unlock}</p><p class="from">{s.from}</p></div>
+        <p if="s.sent != ''" class="weight"><meter class="bar" min="0" max="100" value="{s.share}" aria-hidden="true"></meter><span>{s.sent} sent, {s.script} of it script</span></p>
+      </li>
+    </ol>
+  </Chapter>
+</Shown>

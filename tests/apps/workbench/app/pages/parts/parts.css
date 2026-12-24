@@ -1,0 +1,49 @@
+.sheet {
+  columns: var(--size-panel) 2;
+  column-gap: var(--space-8);
+  max-inline-size: var(--size-sheet);
+  padding: var(--space-6);
+}
+.part {
+  display: grid;
+  gap: var(--space-3);
+  margin-block-end: var(--space-8);
+  break-inside: avoid;
+}
+.set {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.area {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-6) var(--space-4);
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  color: var(--quiet);
+}
+.facts {
+  display: grid;
+  grid-template-columns: 7em 1fr;
+  gap: var(--space-1) var(--space-2);
+}
+.frame {
+  display: grid;
+  block-size: var(--size-menu);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: clip;
+}
+.pane { padding: var(--space-3); }
+.log {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+.form {
+  display: grid;
+  gap: var(--space-3);
+}

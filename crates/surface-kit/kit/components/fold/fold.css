@@ -1,0 +1,26 @@
+.root {
+  border-block-end: 1px solid var(--line);
+}
+.root:first-child { border-block-start: 1px solid var(--line); }
+.title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-block: var(--space-3);
+  color: var(--ink);
+  font-size: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.title svg { transition: rotate var(--slow) var(--ease); }
+.root[open] .title svg { rotate: 180deg; }
+.root::details-content {
+  block-size: 0;
+  overflow: clip;
+  transition: block-size var(--slow) var(--ease), content-visibility var(--slow) allow-discrete;
+}
+.root[open]::details-content { block-size: auto; }
+.body {
+  padding-block-end: var(--space-4);
+  color: var(--quiet);
+}

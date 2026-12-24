@@ -1,0 +1,344 @@
+{
+  "steps": [
+    {
+      "name": "Write",
+      "text": "A .view.html file, its styles beside it, and a Rust struct for its data."
+    },
+    {
+      "name": "Check",
+      "text": "The build checks every name, type, class, role and form. A fault stops the build."
+    },
+    {
+      "name": "Build",
+      "text": "Views are compiled to a plan. Styles and scripts are cut to what the app uses, and each file is named by a hash of its contents."
+    },
+    {
+      "name": "Draw",
+      "text": "The server fills the plan in microseconds and sends HTML in the reader’s language and time zone."
+    },
+    {
+      "name": "Use",
+      "text": "The first use of a control fetches its script and replays the press. An answer changes only the parts of the page that differ."
+    }
+  ],
+  "ways": [
+    {
+      "name": "HTML and CSS",
+      "text": "The platform already does it: menus, dialogs, folds and tooltips.",
+      "cost": "None"
+    },
+    {
+      "name": "A link or a form",
+      "text": "The server knows the answer. It sends back the parts of the page that changed.",
+      "file": "patch.js"
+    },
+    {
+      "name": "A draft",
+      "text": "Fields depend on each other, rows are added, or a value is worked out from others.",
+      "file": "draft.js"
+    },
+    {
+      "name": "A guess",
+      "text": "The answer is nearly certain and waiting for it would feel slow.",
+      "file": "guess.js"
+    },
+    {
+      "name": "A live view",
+      "text": "The page must respond to typing without an answer from the server.",
+      "file": "live.js"
+    },
+    {
+      "name": "A followed page",
+      "text": "Other people may change what this person is looking at.",
+      "file": "follow.js"
+    },
+    {
+      "name": "An island",
+      "text": "The page needs pointer, focus or drawing work that no other option does.",
+      "cost": "Your own"
+    }
+  ],
+  "sends": [
+    {
+      "name": "First visit",
+      "text": "The whole page, readable before any script runs. A public page is the same for everyone, so an edge can cache it."
+    },
+    {
+      "name": "Another page",
+      "text": "Only the regions that differ. The browser fetches them as the pointer nears the link."
+    },
+    {
+      "name": "A press",
+      "text": "The rows that changed. The form posts, and the answer leaves out rows that the page already holds."
+    },
+    {
+      "name": "Coming back",
+      "text": "An empty answer if nothing has changed. The page says what it was made from, so the server can check without reading the data again."
+    },
+    {
+      "name": "After a release",
+      "text": "Open pages keep working with the files they came with. The next move loads the new release and keeps half-filled forms."
+    }
+  ],
+  "layers": [
+    {
+      "name": "Framework",
+      "text": "The language, checker, renderer, server and browser runtime are the surface crate. It has no styles and no components."
+    },
+    {
+      "name": "Kit",
+      "text": "Behaviours without styles, components built on them, and larger blocks, in the surface-kit crate. cargo surface add copies one into your app, where you can change it."
+    },
+    {
+      "name": "App",
+      "text": "Your views, models, handlers and tokens. cargo surface new makes one with two pages."
+    }
+  ],
+  "refused": [
+    "A field that the data does not have",
+    "A value that a component does not take",
+    "A class with no style, and a style with no class",
+    "A control with no name for a screen reader",
+    "An island’s action that its script does not define",
+    "A colour or length that is not a token",
+    "Text that would reach a page without being escaped"
+  ],
+  "limits": [
+    "Canvas, map and editor screens keep most of their state in the browser. Use a library for these inside an island.",
+    "Apps that must work offline for hours are not supported. A page keeps what was typed, but holds no copy of the data.",
+    "Models and handlers are written in Rust. Themes and the draw command need no Rust.",
+    "Surface is a prototype. No product runs on it, and it has had no production traffic."
+  ],
+  "held": [
+    "The runtime, the stylesheet, each view’s styles and any script you name can have a size budget.",
+    "Each page is laid out at several widths, and one that is wider than its screen fails.",
+    "The browser suites run in Chromium, WebKit and Firefox.",
+    "A stress suite sends streams, slow answers and releases at the same time and checks that every page is still correct.",
+    "Every answer has a Server-Timing header with the time spent reading, the number of rounds of reads and the time spent drawing."
+  ],
+  "code": {
+    "view": [
+      "<Card>",
+      "  <Card.Title>Services</Card.Title>",
+      "  <Table>",
+      "    <tr each=\"s in services\" id=\"service-{s.id}\">",
+      "      <td>{s.name}</td>",
+      "      <td><Badge tone=\"{s.tone}\">{s.state}</Badge></td>",
+      "      <td><time value=\"{s.checked}\" show=\"ago\" /></td>",
+      "      <td>",
+      "        <form method=\"post\" action=\"/services/{s.id}/pause\">",
+      "          <button type=\"submit\" kind=\"quiet\">Pause</button>",
+      "        </form>",
+      "      </td>",
+      "    </tr>",
+      "  </Table>",
+      "  <p if=\"services.empty\">No services yet.</p>",
+      "</Card>"
+    ],
+    "model": [
+      "#[derive(Model, Serialize)]",
+      "pub struct Service {",
+      "    pub id: String,",
+      "    pub name: String,",
+      "    pub state: State,",
+      "    pub tone: Tone,",
+      "    pub checked: Moment,",
+      "}"
+    ],
+    "handler": [
+      "async fn pause(Path(id): Path<String>, ask: Ask) -> Response {",
+      "    world.pause(&id).await;",
+      "    ask.changed([\"services\"]).await;",
+      "    ask.answer().toast(\"Paused\").again(\"/services\").await",
+      "}"
+    ],
+    "faults": [
+      "services.view.html:15:70 expression Service has no field `nme`",
+      "  help: did you mean `name`?",
+      "services.view.html:18:92 component `kind` of <button> takes plain,",
+      "primary, quiet, danger, icon, row, bare, and this is `icons`",
+      "  help: did you mean `icon`?",
+      "services.css:7:8 style the length `14px` is off the scale",
+      "  help: name a space, size or radius token"
+    ],
+    "reads": [
+      "ask.read(\"services\")",
+      "    .told(\"services\")",
+      "    .get(|| world.services())",
+      "    .await"
+    ],
+    "writes": [
+      "world.pause(&id).await;",
+      "ask.changed([\"services\"]).await;"
+    ],
+    "plugs": [
+      "let settings = Settings::new(env!(\"CARGO_MANIFEST_DIR\"));",
+      "let Some(surface) = surface::start(settings, models::views()).await else { return Ok(()) };",
+      "",
+      "let pages = Router::new()",
+      "    .route(\"/services\", get(services))",
+      "    .route(\"/services/{id}/pause\", post(pause))",
+      "    .with_state(world);",
+      "let app = surface.around(pages).route(\"/healthz\", get(surface.health()));",
+      "",
+      "surface::serve(&surface, surface::listen(4401).await?, app).await?;"
+    ]
+  },
+  "kit": [
+    {
+      "name": "Accordion",
+      "base": 10056,
+      "ui": 25313
+    },
+    {
+      "name": "Select",
+      "base": 52803,
+      "ui": 79683
+    },
+    {
+      "name": "Tooltip",
+      "file": "tip-over.js",
+      "base": 33036,
+      "ui": 45204
+    },
+    {
+      "name": "Tabs",
+      "file": "tab-set.js",
+      "base": 13104,
+      "ui": 30169
+    },
+    {
+      "name": "Slider",
+      "file": "slide-ends.js",
+      "base": 14071,
+      "ui": 28712
+    },
+    {
+      "name": "Tree",
+      "file": "tree-view.js",
+      "base": 0,
+      "ui": 35971
+    },
+    {
+      "name": "Number field",
+      "file": "step-by.js",
+      "base": 14115,
+      "ui": 28947
+    },
+    {
+      "name": "Menu, nested and context",
+      "file": "pop-menu.js",
+      "base": 59756,
+      "ui": 72042
+    },
+    {
+      "name": "Picker, one or many",
+      "file": "pick-from.js",
+      "base": 52744,
+      "ui": 82698
+    }
+  ],
+  "modules": [
+    {
+      "name": "Core",
+      "text": "Loads the other modules and replays early presses. Handles links, forms and shortcuts. On every page.",
+      "file": "core.js"
+    },
+    {
+      "name": "Patch",
+      "text": "Puts an answer into the page and keeps focus, scroll and typed text. Shows notices.",
+      "file": "patch.js"
+    },
+    {
+      "name": "Live view",
+      "text": "Runs a view in the browser. The view’s own handlers are extra.",
+      "file": "live.js"
+    },
+    {
+      "name": "Guess",
+      "text": "Shows the expected result before the answer, and takes it back if the server refuses.",
+      "file": "guess.js"
+    },
+    {
+      "name": "Draft",
+      "text": "Has the server redraw a form as it is filled.",
+      "file": "draft.js"
+    },
+    {
+      "name": "Fill",
+      "text": "Fetches a menu or dialog when it is first wanted.",
+      "file": "fill.js"
+    },
+    {
+      "name": "Later",
+      "text": "Puts slow parts in place after the page has loaded.",
+      "file": "later.js"
+    },
+    {
+      "name": "Keep",
+      "text": "Keeps a half-filled form across a release.",
+      "file": "keep.js"
+    },
+    {
+      "name": "Upload",
+      "text": "Sends files and shows progress.",
+      "file": "upload.js"
+    },
+    {
+      "name": "Unsaved",
+      "text": "Warns before typed text is lost.",
+      "file": "unsaved.js"
+    },
+    {
+      "name": "Overlay",
+      "text": "Opens dialogs, drawers and menus, and returns focus when they close.",
+      "file": "overlay.js"
+    },
+    {
+      "name": "Follow",
+      "text": "Keeps an open page up to date.",
+      "file": "follow.js"
+    },
+    {
+      "name": "Stream",
+      "text": "Updates rows that change many times a second.",
+      "file": "stream.js"
+    },
+    {
+      "name": "Filter",
+      "text": "Filters results as someone types.",
+      "file": "filter.js"
+    },
+    {
+      "name": "Refresh",
+      "text": "Asks for the page again on a timer.",
+      "file": "refresh.js"
+    }
+  ],
+  "gives": [
+    {
+      "name": "Checked views",
+      "text": "A misspelt field, a class with no style or a button with no name stops the build. The fault gives the line and a fix."
+    },
+    {
+      "name": "Little to download",
+      "text": "A page is HTML, one stylesheet and the runtime. The script for a menu or a picker loads when someone first uses it."
+    },
+    {
+      "name": "Forms that work without script",
+      "text": "Links and forms are plain HTML. With script, an answer changes only the parts of the page that differ and keeps what was typed."
+    },
+    {
+      "name": "Pages that stay up to date",
+      "text": "A handler names what it changed. Open pages that show it update by themselves, across several servers if you use Postgres."
+    },
+    {
+      "name": "A kit you can copy from",
+      "text": "Components are built on the browser’s own controls where it has them. Copy one into your app to change it."
+    },
+    {
+      "name": "Your own axum router",
+      "text": "Surface adds layers to a router you already have. Your routes, state and errors stay as they are."
+    }
+  ]
+}

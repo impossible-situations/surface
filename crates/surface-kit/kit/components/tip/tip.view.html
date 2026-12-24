@@ -1,0 +1,10 @@
+<part name="Tip" about="a few words on hover or focus; the button inside is described by it">
+  <param name="id" auto>
+  <param name="silent" takes="bool">
+  <let name="about" value="{silent ? '' : id}">
+  <tip-over class="root"><children /></tip-over>
+</part>
+<part name="Tip.Content" required once>
+  <param name="side" values="top end start" default="top">
+  <span class="content" role="tooltip" id="{Tip.id}" popover="manual" data-part="content" data-side="{side}"><children /></span>
+</part>

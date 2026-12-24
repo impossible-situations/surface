@@ -1,0 +1,23 @@
+<part name="Finder" about="finds a page by name; what Side.Find is filled from answers with its Finder.List">
+  <param name="label">
+  <param name="id" default="palette">
+  <Dialog id="{id}">
+    <Dialog.Content side="top">
+      <Dialog.Title unseen>{label}</Dialog.Title>
+      <command-palette>
+        <div class="box"><Icon name="search" /> <input kind="bare" class="input" data-part="input" placeholder="{label}" aria-label="{label}" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="{id}-list"></div>
+        <Finder.List />
+        <p class="none" role="status">Nothing matches. Try another name.</p>
+      </command-palette>
+    </Dialog.Content>
+  </Dialog>
+</part>
+<part name="Finder.List" about="everywhere the finder can go">
+  <param name="for" default="{Finder.id}">
+  <ul id="{for}-list" class="list" role="listbox" aria-label="Results" data-part="list"><children /></ul>
+</part>
+<part name="Finder.Item">
+  <param name="href">
+  <param name="icon">
+  <li role="option" aria-selected="false" data-value="{href}"><Icon name="{icon}" /> <children /></li>
+</part>

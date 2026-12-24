@@ -1,0 +1,66 @@
+# Pages
+
+Slow parts, long lists, shared pages, light and dark, letters and themes.
+
+## Slow parts
+
+`<Late id="totals" from="/ledger/totals" label="Totals">` holds the place of something that takes longer than the rest of the page. The page arrives without waiting for it. If it fails, it says so and offers another try. Put the shape of what is coming inside it, so nothing moves when it arrives.
+
+The address in `from` has to be whole. A value printed inside an address is encoded as one piece of it, so `from="/totals{query}"` does not work and `from="{totals}"` does.
+
+## Long lists
+
+`<More for="entries" key="{last}" href="…" from="…" />` after a list loads the next rows a screen before they are reached.
+
+- `from` answers with the new rows, put at the end of the list, and with the next `<More>`.
+- `href` is the page with those rows on it. It becomes the page's address, so going back or loading again brings the same list. With no script it is a plain link.
+- `content-visibility: auto` on a row leaves it undrawn while it is off the screen. It does nothing for a table's rows.
+- Stop somewhere, such as at 2,000 rows, and go on as a new page.
+
+## Personal parts of a shared page
+
+A page drawn with `shared: true` is the same for everyone and can be cached. `from="/yours"` on an element fills it for whoever is looking, once the page is open. Until then it shows what it holds, so give it the same height.
+
+## Light and dark
+
+The kit's colours follow the device. `data-scheme="light"` or `"dark"` on `<html>` overrides that. To keep someone's choice, put it in a cookie and list the cookie in `surface.json`:
+
+```json
+"remembers": { "scheme": ["light", "dark"] }
+```
+
+Every page then has `data-scheme` before it is painted, if the cookie holds one of those values. A page drawn with `shared: true` is the same for everyone, so a small script in its head reads the cookie. Any other page has the attribute from the server.
+
+To change the choice, set the cookie and the attribute, or remove both to follow the device. `site/bar/app/dock/scheme-pick.ts` does this. A form whose handler sets the cookie and redirects also works on pages that are not shared, with no script.
+
+Add `("color-scheme", "light dark")` to a `Document`'s `meta`, so the empty page is the right colour while its styles load.
+
+## Pages inside a page
+
+An `<iframe>` can show another page of the same site, such as a preview. The page that holds it is drawn with `Document { frames: true, .. }`, and the page inside it with `framed: true`. No other site can show either.
+
+## Layout
+
+`/dev/layout` on the dev server shows each page listed under `layout` in `surface.json` at each width. It opens every menu and dialog, and lists a control that is covered, cut off, outside the page or too small to press beside another. `?page=/services` looks at one page. While you work, the same faults for the open page are in the browser's console.
+
+## Letters
+
+A view marked as a letter in `views!` is drawn for email: `surface.letter("Your order", &model, &reader, site)` answers with its HTML and its text. The same components, tokens and languages work, with its styles inside it and each token as a plain colour or length. `check` refuses what a mail client would drop, such as a form, an island or an icon.
+
+## Drawing for another language
+
+A program in Node, Python or anything else can keep `draw` running, write a line of JSON to it and read a line back:
+
+    {"view": "receipt", "data": {…}, "language": "en-AU", "zone": "Australia/Sydney"}
+    {"html": "…"}
+
+Data of the wrong shape answers with an `error` that names the field.
+
+## Themes
+
+A theme is a folder of views, styles and tokens that no build of the app has seen. It is held to the same rules as the app before it is used, and to a limit on how much work a page may do.
+
+- `theme.json` says which version of the view language it is written in. A program refuses one that is newer than it reads.
+- `schema.json` says what a page is given. `plant.schema.json` does so for the page `plant` alone.
+- `tokens.json` sets the kit's tokens. A theme names its own `brand-…`.
+- It cannot bring a script.

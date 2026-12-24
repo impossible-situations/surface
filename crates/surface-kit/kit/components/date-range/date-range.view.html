@@ -1,0 +1,26 @@
+<part name="DateRange" about="from one day to another: two date fields, and a calendar that fills in both">
+  <param name="id" auto>
+  <param name="from" default="from">
+  <param name="to" default="to">
+  <param name="start" default="">
+  <param name="end" default="">
+  <param name="today" default="">
+  <param name="week" values="monday sunday saturday" default="monday">
+  <param name="error" default="">
+  <div class="root">
+    <div class="ends">
+      <Field id="{id}-start" error="{error}"><Field.Label>From</Field.Label><input type="date" name="{from}" value="{start}"></Field>
+      <Field id="{id}-end"><Field.Label>To</Field.Label><input type="date" name="{to}" value="{end}"></Field>
+    </div>
+    <day-pick class="calendar" data-load="idle" data-for="{id}" data-today="{today}" data-week="{week}">
+      <div class="bar">
+        <button kind="icon" aria-label="Month before" on-click="before()"><Icon name="chevron-left" /></button>
+        <strong id="{id}-month" data-part="name" aria-live="polite"></strong>
+        <button kind="icon" aria-label="Month after" on-click="after()"><Icon name="chevron-right" /></button>
+      </div>
+      <table class="month" role="grid" aria-multiselectable="true" aria-labelledby="{id}-month"><thead><tr data-part="week"></tr></thead><tbody data-part="days"></tbody></table>
+      <template data-part="weekday"><th class="weekday" scope="col"></th></template>
+      <template data-part="day"><td class="cell" role="gridcell" aria-selected="false"><button kind="bare" class="day" tabindex="-1" aria-label="Day"></button></td></template>
+    </day-pick>
+  </div>
+</part>

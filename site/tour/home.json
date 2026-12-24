@@ -1,0 +1,74 @@
+{
+  "site": "home",
+  "name": "Overview",
+  "about": "What Surface is, how it works and what it weighs",
+  "href": "/",
+  "from": "In site/.",
+  "stops": [
+    {
+      "path": "/",
+      "name": "Overview",
+      "about": "What Surface is, and what your browser fetches as you use this page.",
+      "notes": [
+        {
+          "title": "Scripts on first use",
+          "text": "Each control names its script in the markup. The runtime fetches the script when a pointer or focus first arrives, then replays the press.",
+          "code": "<tab-set>  loads  tab-set.js"
+        },
+        {
+          "title": "Shared page",
+          "text": "This page holds nothing about you, so an edge can cache it for a minute. The time in the dialog comes from a separate request.",
+          "code": "Document { shared: true, .. }"
+        },
+        {
+          "title": "The bar",
+          "text": "The bar is a separate surface with its own styles and script. Its size is left out of the figures above.",
+          "code": "Sites::new(..).add(\"workshop\", workshop::app()).frame(bar::frame)"
+        }
+      ]
+    },
+    {
+      "path": "/start",
+      "name": "Get started",
+      "about": "Making an app by hand, or with a coding agent.",
+      "notes": [
+        {
+          "title": "Tested steps",
+          "text": "The steps are data. A test makes the app, does each one and uses the result.",
+          "code": "site/start.json"
+        },
+        {
+          "title": "Copy buttons",
+          "text": "The script for the buttons loads when a pointer or focus first reaches a listing."
+        }
+      ]
+    },
+    {
+      "path": "/framework",
+      "name": "Framework",
+      "about": "What the build checks, what the server sends, and how to add behaviour.",
+      "notes": [
+        {
+          "title": "Scripts on this page",
+          "text": "The page loads only the runtime until you reach a kit control."
+        }
+      ]
+    },
+    {
+      "path": "/measures",
+      "name": "Measures",
+      "about": "Page sizes, script sizes and drawing time.",
+      "notes": [
+        {
+          "title": "Drawing time",
+          "text": "The button posts a form. The server draws the overview 1,000 times, and the answer replaces one element.",
+          "code": "ask.answer().region(\"drawn\", &ask.view(\"timed\", &drawn)).send()"
+        },
+        {
+          "title": "Charts",
+          "text": "The bars are SVG drawn on the server, from figures that `tests/weigh.py` writes."
+        }
+      ]
+    }
+  ]
+}

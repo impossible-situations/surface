@@ -1,0 +1,10 @@
+[package]
+name = "surface-kit"
+description = "Components and page frames for Surface, as source to use or copy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+surface.workspace = true

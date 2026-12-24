@@ -1,0 +1,17 @@
+<part name="Tree" about="things inside things, worked with the arrow keys; for a site's own links use Fold">
+  <param name="label">
+  <tree-view class="root" role="tree" aria-label="{label}" data-keys="Arrow|Home|End|Enter"><children /></tree-view>
+</part>
+<part name="Tree.Branch" about="holds branches and leaves">
+  <param name="label">
+  <param name="open" takes="bool">
+  <div class="item" role="treeitem" aria-label="{label}" aria-expanded="{open}" tabindex="0">
+    <div class="row"><Icon name="chevron-right" /> {label}</div>
+    <div class="group" role="group"><children /></div>
+  </div>
+</part>
+<part name="Tree.Leaf" about="one thing; a link when it has an href">
+  <param name="href" default="">
+  <param name="here" takes="bool">
+  <div class="item" role="treeitem" aria-current="{here}" tabindex="0"><div class="row" data-leaf><a if="href != ''" class="link" href="{href}" tabindex="-1"><children /></a><group if="href == ''"><children /></group></div></div>
+</part>

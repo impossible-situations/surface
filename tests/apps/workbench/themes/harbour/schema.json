@@ -1,0 +1,6 @@
+{
+  "shop": "text",
+  "product": { "id": "text", "name": "text", "maker": "text", "price": "money", "was": "money", "stock": ["in", "low", "out"], "about": "text", "sizes": ["text"], "picked": "text", "facts": [{ "name": "text", "value": "text" }] },
+  "reviews": [{ "id": "text", "who": "text", "said": "text", "at": "moment" }],
+  "others": [{ "id": "text", "name": "text", "price": "money" }]
+}

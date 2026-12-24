@@ -1,0 +1,6 @@
+.root {
+  inline-size: 100%;
+  accent-color: var(--accent);
+  visibility: hidden;
+}
+:where([data-state="pending"]) .root { visibility: visible; }

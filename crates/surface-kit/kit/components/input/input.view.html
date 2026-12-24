@@ -1,0 +1,14 @@
+<part name="input" reads="Field" about="every input; inside a Field it is named and described by it">
+  <param name="kind" values="box bare" default="box">
+  <param name="type" values="text search email url tel password number date datetime-local range checkbox radio file hidden" default="text">
+  <param name="id" default="{Field.id}">
+  <param name="wrong" takes="bool" default="{Field.error != ''}">
+  <param name="about" default="{Field.about}">
+  <input if="kind == 'box' && type != 'hidden'" class="root" type="{type}" id="{id}" aria-describedby="{about}" aria-invalid="{wrong}">
+  <input if="kind == 'bare' || type == 'hidden'" type="{type}" id="{given.id ? id : ''}">
+</part>
+
+<part name="textarea" reads="Field">
+  <param name="id" default="{Field.id}">
+  <textarea class="root" id="{id}" aria-describedby="{Field.about}" aria-invalid="{Field.error != ''}"><children /></textarea>
+</part>

@@ -1,0 +1,55 @@
+.root {
+  padding-block-start: var(--dock-4);
+  border-block-start: 1px solid var(--dock-line);
+}
+.title {
+  color: var(--dock-ink);
+  font-size: var(--dock-title);
+}
+.about {
+  margin-block: var(--dock-1) var(--dock-3);
+  color: var(--dock-quiet);
+}
+.list {
+  display: grid;
+  gap: var(--dock-3);
+}
+.term {
+  color: var(--dock-ink);
+  font-size: var(--dock-text);
+  font-weight: 600;
+}
+.text {
+  margin: 0;
+  color: var(--dock-quiet);
+}
+.code {
+  color: var(--dock-mark);
+  display: block;
+  margin-block-start: var(--dock-1);
+  font: var(--dock-small) ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.from {
+  margin-block-start: var(--dock-4);
+  color: var(--dock-quiet);
+  font-size: var(--dock-small);
+}
+.pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--dock-1) var(--dock-3);
+  margin-block-end: var(--dock-4);
+}
+.page {
+  color: var(--dock-quiet);
+  font-size: var(--dock-small);
+}
+.page:hover, .page[aria-current="page"] { color: var(--dock-ink); }
+.makes { margin-block: var(--dock-4) var(--dock-1); }
+.unlocks {
+  display: grid;
+  gap: var(--dock-1);
+  padding-inline-start: var(--dock-4);
+}

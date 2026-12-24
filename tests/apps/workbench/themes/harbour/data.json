@@ -1,0 +1,14 @@
+[
+  {
+    "shop": "Harbour",
+    "product": { "id": "tide-mug", "name": "Tide mug", "maker": "Thrown by Ines in Fremantle", "price": { "minor": 4200, "currency": "AUD" }, "was": { "minor": 5400, "currency": "AUD" }, "stock": "low", "about": "Stoneware with a glaze that breaks where it runs. It holds a flat white with room to carry it.", "sizes": ["250 ml", "350 ml"], "picked": "250 ml", "facts": [{ "name": "Weight", "value": "340 g" }, { "name": "Care", "value": "Dishwasher, top shelf" }] },
+    "reviews": [{ "id": "1", "who": "Priya", "said": "Heavier than it looks, in a good way.", "at": 1797638400 }, { "id": "2", "who": "Tom", "said": "The handle fits three fingers. That is rare.", "at": 1796428800 }],
+    "others": [{ "id": "low-bowl", "name": "Low bowl", "price": { "minor": 6800, "currency": "AUD" } }]
+  },
+  {
+    "shop": "Harbour",
+    "product": { "id": "low-bowl", "name": "Low bowl", "maker": "Thrown by Ines in Fremantle", "price": { "minor": 6800, "currency": "AUD" }, "was": { "minor": 0, "currency": "AUD" }, "stock": "out", "about": "Wide enough for pasta and low enough to stack four.", "sizes": ["22 cm"], "picked": "22 cm", "facts": [{ "name": "Weight", "value": "610 g" }] },
+    "reviews": [],
+    "others": [{ "id": "tide-mug", "name": "Tide mug", "price": { "minor": 4200, "currency": "AUD" } }]
+  }
+]

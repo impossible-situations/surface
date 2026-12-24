@@ -1,0 +1,21 @@
+<header class="top"><strong class="shop">{shop}</strong></header>
+<main id="main" class="root">
+  <svg class="picture" viewBox="0 0 200 200" aria-hidden="true"><circle class="sun" cx="100" cy="92" r="58"></circle><path class="cup" d="M58 78h72v46a28 28 0 0 1-28 28H86a28 28 0 0 1-28-28z"></path><path class="handle" d="M130 92h8a16 16 0 0 1 0 32h-8"></path><path class="tide" d="M58 112q12-8 24 0t24 0 24 0v12a28 28 0 0 1-28 28H86a28 28 0 0 1-28-28z"></path></svg>
+  <section class="words">
+    <h1 class="name">{product.name}</h1>
+    <p class="maker">{product.maker}</p>
+    <Price now="{product.price}" was="{product.was}" />
+    <p>{product.about}</p>
+    <Chip tone="{product.stock == 'in' ? 'good' : product.stock == 'low' ? 'warn' : 'plain'}">{product.stock == 'in' ? 'In stock' : product.stock == 'low' ? 'Only a few left' : 'Sold out'}</Chip>
+    <form class="grid gap-4" if="product.stock != 'out'" method="post" action="/shop/bag" native>
+      <Segments label="Size" name="size" value="{product.picked}"><Segments.Item each="s in product.sizes" value="{s}">{s}</Segments.Item></Segments>
+      <button type="submit" kind="primary">Add to bag</button>
+    </form>
+    <dl class="facts"><group each="f in product.facts"><dt>{f.name}</dt><dd>{f.value}</dd></group></dl>
+  </section>
+  <section class="reviews" if="!reviews.is_empty()">
+    <h2>What people say</h2>
+    <figure each="r in reviews"><blockquote>{r.said}</blockquote><figcaption>{r.who}, <time value="{r.at}" show="date" /></figcaption></figure>
+  </section>
+  <nav class="others" aria-label="More from {shop}"><a each="o in others" href="/shop/{o.id}">{o.name}, {o.price}</a></nav>
+</main>

@@ -1,0 +1,4 @@
+<section id="moves" class="grid gap-3" aria-label="Lately">
+  <h2>Lately</h2>
+  <ol class="log" role="list"><li each="m in rows" data-key="{m.id}"><strong>{m.who}</strong> {m.words} <time value="{m.at}" show="ago" /></li></ol>
+</section>

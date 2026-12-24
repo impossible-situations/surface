@@ -1,0 +1,12 @@
+.root {
+  display: grid;
+  gap: var(--space-1);
+  max-inline-size: var(--size-read);
+}
+.time {
+  font-size: var(--text-display);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+.none { color: var(--quiet); }

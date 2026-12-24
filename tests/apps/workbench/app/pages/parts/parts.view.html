@@ -1,0 +1,249 @@
+<Page name="parts">
+<Page.Header><Page.Title>{title}</Page.Title></Page.Header>
+<Page.Body>
+  <div class="sheet">
+    <section class="part">
+      <h2>Buttons</h2>
+      <div class="set"><button kind="primary">Release</button> <button>Copy</button> <button kind="quiet">Discard</button> <button kind="danger">Hold</button> <button kind="icon" aria-label="More"><Icon name="ellipsis" /></button> <button disabled>Not yet</button> <a href="/services" kind="plain">A link</a></div>
+    </section>
+    <section class="part">
+      <h2>Fields</h2>
+      <Field>
+        <Field.Label>Name</Field.Label>
+        <input name="demo-name" autocomplete="off">
+        <Field.Hint>The label and this hint are joined to the input without a script.</Field.Hint>
+      </Field>
+      <Field error="Start with https://">
+        <Field.Label>Address</Field.Label>
+        <input type="url" name="demo-url" value="not an address">
+      </Field>
+      <Field>
+        <Field.Label>Region</Field.Label>
+        <select name="demo-region"><option>Sydney</option><option>Melbourne</option><option>Singapore</option><option disabled>Frankfurt</option></select>
+      </Field>
+      <Field>
+        <Field.Label>Copies</Field.Label>
+        <NumberField name="demo-copies" value="3" min="0" max="50" />
+      </Field>
+      <Field>
+        <Field.Label>Hours</Field.Label>
+        <NumberField name="demo-hours" value="7.5" min="0" max="24" step="0.25" keyboard="decimal" />
+        <Field.Hint>In quarters of an hour.</Field.Hint>
+      </Field>
+      <Field>
+        <Field.Label>Password</Field.Label>
+        <Password name="demo-password" />
+      </Field>
+      <Field>
+        <Field.Label>Code</Field.Label>
+        <Code name="demo-code" />
+        <Field.Hint>One field, so a phone can fill it from a message.</Field.Hint>
+      </Field>
+    </section>
+    <section class="part">
+      <h2>Pickers</h2>
+      <form class="form" id="pickers" method="post" action="/toast">
+        <Field>
+          <Field.Label>Owner</Field.Label>
+          <Picker name="owner">
+            <Picker.Input value="ana" words="Ana Ruiz" />
+            <Picker.List label="People">
+              <Picker.Option value="ana" words="Ana Ruiz" />
+              <Picker.Option value="ben" words="Ben Okafor" />
+              <Picker.Option value="chloe" words="Chloé Martin" />
+              <Picker.Option value="dev" words="Dev Shah" aria-disabled="true" />
+            </Picker.List>
+          </Picker>
+        </Field>
+        <Field>
+          <Field.Label>Readers</Field.Label>
+          <Picker id="readers" name="readers" from="/parts/people" many>
+            <Picker.Chosen><Picker.Choice value="ana" words="Ana Ruiz" /></Picker.Chosen>
+            <Picker.Input placeholder="Type a name" />
+            <Picker.List label="People" />
+          </Picker>
+          <Field.Hint>Any number of them. The server answers as you type.</Field.Hint>
+        </Field>
+        <Field>
+          <Field.Label>Tags</Field.Label>
+          <Tags name="tags" placeholder="Add a tag"><Tags.Tag value="stores" /><Tags.Tag value="urgent" /></Tags>
+          <Field.Hint>Enter or a comma adds one.</Field.Hint>
+        </Field>
+        <div><button type="submit">Save</button></div>
+      </form>
+    </section>
+    <section class="part">
+      <h2>Tabs</h2>
+      <Tabs id="release" value="changes">
+        <Tabs.List label="Release">
+          <Tabs.Tab value="changes">Changes</Tabs.Tab>
+          <Tabs.Tab value="checks">Checks</Tabs.Tab>
+          <Tabs.Tab value="approvals">Approvals</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="changes"><p>Four commits since 26.51.3. Arrow keys move between tabs.</p></Tabs.Panel>
+        <Tabs.Panel value="checks"><p>All 12 checks passed on the last build.</p></Tabs.Panel>
+        <Tabs.Panel value="approvals"><p>Nobody has approved this yet.</p></Tabs.Panel>
+      </Tabs>
+    </section>
+    <section class="part">
+      <h2>Menus</h2>
+      <div class="set">
+        <Menu>
+          <Menu.Trigger>Options <Icon name="chevron-down" /></Menu.Trigger>
+          <Menu.Content label="Release options" side="start">
+            <Menu.Item><Icon name="copy" /> Copy version</Menu.Item>
+            <Menu.Item><Icon name="flag" /> Flag for review</Menu.Item>
+            <Menu.Item disabled><Icon name="users" /> Share</Menu.Item>
+            <Menu.Sub label="Move to">
+              <Menu.Item>Test</Menu.Item>
+              <Menu.Item>Canary</Menu.Item>
+              <Menu.Sub label="Live">
+                <Menu.Item>One store</Menu.Item>
+                <Menu.Item>Every store</Menu.Item>
+              </Menu.Sub>
+            </Menu.Sub>
+            <Menu.Line />
+            <Menu.Check on>Show commits</Menu.Check>
+            <Menu.Group label="Sort by">
+              <Menu.Choice on>Time</Menu.Choice>
+              <Menu.Choice>Name</Menu.Choice>
+            </Menu.Group>
+            <Menu.Line />
+            <Menu.Item tone="bad"><Icon name="trash-2" /> Delete build</Menu.Item>
+          </Menu.Content>
+        </Menu>
+      </div>
+      <Menu>
+        <div class="area" data-area tabindex="0">Right-click or hold here, or press Shift F10 <Menu.Trigger kind="icon" aria-label="Build actions" /></div>
+        <Menu.Content label="Build actions">
+          <Menu.Item><Icon name="rocket" /> Release</Menu.Item>
+          <Menu.Item><Icon name="pause" /> Hold</Menu.Item>
+          <Menu.Item><Icon name="rotate-ccw" /> Roll back</Menu.Item>
+        </Menu.Content>
+      </Menu>
+    </section>
+    <section class="part">
+      <h2>Dialogs</h2>
+      <div class="set">
+        <Dialog>
+          <Dialog.Trigger>Open a dialog</Dialog.Trigger>
+          <Dialog.Content>
+            <Dialog.Title>Roll identity back?</Dialog.Title>
+            <p>Everyone returns to 26.51.3. The new build stays in test.</p>
+            <Dialog.Footer><Dialog.Close kind="quiet">Keep it live</Dialog.Close> <Dialog.Close kind="danger">Roll back</Dialog.Close></Dialog.Footer>
+          </Dialog.Content>
+        </Dialog>
+        <Dialog>
+          <Dialog.Trigger>Open a side sheet</Dialog.Trigger>
+          <Dialog.Content side="end">
+            <Dialog.Header><Dialog.Title>Build 26.52.1</Dialog.Title> <Dialog.Close /></Dialog.Header>
+            <p>A sheet is the same dialog with one parameter changed.</p>
+          </Dialog.Content>
+        </Dialog>
+      </div>
+    </section>
+    <section class="part">
+      <h2>Choices</h2>
+      <Segments label="Environment" name="env" value="test">
+        <Segments.Item value="test">Test</Segments.Item>
+        <Segments.Item value="canary">Canary</Segments.Item>
+        <Segments.Item value="live">Live</Segments.Item>
+      </Segments>
+      <label class="set"><input type="checkbox" role="switch" checked> Release on a passing build</label>
+      <div>
+        <Check.All for="stores">Every store</Check.All>
+        <Check name="stores" value="syd" on>Sydney</Check>
+        <Check name="stores" value="mel">Melbourne</Check>
+        <Check name="stores" value="per">Perth</Check>
+      </div>
+      <Slider label="Share of traffic" to="{20}" after="%"><Slider.Thumb name="share" value="{20}" /></Slider>
+      <Slider label="Price" max="{500}" from="{50}" to="{320}" before="$"><Slider.Thumb name="low" value="{50}" label="Lowest price" step="10" /><Slider.Thumb name="high" value="{320}" label="Highest price" step="10" /></Slider>
+    </section>
+    <section class="part">
+      <h2>Order</h2>
+      <form id="order" method="post" action="/toast" guess="change">
+        <Reorder name="stage" label="Stages">
+          <Reorder.Item value="test"><Reorder.Handle label="Move Test" /> Test</Reorder.Item>
+          <Reorder.Item value="canary"><Reorder.Handle label="Move Canary" /> Canary</Reorder.Item>
+          <Reorder.Item value="store"><Reorder.Handle label="Move One store" /> One store</Reorder.Item>
+          <Reorder.Item value="live"><Reorder.Handle label="Move Every store" /> Every store</Reorder.Item>
+        </Reorder>
+      </form>
+    </section>
+    <section class="part">
+      <h2>Toolbar</h2>
+      <Toolbar label="Build tools">
+        <button kind="icon" aria-label="Copy"><Icon name="copy" /></button>
+        <button kind="icon" aria-label="Roll back"><Icon name="rotate-ccw" /></button>
+        <Toolbar.Line />
+        <Toolbar.Group label="Show">
+          <Toolbar.Toggle name="view" value="list" label="List" one on><Icon name="layers" /></Toolbar.Toggle>
+          <Toolbar.Toggle name="view" value="blocks" label="Blocks" one><Icon name="blocks" /></Toolbar.Toggle>
+        </Toolbar.Group>
+        <Toolbar.Line />
+        <Toolbar.Toggle name="flagged" label="Flagged only"><Icon name="flag" /></Toolbar.Toggle>
+      </Toolbar>
+    </section>
+    <section class="part">
+      <h2>Tree</h2>
+      <Tree label="Files">
+        <Tree.Branch label="app" open>
+          <Tree.Branch label="pages"><Tree.Leaf>parts.css</Tree.Leaf><Tree.Leaf>parts.view.html</Tree.Leaf></Tree.Branch>
+          <Tree.Branch label="shell"><Tree.Leaf>sidebar.view.html</Tree.Leaf></Tree.Branch>
+          <Tree.Leaf href="/services" here>Services</Tree.Leaf>
+        </Tree.Branch>
+        <Tree.Branch label="kit"><Tree.Leaf>tokens.css</Tree.Leaf></Tree.Branch>
+        <Tree.Leaf>README.md</Tree.Leaf>
+      </Tree>
+    </section>
+    <section class="part">
+      <h2>Panes</h2>
+      <div class="frame">
+        <Split id="panes" size="third">
+          <Split.First><p class="pane">Drag the bar, or focus it and use the arrow keys. Enter closes this side.</p></Split.First>
+          <Split.Bar label="Size of the first pane" />
+          <Split.Rest>
+            <Scroll label="Log" fill><ol class="log"><li>identity reached test</li><li>12 checks passed</li><li>identity reached canary</li><li>One store took 5% of traffic</li><li>No errors for an hour</li><li>One store took 50% of traffic</li><li>identity was approved</li><li>identity went live</li><li>gateway reached test</li><li>gateway was held</li><li>gateway was resumed</li><li>gateway reached canary</li></ol></Scroll>
+          </Split.Rest>
+        </Split>
+      </div>
+    </section>
+    <section class="part">
+      <h2>Disclosure</h2>
+      <div>
+        <Fold group="fold" open><Fold.Title>Who can release to live?</Fold.Title><Fold.Body><p>Anyone on the team, once another person has approved it.</p></Fold.Body></Fold>
+        <Fold group="fold"><Fold.Title>What does a hold stop?</Fold.Title><Fold.Body><p>The next move only. A service already deployed keeps running.</p></Fold.Body></Fold>
+        <Fold group="fold"><Fold.Title>How long is a build kept?</Fold.Title><Fold.Body><p>Ninety days, or for as long as it is live.</p></Fold.Body></Fold>
+      </div>
+    </section>
+    <section class="part">
+      <h2>Notices</h2>
+      <div class="set">
+        <form method="post" action="/toast"><button type="submit" name="say" value="Saved">Show a notice</button></form>
+        <Tip><button>Hover for a tip</button> <Tip.Content>Shown after a short wait</Tip.Content></Tip>
+        <Popover id="demo-about"><Popover.Trigger>About this page</Popover.Trigger><Popover.Content label="About this page"><p>Each part of the kit is shown once, with nothing changed.</p></Popover.Content></Popover>
+        <HoverCard id="person-ana"><HoverCard.Link href="/services">Ana Ruiz</HoverCard.Link><HoverCard.Content ask="/parts/people/ana"><Skeleton /></HoverCard.Content></HoverCard>
+      </div>
+      <Alert>The last release was refused.</Alert>
+      <Alert tone="warn" icon="pause">This rollout is held.</Alert>
+      <Empty>Nothing has been released today.</Empty>
+    </section>
+    <section class="part">
+      <h2>Status</h2>
+      <div class="set"><Chip>Settled</Chip> <Chip tone="good">Healthy</Chip> <Chip tone="warn">Held</Chip> <Chip tone="bad">Failing</Chip></div>
+      <Track live="26.51.3" next="26.52.1" stage="canary" health="good" />
+      <Skeleton />
+    </section>
+    <section class="part">
+      <h2>Written for you</h2>
+      <dl class="facts">
+        <dt>Moment</dt><dd><time value="{when}" /></dd>
+        <dt>Date</dt><dd><time value="{when}" show="date" /></dd>
+        <dt>Time since</dt><dd><time value="{when}" show="ago" /></dd>
+        <dt>Money</dt><dd>{cost}</dd>
+        <dt>Count</dt><dd>{many.count('order', 'orders')}</dd>
+      </dl>
+    </section>
+  </div>
+</Page.Body>
+</Page>

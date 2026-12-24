@@ -1,0 +1,5 @@
+<part name="Price" about="what it costs, and what it used to cost">
+  <param name="now" takes="money">
+  <param name="was" takes="money">
+  <p class="root"><strong class="now">{now}</strong> <span class="was" if="was.above(now)"><span class="said">Was</span> {was}</span></p>
+</part>

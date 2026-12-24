@@ -1,0 +1,12 @@
+<div class="grid gap-4">
+  <form class="grid gap-2" method="post" action="{path}/files" enctype="multipart/form-data">
+    <Field error="{refusal}">
+      <Field.Label>Attach files</Field.Label>
+      <input type="file" name="file" multiple accept="application/pdf,image/jpeg,image/png,image/heic" data-most="5000000">
+      <Field.Hint>PDFs and photos, up to 5 MB each.</Field.Hint>
+    </Field>
+    <Sent />
+    <button type="submit">Attach</button>
+  </form>
+  <ul class="grid gap-2"><li class="flex items-center gap-2" each="f in files" data-key="{f.id}"><Icon name="file-text" /> <a class="grow" href="{path}/files/{f.id}" download>{f.name}</a> <small>{f.size}, <time value="{f.at}" show="date" /></small></li></ul>
+</div>

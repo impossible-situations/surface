@@ -1,0 +1,39 @@
+<part name="Picker" about="chooses from a list by typing, one or many, and sends their values; `from` asks an address, with what was typed as `q`">
+  <param name="id" auto>
+  <param name="name">
+  <param name="many" takes="bool">
+  <param name="from" default="">
+  <param name="off" default="Remove">
+  <param name="gone" default="removed">
+  <pick-from class="root" data-many="{many}" data-ask="{from}" data-gone="{gone}"><children /></pick-from>
+</part>
+<part name="Picker.Chosen" once about="what is chosen already, for a Picker that takes many; needed even when it is empty">
+  <ul class="chosen" data-part="chips"><children /></ul>
+  <template data-part="blank"><Picker.Choice value="" /></template>
+</part>
+<part name="Picker.Choice">
+  <param name="value">
+  <param name="words" default="{value}">
+  <Tags.Tag value="{value}" words="{words}" name="{Picker.name}" off="{Picker.off}" />
+</part>
+<part name="Picker.Input" reads="Field" required once about="`value` and `words` are the one chosen, for a Picker that takes one">
+  <param name="value" default="">
+  <param name="words" default="">
+  <param name="placeholder" default="">
+  <param name="id" default="{Field.id}">
+  <param name="label" default="">
+  <input if="!Picker.many" type="hidden" data-part="value" name="{Picker.name}" value="{value}">
+  <input kind="bare" class="input" data-part="input" id="{id}" value="{words}" placeholder="{placeholder}" role="combobox" autocomplete="off" spellcheck="false" aria-autocomplete="list" aria-expanded="false" aria-controls="{Picker.id}-list" aria-label="{label}" aria-describedby="{Field.about}" aria-invalid="{Field.error != ''}">
+</part>
+<part name="Picker.List" once about="what there is to choose; an answer to `from` is this part, with the Picker's id in `for`">
+  <param name="for" default="{Picker.id}">
+  <param name="many" takes="bool" default="{Picker.many}">
+  <param name="label">
+  <param name="none" default="Nothing matches">
+  <ul class="list" id="{for}-list" role="listbox" aria-label="{label}" aria-multiselectable="{many}" data-part="list" popover="manual"><children /><li class="none" role="option" aria-disabled="true" data-none>{none}</li></ul>
+</part>
+<part name="Picker.Option">
+  <param name="value">
+  <param name="words" default="{value}">
+  <li class="option" role="option" aria-selected="false" data-value="{value}" data-words="{words}"><span class="words"><children>{words}</children></span> <Icon name="check" /></li>
+</part>

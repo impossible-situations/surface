@@ -1,0 +1,18 @@
+[package]
+name = "surface-view"
+description = "The view language that Surface checks and draws"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+default = ["check"]
+check = ["dep:lightningcss"]
+
+[dependencies]
+jiff.workspace = true
+lightningcss = { version = "1.0.0-alpha.72", default-features = false, features = ["visitor"], optional = true }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"

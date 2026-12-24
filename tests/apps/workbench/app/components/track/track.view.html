@@ -1,0 +1,10 @@
+<part name="Track" about="how far a build has come">
+  <param name="live">
+  <param name="next">
+  <param name="stage" values="settled test canary live">
+  <param name="health" values="good held failing">
+  <span class="root" data-stage="{stage}" data-health="{health}">
+    <span class="live">{live}</span>
+    <span class="next">{next}</span>
+  </span>
+</part>

@@ -1,0 +1,10 @@
+:root {
+  --size-dock: var(--dock-tall, 0rem);
+  --size-track: 17rem;
+  --size-track-small: 12.5rem;
+  --size-stop: 5.25rem;
+  --size-stop-small: 3.875rem;
+  --fern: oklch(0.44 0.07 158);
+  --cobalt: oklch(0.47 0.15 262);
+  --plum: oklch(0.45 0.13 340);
+}

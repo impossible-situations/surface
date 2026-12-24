@@ -1,0 +1,20 @@
+<part name="Tags" reads="Field" about="words typed one after another; Enter or a comma adds one, Backspace takes the last off">
+  <param name="name">
+  <param name="placeholder" default="">
+  <param name="off" default="Remove">
+  <param name="gone" default="removed">
+  <param name="id" default="{Field.id}">
+  <param name="label" default="">
+  <tag-in class="root" data-gone="{gone}">
+    <ul class="tags" data-part="chips"><children /></ul>
+    <input kind="bare" class="input" data-part="input" id="{id}" name="{name}" placeholder="{placeholder}" autocomplete="off" enterkeyhint="enter" data-keys="Enter|Backspace|ArrowLeft|ArrowRight" aria-label="{label}" aria-describedby="{Field.about}" aria-invalid="{Field.error != ''}">
+    <template data-part="blank"><Tags.Tag value="" /></template>
+  </tag-in>
+</part>
+<part name="Tags.Tag" about="one that is chosen already">
+  <param name="value">
+  <param name="words" default="{value}">
+  <param name="name" default="{Tags.name}">
+  <param name="off" default="{Tags.off}">
+  <li class="tag"><input type="hidden" name="{name}" value="{value}"><span class="words" data-words>{words}</span><button kind="bare" class="off" aria-label="{off} {words}"><Icon name="x" /></button></li>
+</part>

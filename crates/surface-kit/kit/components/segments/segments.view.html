@@ -1,0 +1,10 @@
+<part name="Segments" about="one choice from a few">
+  <param name="label">
+  <param name="name">
+  <param name="value" default="">
+  <fieldset class="root" aria-label="{label}"><children /></fieldset>
+</part>
+<part name="Segments.Item">
+  <param name="value">
+  <label class="item"><input kind="bare" class="input" type="radio" name="{Segments.name}" value="{value}" checked="{Segments.value == value}"> <children /></label>
+</part>

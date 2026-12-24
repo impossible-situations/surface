@@ -1,0 +1,47 @@
+.root {
+  display: grid;
+  gap: var(--space-3);
+}
+.ends {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(var(--size-date), 1fr));
+  gap: var(--space-2);
+}
+.calendar:not(:defined) { display: none; }
+.calendar { display: block; }
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.month {
+  inline-size: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.weekday {
+  padding: var(--space-1) 0;
+  color: var(--quiet);
+  font-size: var(--text-small);
+  font-weight: 400;
+}
+.cell { padding: 1px 0; }
+.cell[data-in] { background: var(--wash); }
+.day {
+  inline-size: 100%;
+  min-block-size: var(--size-control);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.day:hover { background: var(--hover); }
+.cell[data-outside] .day { color: var(--quiet); }
+.day[aria-current="date"] { font-weight: 700; }
+.cell[aria-selected="true"] .day {
+  background: var(--accent);
+  color: var(--on-accent);
+}

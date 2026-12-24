@@ -1,0 +1,12 @@
+.root {
+  display: flex;
+  justify-content: space-between;
+  padding: var(--space-2);
+  border-radius: var(--radius-small);
+  background: var(--raised);
+  contain: content;
+}
+.name { color: var(--quiet); }
+.price { font-variant-numeric: tabular-nums; }
+.root[data-way="up"] .price { color: var(--good); }
+.root[data-way="down"] .price { color: var(--bad); }

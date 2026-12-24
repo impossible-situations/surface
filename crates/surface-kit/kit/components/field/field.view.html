@@ -1,0 +1,12 @@
+<part name="Field" about="a label, a control and what is said about it; error marks the control and is read with it">
+  <param name="id" auto>
+  <param name="error" default="">
+  <let name="about" value="{parts.Hint ? id + '-hint' : ''}{parts.Hint && error != '' ? ' ' : ''}{error != '' ? id + '-error' : ''}">
+  <div class="root"><children /><small if="error != ''" class="error" id="{id}-error" role="alert">{error}</small></div>
+</part>
+<part name="Field.Label" required once about="names the control">
+  <label class="label" for="{Field.id}"><children /></label>
+</part>
+<part name="Field.Hint" once>
+  <small class="hint" id="{Field.id}-hint"><children /></small>
+</part>

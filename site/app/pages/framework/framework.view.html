@@ -1,0 +1,57 @@
+<Shown at="framework">
+  <Opening>
+    <Opening.Title>How Surface works</Opening.Title>
+    <Opening.Text>You write HTML with typed data. The build checks it, the server draws it, and scripts load when someone first uses them.</Opening.Text>
+  </Opening>
+
+  <Chapter title="From source file to page">
+    <ol class="flow"><li each="s in steps" class="step"><strong class="what">{s.name}</strong><p>{s.text}</p></li></ol>
+  </Chapter>
+
+  <Chapter title="Source files" text="A page is a view, a struct for its data and an axum handler.">
+    <div class="pair"><Code name="services.view.html" text="{view}" /><div class="stack"><Code name="models.rs" text="{model}" /><Code name="serve.rs" text="{handler}" /></div></div>
+  </Chapter>
+
+  <Chapter title="Build checks" text="The build checks markup, data, styles, accessibility and forms against each other in under a second. Each fault names its line and a fix.">
+    <Code name="cargo surface check" text="{faults}" />
+    <p class="note">These also fail the build:</p>
+    <ul class="refused"><li each="r in refused">{r}</li></ul>
+  </Chapter>
+
+  <Chapter title="Ways to add behaviour" text="Each option does more than the one above it. Start at the top. Only an island needs a script that you write.">
+    <table class="ways"><thead><tr><th>Option</th><th>Use it when</th><th class="cost">Script</th></tr></thead><tbody><tr each="w in ways"><td><strong>{w.name}</strong></td><td>{w.text}</td><td class="cost">{w.cost}</td></tr></tbody></table>
+  </Chapter>
+
+  <Chapter title="What the server sends">
+    <dl class="sends"><group each="s in sends"><dt class="when">{s.name}</dt><dd>{s.text}</dd></group></dl>
+  </Chapter>
+
+  <Chapter title="Keeping pages up to date" text="Each read names the topics that would change it, and each write names the topics it changed. The framework uses those names to decide what to keep, what to read again and which open pages to update.">
+    <div class="pair"><Code name="read" text="{reads}" /><Code name="write" text="{writes}" /></div>
+    <p class="note">When two people ask for the same thing at the same moment, the server reads it once. A part of a page is read and drawn again only when one of its topics has changed. An open page marked as live updates by itself over one connection.</p>
+  </Chapter>
+
+  <Chapter title="Layers" text="An app can use the framework without the kit, or copy single components from the kit and change them.">
+    <ol class="layers"><li each="l in layers" class="layer"><strong class="what">{l.name}</strong><p>{l.text}</p><p class="where">{l.cost}</p></li></ol>
+  </Chapter>
+
+  <Chapter title="Kit controls" text="The kit uses the browser’s own control where there is one, and adds a script where there is not. The scripts handle keys, focus and screen reader announcements, and contain no styling. Each control below loads its script when you first reach it, except the slider, which loads when it comes into view.">
+    <div class="tries">
+      <section class="try"><Field><Field.Label>Choose one</Field.Label><select name="region"><option>Sydney</option><option>Melbourne</option><option>Newcastle</option></select></Field><p class="where">{costs.choice}. This is the browser’s own list, styled where the browser allows it.</p></section>
+      <section class="try"><Field><Field.Label>Count</Field.Label><NumberField name="copies" value="3" min="0" max="50" /></Field><p class="where">{costs.number}. Hold a button, or press Page Up.</p></section>
+      <section class="try"><Field><Field.Label>Choose several</Field.Label><Picker name="readers" many><Picker.Chosen><Picker.Choice value="ana" words="Ana" /></Picker.Chosen><Picker.Input placeholder="Type a name" /><Picker.List label="People"><Picker.Option value="ana" words="Ana" /><Picker.Option value="ben" words="Ben" /><Picker.Option value="chloe" words="Chloé" /><Picker.Option value="dev" words="Dev" /></Picker.List></Picker></Field><p class="where">{costs.picker}. Options can come from the server.</p></section>
+      <section class="try"><Slider label="Between" max="{500}" from="{50}" to="{320}" before="$"><Slider.Thumb name="low" value="{50}" label="Lowest" step="10" /><Slider.Thumb name="high" value="{320}" label="Highest" step="10" /></Slider><p class="where">{costs.slider}. The two ends cannot cross.</p></section>
+      <section class="try"><Reorder name="stage" label="Stages"><Reorder.Item value="test"><Reorder.Handle label="Move Test" /> Test</Reorder.Item><Reorder.Item value="canary"><Reorder.Handle label="Move Canary" /> Canary</Reorder.Item><Reorder.Item value="live"><Reorder.Handle label="Move Live" /> Live</Reorder.Item></Reorder><p class="where">{costs.order}. Drag, or use the arrow keys on a handle.</p></section>
+      <section class="try"><Tree label="Folders"><Tree.Branch label="crates" open><Tree.Leaf>view</Tree.Leaf><Tree.Leaf>server</Tree.Leaf></Tree.Branch><Tree.Branch label="kit"><Tree.Leaf>components</Tree.Leaf><Tree.Leaf>theme</Tree.Leaf></Tree.Branch></Tree><p class="where">{costs.tree}. Arrow keys open and close a branch, and typing finds a name.</p></section>
+    </div>
+    <p class="acts"><a kind="plain" href="/parts">See every part</a> <a kind="plain" href="/measures#controls">Compare sizes with two libraries</a></p>
+  </Chapter>
+
+  <Chapter title="Use with axum" text="Surface adds layers to your own router. Your routes, extractors, state and errors stay as they are, and one program can serve several surfaces.">
+    <Code name="main.rs" text="{plugs}" />
+  </Chapter>
+
+  <Chapter title="Limits">
+    <ul class="limits"><li each="l in limits">{l}</li></ul>
+  </Chapter>
+</Shown>

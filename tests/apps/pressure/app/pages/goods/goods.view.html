@@ -1,0 +1,9 @@
+<section id="goods" class="grid gap-3" aria-label="On the shelf">
+  <h2>On the shelf</h2>
+  <ul class="list" role="list">
+    <li each="g in rows" data-key="{g.id}" class="row">
+      <span class="name">{g.name}</span> <strong class="left">{g.left}</strong>
+      <form method="post" action="/stock/{g.id}/take"><button type="submit" disabled="{g.left == 0}" aria-label="Take {g.name}">Take</button></form>
+    </li>
+  </ul>
+</section>

@@ -1,0 +1,11 @@
+{
+  "sources": ["@kit", "@blocks", "app"],
+  "modules": { "wanted": ["patch", "keep", "overlay", "later", "draft", "upload", "fill", "guess"] },
+  "remembers": { "scheme": ["light", "dark"] },
+  "reader": { "language": "en-AU", "zone": "Australia/Sydney", "follow": true },
+  "layout": {
+    "pages": ["/jobs", "/jobs/j1", "/jobs/j1?panel=alerts", "/jobs/j1?panel=notes", "/jobs/j1?panel=files", "/jobs/j2?panel=profile", "/jobs/j2?panel=estimate"],
+    "widths": [320, 390, 820, 1000, 1280]
+  },
+  "budgets": { "core.js": 1900, "app.css": 7000, "one view's styles": 1000 }
+}

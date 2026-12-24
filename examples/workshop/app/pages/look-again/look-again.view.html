@@ -1,0 +1,9 @@
+<Dialog id="tool">
+  <Dialog.Content>
+    <Dialog.Header><Dialog.Title>Look again</Dialog.Title><Dialog.Close /></Dialog.Header>
+    <form class="grid gap-4" method="post" action="{path}/look-again" novalidate>
+      <Field error="{refusal}"><Field.Label>Date</Field.Label><input type="date" name="on" value="{on}"></Field>
+      <Dialog.Footer><button type="submit" kind="primary">Add to the diary</button></Dialog.Footer>
+    </form>
+  </Dialog.Content>
+</Dialog>

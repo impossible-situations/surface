@@ -1,0 +1,6 @@
+target
+node_modules
+build
+__pycache__
+.venv
+.DS_Store

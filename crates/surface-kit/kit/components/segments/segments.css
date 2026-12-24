@@ -1,0 +1,46 @@
+.root {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  padding: 2px;
+  border-radius: var(--radius);
+  background: var(--floor);
+  anchor-scope: --segment;
+}
+.root::before {
+  content: "";
+  position: absolute;
+  position-anchor: --segment;
+  inset-block: 2px;
+  inset-inline: anchor(start) anchor(end);
+  border-radius: var(--radius-small);
+  background: var(--raised);
+  box-shadow: var(--lift);
+  transition: inset-inline var(--slow) var(--ease);
+}
+.item {
+  align-content: center;
+  position: relative;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-small);
+  color: var(--quiet);
+  text-align: center;
+  cursor: pointer;
+  transition: color var(--fast);
+}
+.item:has(:checked) {
+  color: var(--ink);
+  anchor-name: --segment;
+}
+.item:has(:focus-visible) { outline: 2px solid var(--accent); }
+.input {
+  position: absolute;
+  opacity: 0;
+}
+@supports not (anchor-name: --segment) {
+  .item:has(:checked) {
+    background: var(--raised);
+    box-shadow: var(--lift);
+  }
+}

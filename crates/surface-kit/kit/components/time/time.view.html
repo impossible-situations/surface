@@ -1,0 +1,5 @@
+<part name="time" about="every time; it needs a moment, and is written for the reader">
+  <param name="value" takes="moment">
+  <param name="show" values="ago usual date time day short" default="usual">
+  <time datetime="{value}">{show == 'ago' ? value.ago() : show == 'date' ? value.date() : show == 'time' ? value.time() : show == 'day' ? value.day() : show == 'short' ? value.short() : value.usual()}</time>
+</part>

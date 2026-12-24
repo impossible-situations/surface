@@ -1,0 +1,14 @@
+<part name="Combobox" reads="Field" about="a field that suggests from a list">
+  <param name="id" auto>
+  <param name="label">
+  <param name="name" default="">
+  <param name="value" default="">
+  <param name="placeholder" default="">
+  <param name="options" takes="list">
+  <pick-one class="root">
+    <input data-part="input" name="{name}" value="{value}" role="combobox" aria-label="{label}" aria-autocomplete="list" aria-expanded="false" aria-controls="{id}" placeholder="{placeholder}" autocomplete="off">
+    <ul class="list" id="{id}" role="listbox" aria-label="{label}" data-part="list" popover="manual">
+      <li class="option" each="option in options" role="option" aria-selected="false" data-value="{option}">{option}</li>
+    </ul>
+  </pick-one>
+</part>

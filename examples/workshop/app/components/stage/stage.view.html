@@ -1,0 +1,21 @@
+<part name="Stage" about="a page inside the app: a bar, what it is about, and what can be opened beside it">
+  <param name="name">
+  <main id="main" class="root" data-key="{name}"><children /></main>
+</part>
+<part name="Stage.Bar" required once>
+  <header class="bar"><children /></header>
+</part>
+<part name="Stage.Title" required once>
+  <h1 class="title"><children /></h1>
+</part>
+<part name="Stage.Aside" about="a column of places on the page; with little room, a strip that scrolls sideways">
+  <param name="label">
+  <nav class="aside" aria-label="{label}"><children /></nav>
+</part>
+<part name="Stage.Body" required once>
+  <div class="body" tabindex="-1"><children /></div>
+</part>
+<part name="Stage.Tools" about="what can be opened beside the page; with little room, a bar along the bottom">
+  <param name="label">
+  <div class="tools" role="toolbar" aria-label="{label}"><children /></div>
+</part>

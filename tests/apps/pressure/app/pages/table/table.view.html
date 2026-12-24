@@ -1,0 +1,15 @@
+<Page name="table">
+  <Page.Header>
+    <Page.Title>Table</Page.Title> <span id="count" class="count">{count.count('row', 'rows')}</span> <You name="{me}" />
+  </Page.Header>
+  <Page.Body>
+    <form class="flex flex-wrap gap-2 p-4" method="post" action="/table?rows={rows}&whole={whole ? '1' : '0'}">
+      <button type="submit" name="act" value="fill">Replace all</button>
+      <button type="submit" name="act" value="tenth">Change every tenth</button>
+      <button type="submit" name="act" value="swap">Swap two</button>
+      <button type="submit" name="act" value="more">Add 1,000</button>
+      <button type="submit" name="act" value="clear">Clear</button>
+    </form>
+    <table class="table" aria-label="Rows"><tbody id="rows">{list}</tbody></table>
+  </Page.Body>
+</Page>

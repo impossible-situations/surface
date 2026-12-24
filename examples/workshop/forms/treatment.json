@@ -1,0 +1,46 @@
+{
+  "id": "treatment", "title": "Treatment record",
+  "fields": [
+    {"id": "conservator", "label": "Conservator", "type": "pick", "required": true, "source": "conservators"},
+    {"id": "bench", "label": "Bench", "type": "worked", "work": {"fn": "bench_of", "from": "conservator"}},
+    {"id": "date", "label": "Date of the work", "type": "date", "required": true, "default": "$today"},
+    {"id": "kind", "label": "Kind of piece", "type": "one", "required": true, "options": [["object", "Object"], ["textile", "Textile"]]},
+    {"id": "photographed", "label": "It was photographed before any work", "type": "tick", "required": true},
+    {"id": "reason", "label": "Why it came in", "type": "pick", "required": true, "options": [["loan", "Going out on loan"], ["display", "Going on display"], ["damage", "Damage"], ["survey", "Found in a survey"], ["gift", "New to the collection"]]},
+    {"id": "matches", "label": "The label matches the register", "type": "tick", "required": true},
+    {"id": "pieces", "label": "Pieces", "type": "number", "required": true, "min": 0, "max": 99},
+    {"id": "loose", "label": "Loose fragments", "type": "number", "min": 0, "max": 99, "hint": "Count anything larger than a grain of rice."},
+    {"id": "all", "label": "Pieces in all", "type": "worked", "work": {"fn": "sum", "from": "pieces", "and": "loose"}},
+    {"id": "damage", "label": "Is there new damage?", "type": "one", "required": true, "options": [["yes", "Yes"], ["no", "No"]]},
+    {"id": "damage_notes", "label": "What is damaged", "type": "area", "required": true, "when": {"op": "equals", "field": "damage", "value": "yes"}},
+    {"id": "worries", "label": "What the lender is worried about", "type": "area"},
+    {"id": "condition", "label": "Condition", "type": "pick", "options": [["good", "Good: safe to handle"], ["fair", "Fair: handle with support"], ["poor", "Poor: do not move"]]},
+    {"id": "found", "label": "Problems found", "type": "many", "options": [["cracks", "Cracks"], ["corrosion", "Corrosion"], ["flaking", "Flaking paint"], ["mould", "Mould"], ["insects", "Insects"], ["fading", "Fading"], ["repairs", "Old repairs"], ["none", "None"]]},
+    {"id": "done", "label": "What was done", "type": "many", "options": [["dusted", "Dusted"], ["washed", "Washed"], ["fixed", "Fixed loose paint"], ["mended", "Mended"], ["mounted", "Mounted"]]},
+    {"id": "tested", "label": "Dyes tested for water", "type": "one", "options": [["yes", "Yes"], ["no", "No, it will not be washed"]]},
+    {"id": "light_known", "label": "Is there a light reading?", "type": "one", "required": true, "options": [["yes", "Yes"], ["no", "No"]]},
+    {"id": "light", "label": "Light (lux)", "type": "number", "required": true, "min": 1, "max": 1000, "step": 0.5, "when": {"op": "equals", "field": "light_known", "value": "yes"}},
+    {"id": "light_on", "label": "Date of the reading", "type": "date", "when": {"op": "equals", "field": "light_known", "value": "yes"}},
+    {"id": "risks", "label": "Risks on display", "type": "many", "options": [["light", "Light"], ["damp", "Damp"], ["insects", "Insects"], ["folds", "Folds"], ["dust", "Dust"], ["weight", "Its own weight"], ["touch", "Visitors"]]},
+    {"id": "task", "label": "What to do", "type": "text", "required": true},
+    {"id": "aim", "label": "How we will know it worked", "type": "text"},
+    {"id": "who", "label": "Who does it", "type": "many", "options": [["conservator", "Conservator"], ["mount", "Mount maker"], ["lender", "Lender"], ["other", "Someone else"]]},
+    {"id": "look_again", "label": "Date to look again", "type": "date"},
+    {"id": "told", "label": "Has the lender been sent the plan?", "type": "one", "required": true, "options": [["yes", "Yes"], ["later", "Not yet"], ["none", "Not needed"]]},
+    {"id": "declared", "label": "Everything here is complete and correct", "type": "tick", "required": true, "hint": "This record stays with the piece."}
+  ],
+  "sections": [
+    {"id": "work", "label": "The work", "fields": ["conservator", "bench", "date", "kind"]},
+    {"id": "arrival", "label": "Arrival", "fields": ["photographed", "reason"]},
+    {"id": "count", "label": "Count", "fields": ["matches", "pieces", "loose", "all", "damage", "damage_notes"]},
+    {"id": "inspection", "label": "Inspection", "fields": ["worries", "condition", "found", "done"]},
+    {"id": "textile", "label": "Textile", "fields": ["tested", "light_known", "light", "light_on", "risks"], "when": {"op": "equals", "field": "kind", "value": "textile"}},
+    {"id": "plan", "label": "Plan", "fields": ["task", "aim", "who"], "repeat": {"min": 1, "max": 10, "add": "Add a step", "one": "Step"}},
+    {"id": "after", "label": "Afterwards", "fields": ["look_again", "told"]},
+    {"id": "declaration", "label": "Declaration", "fields": ["declared"]}
+  ],
+  "alerts": [
+    {"id": "many", "level": "warning", "title": "Ten or more pieces", "words": "Number each one before any of them is moved.", "when": {"op": "at_least", "field": "all", "value": 10}},
+    {"id": "poor", "level": "critical", "title": "Poor condition", "words": "Stop work, and tell the lender before going on.", "ask": true, "when": {"op": "and", "all": [{"op": "equals", "field": "condition", "value": "poor"}, {"op": "not", "it": {"op": "equals", "field": "told", "value": "yes"}}]}}
+  ]
+}

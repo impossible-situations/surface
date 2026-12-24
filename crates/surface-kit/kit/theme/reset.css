@@ -1,0 +1,23 @@
+*, ::before, ::after { box-sizing: border-box; }
+* { margin: 0; }
+input, select, textarea, button {
+  font: inherit;
+  color: inherit;
+}
+button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+ul, ol {
+  padding: 0;
+  list-style: none;
+}
+fieldset {
+  min-inline-size: 0;
+  padding: 0;
+  border: 0;
+}
+legend { padding: 0; }
+code, kbd { font-family: inherit; }

@@ -1,0 +1,75 @@
+{
+  "install": "cargo install --git {from} cargo-surface",
+  "make": [
+    "cargo surface new shelf",
+    "cd shelf",
+    "cargo surface dev"
+  ],
+  "broken": {
+    "file": "app/pages/shelf/shelf.view.html",
+    "find": "{book.title}</a>",
+    "put": "{book.titel}</a>",
+    "says": [
+      "app/pages/shelf/shelf.view.html:6:48 expression Book has no field `titel`",
+      "  help: did you mean `title`?"
+    ]
+  },
+  "edits": [
+    {
+      "file": "src/models.rs",
+      "place": "in Book, after read",
+      "after": "    pub read: bool,\n",
+      "code": [
+        "    pub lent: String,"
+      ]
+    },
+    {
+      "file": "src/main.rs",
+      "place": "in Changed, after note",
+      "after": "    note: String,\n",
+      "code": [
+        "    lent: String,"
+      ]
+    },
+    {
+      "file": "src/main.rs",
+      "place": "in change, after the line that sets note and read",
+      "after": "    (book.note, book.read) = (sent.note.trim().into(), sent.read.is_some());\n",
+      "code": [
+        "    book.lent = sent.lent.trim().into();"
+      ]
+    },
+    {
+      "file": "app/pages/book/book.view.html",
+      "place": "above the Read box",
+      "before": "    <Check name=\"read\"",
+      "code": [
+        "    <Field>",
+        "      <Field.Label>Lent to</Field.Label>",
+        "      <input name=\"lent\" value=\"{lent}\">",
+        "    </Field>"
+      ]
+    },
+    {
+      "file": "app/pages/shelf/shelf.view.html",
+      "place": "after the author",
+      "after": "      <span class=\"author\">{book.author}</span>\n",
+      "code": [
+        "      <Chip if=\"book.lent != ''\">Lent to {book.lent}</Chip>"
+      ]
+    }
+  ],
+  "release": [
+    "cargo surface build",
+    "PORT=8080 cargo surface serve"
+  ],
+  "prompt": [
+    "Build a web app with Surface, a Rust framework that draws checked HTML views on the server.",
+    "",
+    "1. Install its command: {install}",
+    "2. Run `cargo surface new <name>` and read AGENTS.md in the new folder before you change anything.",
+    "3. Turn the reading list it contains into this: [say what the app is for, its pages and what people do on them].",
+    "",
+    "Run `cargo surface check` after each change to a view, a style or a model, and fix what it names. Before you finish, run the app, open every page and use every form."
+  ]
+}

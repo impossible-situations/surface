@@ -1,0 +1,84 @@
+.flow, .layers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--size-label)), 1fr));
+  gap: var(--space-6);
+}
+.layers { grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--size-half)), 1fr)); }
+.step, .layer {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  padding-block-start: var(--space-3);
+  border-block-start: 2px solid var(--ink);
+}
+.layer:first-child { border-block-start: var(--space-2) solid var(--marker); }
+.what { font-size: var(--text-lead); }
+.tries {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--size-half)), 1fr));
+  gap: var(--space-8) var(--space-12);
+}
+.try {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+}
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.where {
+  color: var(--quiet);
+  font-size: var(--text-small);
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--size-code)), 1fr));
+  align-items: start;
+  gap: var(--space-6);
+}
+.stack {
+  display: grid;
+  gap: var(--space-6);
+  min-inline-size: 0;
+}
+.refused, .limits {
+  display: grid;
+  gap: var(--space-2);
+  max-inline-size: var(--size-read);
+  padding-inline-start: var(--space-4);
+  list-style: square;
+}
+.refused {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--size-half)), 1fr));
+  gap: var(--space-2) var(--space-8);
+  max-inline-size: none;
+}
+.ways {
+  inline-size: 100%;
+  border-collapse: collapse;
+}
+.ways th, .ways td {
+  padding: var(--space-3) var(--space-4) var(--space-3) 0;
+  border-block-end: 1px solid var(--line);
+  text-align: start;
+  vertical-align: top;
+}
+.ways .cost {
+  padding-inline-end: 0;
+  text-align: end;
+}
+.sends {
+  display: grid;
+  grid-template-columns: var(--size-label) minmax(0, var(--size-read));
+  gap: var(--space-3) var(--space-6);
+}
+.when {
+  color: var(--ink);
+  font-size: var(--text-body);
+}
+.note { max-inline-size: var(--size-read); }
+@media (width < 40rem) {
+  .sends { grid-template-columns: minmax(0, 1fr); }
+}

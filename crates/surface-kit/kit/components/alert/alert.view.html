@@ -1,0 +1,5 @@
+<part name="Alert" about="says what went wrong, or what to know before going on">
+  <param name="tone" values="bad warn" default="bad">
+  <param name="icon" default="shield-alert">
+  <p class="root" role="alert" data-tone="{tone}"><Icon name="{icon}" /> <span><children /></span></p>
+</part>

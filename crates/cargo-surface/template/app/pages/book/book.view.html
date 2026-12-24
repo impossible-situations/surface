@@ -1,0 +1,13 @@
+<main id="main" class="root" data-key="book-{id}">
+  <a href="/">Reading list</a>
+  <h1>{title}</h1>
+  <p class="author">{author}</p>
+  <form class="edit" method="post" action="/books/{id}">
+    <Field>
+      <Field.Label>Note</Field.Label>
+      <textarea name="note" rows="4">{note}</textarea>
+    </Field>
+    <Check name="read" on="{read}">Read</Check>
+    <button type="submit" kind="primary">Save</button>
+  </form>
+</main>

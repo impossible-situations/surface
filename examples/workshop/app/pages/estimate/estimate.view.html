@@ -1,0 +1,4 @@
+<div class="grid gap-4">
+  <p><strong>{cost}</strong> for {name}, before materials.</p>
+  <ul class="grid gap-2"><li class="flex items-center gap-2" each="c in checks"><Chip tone="{c.ok ? 'good' : 'warn'}">{c.ok ? 'Met' : 'Not met'}</Chip> {c.words}</li></ul>
+</div>

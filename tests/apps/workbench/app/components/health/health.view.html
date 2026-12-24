@@ -1,0 +1,5 @@
+<part name="Health" about="a service's state in words and colour">
+  <param name="of" values="good held failing">
+  <param name="stage" values="settled test canary live">
+  <Chip tone="{of == 'held' ? 'warn' : of == 'failing' ? 'bad' : stage == 'settled' ? 'plain' : 'good'}">{of == 'held' ? 'Held' : of == 'failing' ? 'Checks failing' : stage == 'settled' ? 'Settled' : stage == 'live' ? 'Released' : 'Healthy'}</Chip>
+</part>

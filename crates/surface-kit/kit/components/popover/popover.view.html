@@ -1,0 +1,13 @@
+<part name="Popover" about="joins a trigger to a small surface that can hold a form; it makes no element">
+  <param name="id" auto>
+  <children />
+</part>
+<part name="Popover.Trigger" about="opens it; pass `for` to open one that is elsewhere on the page">
+  <param name="for" default="{Popover.id}">
+  <button popovertarget="{for}" aria-haspopup="dialog" aria-expanded="false"><children /></button>
+</part>
+<part name="Popover.Content" required once>
+  <param name="label">
+  <param name="side" values="end start" default="end">
+  <div class="root" id="{Popover.id}" popover role="dialog" aria-label="{label}" data-side="{side}"><children /></div>
+</part>

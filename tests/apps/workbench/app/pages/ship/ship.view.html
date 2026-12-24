@@ -1,0 +1,50 @@
+<Page name="ship">
+<Page.Header><Page.Title>{title}</Page.Title> <a kind="plain" href="/ship/live">Try it drawn in the browser</a></Page.Header>
+<Page.Body>
+<form id="ship" class="form" method="post" action="/ship" draft="/ship/draft" unsaved>
+  <div class="grid gap-6">
+    <Alert if="ship.error != ''">{ship.error}</Alert>
+    <section class="grid gap-3">
+      <h2>What goes out, in order</h2>
+      <ol class="builds" data-builds>
+        <li class="build" each="build in ship.builds" data-key="{build.id}">
+          <input type="hidden" bind="build.id">
+          <strong class="name">{build.service}</strong> <span class="version">{build.version}</span>
+          <Chip tone="warn" if="build.config">Config change</Chip>
+          <button kind="icon" type="submit" formaction="/ship/draft" formnovalidate name="up" value="{build.id}" disabled="{ship.builds.len() < 2}" aria-label="Move {build.service} up"><Icon name="arrow-up" /></button>
+          <button kind="icon" type="submit" formaction="/ship/draft" formnovalidate name="down" value="{build.id}" disabled="{ship.builds.len() < 2}" aria-label="Move {build.service} down"><Icon name="arrow-down" /></button>
+          <button kind="icon" type="submit" formaction="/ship/draft" formnovalidate name="out" value="{build.id}" aria-label="Leave out {build.service}"><Icon name="x" /></button>
+        </li>
+      </ol>
+      <Empty if="ship.builds.is_empty()">Nothing is in this ship. Discard your changes to bring the builds back.</Empty>
+    </section>
+    <Field>
+      <Field.Label>Reason</Field.Label>
+      <textarea bind="ship.reason" required placeholder="What changes for the people who use it"></textarea>
+    </Field>
+    <label class="flex items-center gap-2"><input type="checkbox" role="switch" bind="ship.scheduled"> Schedule it</label>
+    <div class="reveal">
+      <Field>
+        <Field.Label>Starts</Field.Label>
+        <input type="datetime-local" bind="ship.at">
+        <Field.Hint>In {zone} time.</Field.Hint>
+      </Field>
+      <input type="hidden" bind="ship.zone">
+    </div>
+  </div>
+  <aside class="summary grid gap-4" aria-label="Summary">
+    <fieldset class="grid gap-2">
+      <legend>Where it goes</legend>
+      <label class="place"><input type="radio" value="test" bind="ship.placement"> <span><strong>Test</strong> <small>No approval needed</small></span></label>
+      <label class="place"><input type="radio" value="live_north" bind="ship.placement"> <span><strong>Live, north stores</strong> <small>One other person approves</small></span></label>
+      <label class="place"><input type="radio" value="live_south" bind="ship.placement"> <span><strong>Live, south stores</strong> <small>One other person approves</small></span></label>
+    </fieldset>
+    <p>{ship.builds.len().count('service', 'services')}</p>
+    <div class="grid gap-2">
+      <button type="submit" kind="primary" disabled="{ship.builds.is_empty()}">{ship.placement == 'test' ? 'Release to test' : 'Ask for this release'}</button>
+      <button type="submit" formaction="/ship/draft" formnovalidate name="discard" value="yes" kind="quiet">Discard changes</button>
+    </div>
+  </aside>
+</form>
+</Page.Body>
+</Page>

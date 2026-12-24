@@ -1,0 +1,6 @@
+<tr id="row-{id}" class="root" version="{version}">
+  <td class="cell"><input type="checkbox" aria-label="Pick {label}"></td>
+  <td class="cell">{id}</td>
+  <td class="main">{label}</td>
+  <td class="cell"><form method="post" action="/table/{id}/out" guess><button type="submit" kind="icon" aria-label="Remove {label}"><Icon name="x" /><template gone="row-{id}"></template></button></form></td>
+</tr>

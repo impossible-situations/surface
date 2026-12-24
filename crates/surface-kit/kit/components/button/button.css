@@ -1,0 +1,52 @@
+.root {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-block-size: var(--size-control);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--ink);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background var(--fast), border-color var(--fast), color var(--fast), scale var(--fast) var(--ease);
+}
+.root:hover { background: color-mix(in oklab, var(--raised), var(--ink) 6%); }
+.root:active { scale: 0.97; }
+.root[data-kind="primary"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.root[data-kind="primary"]:hover { background: color-mix(in oklab, var(--accent), var(--ink) 18%); }
+.root[data-kind="danger"] {
+  border-color: var(--bad);
+  background: none;
+  color: var(--bad);
+}
+.root[data-kind="danger"]:hover { background: color-mix(in oklab, var(--bad) 10%, transparent); }
+.root:is([data-kind="quiet"], [data-kind="icon"], [data-kind="row"]) {
+  border-color: transparent;
+  background: none;
+  color: inherit;
+}
+.root[data-kind="icon"] {
+  inline-size: var(--size-control);
+  padding: 0;
+  color: var(--quiet);
+}
+.root[data-kind="row"] {
+  justify-content: start;
+  inline-size: 100%;
+  padding-inline: var(--space-2);
+  overflow: clip;
+}
+.root[data-kind="row"]:active { scale: none; }
+.root:is([data-kind="quiet"], [data-kind="icon"], [data-kind="row"]):is(:hover, [aria-expanded="true"]) {
+  background: var(--hover);
+  color: var(--ink);
+}

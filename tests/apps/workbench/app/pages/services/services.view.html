@@ -1,0 +1,63 @@
+<Page name="services">
+  <Page.Header>
+    <Page.Title>{title}</Page.Title>
+    <form class="search" method="get" action="/services" role="search" filter><Icon name="search" /> <input kind="bare" class="query" name="q" value="{query}" placeholder="Filter services" aria-label="Filter services" autocomplete="off"></form>
+    <a href="/ship" kind="primary"><Icon name="rocket" /> New ship</a>
+  </Page.Header>
+  <Page.Body>
+    <div class="room" if="count > 0">
+      <table class="table">
+        <thead>
+          <tr><th class="cell" scope="col">Service</th><th class="cell" scope="col"><span class="stops"><span>Test</span><span>Canary</span><span>Live</span></span></th><th class="cell wide" scope="col">Changed</th><th class="cell" scope="col" aria-label="Actions"></th></tr>
+        </thead>
+        <tbody>
+          <tr class="row" each="s in services" data-key="{s.id}" data-area data-open="{s.id == open}">
+            <td class="cell"><a class="name" href="/services/{s.id}">{s.name}</a> <small class="about">{s.about}</small></td>
+            <td class="cell"><Track live="{s.live}" next="{s.next}" stage="{s.stage}" health="{s.health}" /></td>
+            <td class="cell wide"><time value="{s.changed}" show="ago" /></td>
+            <td class="cell act"><Menu.Trigger for="row-menu" from="/services/{s.id}/menu" kind="icon" aria-label="Actions for {s.name}" /></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="none" if="count == 0"><Empty>No service matches “{query}”. <a href="/services">Show all services</a></Empty></div>
+    <Menu id="row-menu"><Menu.Content label="Actions"><Skeleton /></Menu.Content></Menu>
+    <Dialog id="release-row"><Dialog.Content><Dialog.Title>Release to live</Dialog.Title><Skeleton /></Dialog.Content></Dialog>
+  </Page.Body>
+  <group if="open != ''">
+    <Panel id="service">
+      <Panel.Header>
+        <Panel.Title>{here.name}</Panel.Title>
+        <Panel.Close href="/services" />
+      </Panel.Header>
+      <Panel.Body>
+        <p>{here.about}</p>
+        <Track live="{here.live}" next="{here.next}" stage="{here.stage}" health="{here.health}" />
+        <dl class="facts">
+          <dt>Team</dt><dd>{here.team}</dd>
+          <dt>Live</dt><dd>{here.live}</dd>
+          <group if="here.stage != 'settled'"><dt>Next</dt><dd>{here.next}</dd></group>
+          <dt>Status</dt><dd><Health of="{here.health}" stage="{here.stage}" /></dd>
+          <dt>Changed</dt><dd><time value="{here.changed}" /></dd>
+          <dt>Cost</dt><dd>{here.cost} this month</dd>
+        </dl>
+        <section class="grid gap-2">
+          <h3>In the next build</h3>
+          <Empty if="here.commits.is_empty()">Nothing is waiting. The next merge starts a build.</Empty>
+          <ul class="commits">
+            <li class="commit" each="c in here.commits"><span>{c.what}</span> <small>{c.who}, <time value="{c.at}" show="ago" /></small></li>
+          </ul>
+        </section>
+      </Panel.Body>
+      <Panel.Footer if="here.stage == 'test' || here.stage == 'canary'">
+        <form if="here.stage == 'test' && here.health == 'good'" method="post" action="/services/{here.id}/promote"><button type="submit" kind="primary">Move to canary</button></form>
+        <Dialog if="here.stage == 'canary' && here.health == 'good'">
+          <Dialog.Trigger kind="primary">Release to live</Dialog.Trigger>
+          <Dialog.Content><Release id="{here.id}" name="{here.name}" live="{here.live}" next="{here.next}" /></Dialog.Content>
+        </Dialog>
+        <form if="here.health == 'good'" method="post" action="/services/{here.id}/hold"><button type="submit" kind="danger">Hold</button></form>
+        <form if="here.health != 'good'" method="post" action="/services/{here.id}/resume"><button type="submit" kind="primary">Resume</button></form>
+      </Panel.Footer>
+    </Panel>
+  </group>
+</Page>

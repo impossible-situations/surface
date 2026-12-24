@@ -1,0 +1,39 @@
+<Page name="rollout">
+  <Page.Header>
+    <Page.Title>{title}</Page.Title>
+    <copy-text class="flex items-center gap-2"><output class="said" data-part="said"></output> <span class="wave" data-part="source">Wave {wave}</span> <button on-click="copy()"><Icon name="copy" /> Copy status</button></copy-text>
+  </Page.Header>
+  <Page.Body>
+    <div class="body" refresh="{every}">
+      <ol class="waves" aria-label="Waves">
+        <li class="stop" each="w in waves" data-state="{w.state}"><strong>{w.name}</strong> <small>{w.about}</small></li>
+      </ol>
+      <p role="status">Wave {wave} of 3</p>
+      <Alert tone="warn" icon="pause" if="held != ''">Held: {held}</Alert>
+      <ul class="members">
+        <li class="member" each="member in members" data-key="{member.id}">
+          <strong>{member.unit}</strong> <Chip tone="{member.status == 'deployed' ? 'good' : member.status == 'deploying' ? 'warn' : 'plain'}">{member.status == 'deployed' ? 'Deployed' : member.status == 'deploying' ? 'Deploying' : 'Waiting'}</Chip>
+          <details class="reads"><summary>Reads</summary><p>{member.note}</p></details>
+        </li>
+      </ul>
+    </div>
+  </Page.Body>
+  <Panel docked>
+    <Panel.Header><Panel.Title>Hold this rollout</Panel.Title></Panel.Header>
+    <Panel.Body>
+      <p>Holding stops the next wave. Services already deployed stay where they are.</p>
+      <form if="held != ''" id="resume" data-key="resume" method="post" action="/resume"><button type="submit" kind="primary"><Icon name="play" /> Resume</button></form>
+      <form if="held == ''" id="hold" data-key="hold" class="grid gap-3" method="post" action="/hold">
+        <Field error="{refusal}">
+          <Field.Label>Why hold it</Field.Label>
+          <textarea name="reason"></textarea>
+        </Field>
+        <button type="submit" kind="primary">Hold</button>
+      </form>
+      <section class="grid gap-2">
+        <h3>Ask a unit to look</h3>
+        <Combobox id="units" label="Unit" placeholder="Type a name" options="{units}" />
+      </section>
+    </Panel.Body>
+  </Panel>
+</Page>

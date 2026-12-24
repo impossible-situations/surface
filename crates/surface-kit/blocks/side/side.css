@@ -1,0 +1,106 @@
+body:has(> .root) {
+  display: grid;
+  grid-template-columns: var(--side) minmax(0, 1fr);
+  transition: grid-template-columns var(--slow) var(--ease);
+}
+@media (width < 48rem) {
+  body:has(> .root) { grid-template-columns: minmax(0, 1fr); }
+}
+.root {
+  position: sticky;
+  z-index: 1;
+  inset: 0 auto auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  inline-size: 100%;
+  block-size: 100dvh;
+  max-block-size: none;
+  padding: var(--space-3) var(--space-2);
+  border: 0;
+  background: var(--floor);
+  color: var(--ink);
+  overflow: visible;
+}
+.key { margin-inline-start: auto; }
+.nav {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-4);
+  min-block-size: 0;
+  margin-inline: calc(var(--space-1) * -1);
+  padding: var(--space-1);
+  overflow: hidden auto;
+  scrollbar-width: none;
+}
+.heading {
+  position: relative;
+  display: block;
+  padding: var(--space-1) var(--space-2);
+  white-space: nowrap;
+}
+.heading::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline: var(--space-2);
+  border-block-start: 1px solid var(--line);
+  opacity: 0;
+}
+.link {
+  flex: 1;
+  min-inline-size: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: var(--size-control);
+  padding-inline: var(--space-2);
+  overflow: clip;
+  border-radius: var(--radius);
+  color: var(--quiet);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background var(--fast), color var(--fast);
+}
+.link:hover { background: var(--hover); }
+.link[aria-current="page"] {
+  background: var(--raised);
+  color: var(--ink);
+  font-weight: 500;
+  box-shadow: var(--lift);
+}
+.label { flex: 1 0 auto; }
+.text {
+  display: inline-flex;
+  align-items: center;
+}
+.text, .label, .count { transition: opacity var(--fast); }
+.tip {
+  --size-tip: calc(var(--size-rail) - var(--space-3));
+  display: none;
+}
+@media (width >= 48rem) {
+  :root[data-rail] :is(.text, .label, .count) { opacity: 0; }
+  :root[data-rail] .heading::after {
+    opacity: 1;
+    transition: opacity var(--fast) var(--fast);
+  }
+  :root[data-rail] .tip { display: contents; }
+}
+@media (width < 48rem) {
+  .root:not(:popover-open) { display: none; }
+  .root {
+    position: fixed;
+    inline-size: var(--size-side);
+    box-shadow: var(--float);
+    translate: -100%;
+    transition: translate var(--slow) var(--ease), overlay var(--slow) allow-discrete, display var(--slow) allow-discrete;
+  }
+  .root:popover-open { translate: 0; }
+  @starting-style {
+    .root:popover-open { translate: -100%; }
+  }
+  .root::backdrop { background: var(--veil); }
+}

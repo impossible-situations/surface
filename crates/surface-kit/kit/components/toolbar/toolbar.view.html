@@ -1,0 +1,19 @@
+<part name="Toolbar" about="controls that share one Tab stop; arrow keys move between them">
+  <param name="label">
+  <tool-bar class="root" role="toolbar" aria-label="{label}" data-keys="Arrow|Home|End"><children /></tool-bar>
+</part>
+<part name="Toolbar.Group">
+  <param name="label">
+  <div class="group" role="group" aria-label="{label}"><children /></div>
+</part>
+<part name="Toolbar.Line">
+  <div class="line" role="separator" aria-orientation="vertical"></div>
+</part>
+<part name="Toolbar.Toggle" about="on or off; give two the same name and `one` to choose between them">
+  <param name="name">
+  <param name="value" default="on">
+  <param name="label">
+  <param name="on" takes="bool">
+  <param name="one" takes="bool">
+  <label class="toggle" title="{label}"><input kind="bare" class="input" type="{one ? 'radio' : 'checkbox'}" name="{name}" value="{value}" checked="{on}" aria-label="{label}"> <children /></label>
+</part>

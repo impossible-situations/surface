@@ -1,0 +1,16 @@
+<Page name="ledger">
+  <Page.Header>
+    <Page.Title>Ledger</Page.Title>
+    <You name="{me}" />
+    <Filter action="/ledger" count="{narrowed}">
+      <DateRange id="days" start="{from}" end="{to}" today="{today}" error="{refusal}" />
+      <Filter.Group label="Kind"><Check each="k in kinds" name="kind" value="{k.value}" on="{k.on}">{k.label}</Check></Filter.Group>
+    </Filter>
+  </Page.Header>
+  <Page.Body>
+    <Narrowed if="!chips.is_empty()" clear="/ledger"><Narrowed.By each="c in chips" href="{c.href}" words="{c.words}" /></Narrowed>
+    <Late if="refusal == ''" id="totals" from="{totals}" label="Totals"><Sums><Sums.Item each="k in expected" label="{k}" /></Sums></Late>
+    <ol id="entries" class="entries" aria-label="Entries">{entries}</ol>
+    {next}
+  </Page.Body>
+</Page>

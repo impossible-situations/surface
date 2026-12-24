@@ -1,0 +1,7 @@
+:root {
+  --size-side: 14.5rem;
+  --size-rail: 3.25rem;
+  --size-list: 21rem;
+  --side: var(--size-side);
+}
+:root[data-rail] { --side: var(--size-rail); }

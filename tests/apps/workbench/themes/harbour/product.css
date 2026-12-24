@@ -1,0 +1,51 @@
+.top {
+  padding: var(--space-4) var(--space-6);
+}
+.shop { font-size: var(--text-large); }
+.root {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-content: start;
+  gap: var(--space-8);
+  inline-size: min(100%, var(--size-sheet));
+  margin-inline: auto;
+  padding: var(--space-6);
+}
+.picture {
+  inline-size: 100%;
+  border-radius: var(--radius-large);
+  background: var(--wash);
+}
+.sun { fill: color-mix(in oklab, var(--accent) 22%, transparent); }
+.cup { fill: var(--raised); }
+.tide { fill: var(--accent); }
+.handle {
+  fill: none;
+  stroke: var(--raised);
+  stroke-width: var(--space-2);
+}
+.words {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--space-4);
+}
+.name { font-size: var(--text-title); }
+.maker { color: var(--quiet); }
+.facts {
+  display: grid;
+  grid-template-columns: 6em 1fr;
+  gap: var(--space-1) var(--space-2);
+}
+.reviews {
+  display: grid;
+  gap: var(--space-4);
+}
+.others {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+}
+@media (width < 48rem) {
+  .root { grid-template-columns: minmax(0, 1fr); }
+}

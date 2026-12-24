@@ -1,0 +1,27 @@
+<part name="Questions" about="what a form definition asks, each drawn by its kind">
+  <param name="items" takes="list">
+  <div class="root">
+    <div each="q in items" data-key="{q.id}" id="at-{q.id}" class="item">
+      <Field if="q.kind == 'line'" id="{q.id}" error="{q.error}">
+        <Field.Label>{q.label}<span if="q.required" aria-hidden="true"> *</span></Field.Label>
+        <input type="{q.input}" name="{q.name}" value="{q.value}" required="{q.required}" min="{q.min}" max="{q.max}" step="{q.step}" autocomplete="off">
+        <Field.Hint if="q.hint != ''">{q.hint}</Field.Hint>
+      </Field>
+      <Field if="q.kind == 'area'" id="{q.id}" error="{q.error}">
+        <Field.Label>{q.label}<span if="q.required" aria-hidden="true"> *</span></Field.Label>
+        <textarea name="{q.name}" required="{q.required}">{q.value}</textarea>
+      </Field>
+      <Field if="q.kind == 'pick'" id="{q.id}" error="{q.error}">
+        <Field.Label>{q.label}<span if="q.required" aria-hidden="true"> *</span></Field.Label>
+        <select name="{q.name}" required="{q.required}"><option value="">Select</option><option each="c in q.choices" value="{c.value}" selected="{c.on}">{c.label}</option></select>
+      </Field>
+      <fieldset if="q.kind == 'one' || q.kind == 'many'">
+        <legend>{q.label}<span if="q.required" aria-hidden="true"> *</span></legend>
+        <label class="choice" each="c in q.choices"><input type="{q.kind == 'one' ? 'radio' : 'checkbox'}" name="{q.name}" id="{q.id}-{c.value}" value="{c.value}" checked="{c.on}"> <span>{c.label}</span></label>
+      </fieldset>
+      <Check if="q.kind == 'tick'" id="{q.id}" name="{q.name}" value="yes" on="{q.value == 'yes'}" error="{q.error}">{q.label}<span if="q.required" aria-hidden="true"> *</span><small if="q.hint != ''" class="hint">{q.hint}</small></Check>
+      <fieldset if="q.kind == 'sign'"><legend>{q.label}</legend><Signature name="{q.name}" value="{q.value}" label="{q.label}" /><small if="q.hint != ''" class="hint">{q.hint}</small><small if="q.error != ''" class="hint" role="alert">{q.error}</small></fieldset>
+      <p if="q.kind == 'worked'" class="worked"><span>{q.label}</span> <output name="{q.name}">{q.value == '' ? 'Not known yet' : q.value}</output></p>
+    </div>
+  </div>
+</part>

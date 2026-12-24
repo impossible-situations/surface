@@ -1,0 +1,11 @@
+{
+  "sources": ["@kit", "@blocks", "app"],
+  "modules": {
+    "always": ["links", "forms", "commands", "ahead"],
+    "wanted": ["patch", "keep", "overlay", "fill", "later"]
+  },
+  "remembers": { "scheme": ["light", "dark"] },
+  "reader": { "language": "en-AU", "zone": "Australia/Sydney", "follow": false },
+  "layout": { "pages": ["/", "/start", "/framework", "/measures"], "widths": [320, 390, 820, 1280] },
+  "budgets": { "core.js": 1700, "app.css": 6500, "one view's styles": 1800 }
+}

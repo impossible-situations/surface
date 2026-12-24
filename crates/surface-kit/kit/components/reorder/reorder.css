@@ -1,0 +1,36 @@
+.root { display: block; }
+.list {
+  position: relative;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  background: var(--ground);
+  transition: translate var(--slow) var(--ease), box-shadow var(--fast);
+}
+.item + .item { border-block-start: 1px solid var(--line); }
+.item:first-child { border-radius: var(--radius) var(--radius) 0 0; }
+.item:last-child { border-radius: 0 0 var(--radius) var(--radius); }
+.item[data-dragging] {
+  z-index: 1;
+  border-radius: var(--radius);
+  box-shadow: var(--float);
+  transition: box-shadow var(--fast);
+}
+.handle {
+  display: grid;
+  place-items: center;
+  inline-size: var(--size-control);
+  block-size: var(--size-control);
+  border-radius: var(--radius-small);
+  color: var(--quiet);
+  cursor: grab;
+  touch-action: none;
+}
+.handle:hover { background: var(--hover); }
+.item[data-dragging] .handle { cursor: grabbing; }

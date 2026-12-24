@@ -1,0 +1,64 @@
+:root {
+  color-scheme: light dark;
+  --font: "Allo", "Allo Fallback", system-ui, sans-serif;
+  --mono: ui-monospace, monospace;
+  --text-small: 0.8125rem;
+  --text-body: 0.875rem;
+  --text-large: 1.0625rem;
+  --text-title: 1.5rem;
+  --text-touch: 1rem;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --radius-small: 0.375rem;
+  --radius: 0.5rem;
+  --radius-large: 0.75rem;
+
+  --size-control: 2rem;
+  --size-panel: 22rem;
+  --size-tip: var(--space-8);
+  --size-menu: 13rem;
+  --size-date: 9rem;
+  --size-popover: 17rem;
+  --size-dialog: 28rem;
+  --size-page: 46rem;
+  --size-sheet: 72rem;
+  --bar: 4px;
+
+  --hue: 158;
+  --accent: oklch(0.44 0.07 158);
+  --on-accent: oklch(0.99 0 0);
+  --floor: light-dark(oklch(0.955 0.008 var(--hue)), oklch(0.17 0.008 var(--hue)));
+  --ground: light-dark(oklch(0.995 0.001 var(--hue)), oklch(0.215 0.01 var(--hue)));
+  --raised: light-dark(oklch(1 0 0), oklch(0.25 0.012 var(--hue)));
+  --hover: light-dark(oklch(0.25 0.03 var(--hue) / 0.06), oklch(0.95 0.02 var(--hue) / 0.08));
+  --ink: light-dark(oklch(0.25 0.02 var(--hue)), oklch(0.94 0.008 var(--hue)));
+  --quiet: light-dark(oklch(0.5 0.018 var(--hue)), oklch(0.71 0.015 var(--hue)));
+  --line: light-dark(oklch(0.905 0.008 var(--hue)), oklch(0.32 0.012 var(--hue)));
+  --link: color-mix(in oklab, var(--accent), var(--ink) 40%);
+  --wash: color-mix(in oklab, var(--accent) 14%, var(--ground));
+  --good: light-dark(oklch(0.47 0.11 155), oklch(0.77 0.13 155));
+  --warn: light-dark(oklch(0.47 0.11 70), oklch(0.8 0.13 80));
+  --bad: light-dark(oklch(0.5 0.18 27), oklch(0.75 0.15 27));
+  --veil: oklch(0.2 0.02 var(--hue) / 0.35);
+  --lift: 0 1px 2px oklch(0.2 0.02 var(--hue) / 0.08), 0 0 0 1px oklch(0.2 0.02 var(--hue) / 0.05);
+  --float: 0 12px 32px -8px oklch(0.2 0.03 var(--hue) / 0.28), 0 2px 6px oklch(0.2 0.03 var(--hue) / 0.1);
+
+  --fast: 0.13s;
+  --slow: 0.28s;
+  --wait: 0.4s;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+:root[data-scheme="dark"] { color-scheme: dark; }
+:root[data-scheme="light"] { color-scheme: light; }
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --fast: 0s;
+    --slow: 0s;
+    --wait: 0s;
+  }
+}

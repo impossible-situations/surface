@@ -1,0 +1,18 @@
+{
+  "sources": ["@kit", "@blocks", "app"],
+  "themes": ["@kit"],
+  "modules": {
+    "always": ["links", "forms", "shortcuts", "commands", "zone", "ahead"],
+    "wanted": ["patch", "keep", "live", "unsaved", "filter", "refresh", "overlay", "later", "draft", "guess", "stream", "fill"],
+    "kinds": { "shop": [] }
+  },
+  "remembers": { "scheme": ["light", "dark"] },
+  "reader": { "language": "en-AU", "zone": "Australia/Sydney", "follow": true },
+  "layout": {
+    "pages": ["/services", "/services/identity", "/ship", "/rollout", "/findings/wide-role", "/client", "/parts", "/shop/tide-mug"],
+    "widths": [320, 390, 820, 1000, 1280]
+  },
+  "budgets": { "core.js": 1900, "app.css": 8400, "one view's styles": 1900 },
+  "styles": ["/brand/", "/theme/"],
+  "accepts": []
+}

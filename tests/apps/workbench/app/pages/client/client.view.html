@@ -1,0 +1,68 @@
+<Page name="client">
+<Page.Header><Page.Title>{title}</Page.Title></Page.Header>
+<Page.Body>
+<form id="client" class="form" method="post" action="/client" live="draft, reserved" unsaved>
+  <Alert if="draft.error != ''"><span>{draft.error}</span></Alert>
+
+  <Field>
+    <Field.Label>App name</Field.Label>
+    <input bind="draft.name" required>
+    <Field.Hint>People see this when they sign in.</Field.Hint>
+  </Field>
+
+  <label class="flex items-center gap-2"><input type="checkbox" role="switch" bind="draft.public" on-change="publicChanged(draft)"> Public client</label>
+
+  <Field>
+    <Field.Label>Authentication</Field.Label>
+    <select bind="draft.auth" disabled="{draft.public}">
+      <option value="client_secret_basic">Client secret</option>
+      <option value="private_key_jwt">Private key JWT</option>
+    </select>
+  </Field>
+
+  <fieldset class="grid gap-2">
+    <legend>Grants</legend>
+    <label class="flex items-center gap-2" each="grant in grant_types"><input type="checkbox" value="{grant}" bind="draft.grants"> {grant}</label>
+    <small if="draft.public">A public client has no secret, so it cannot hold client credentials.</small>
+  </fieldset>
+
+  <label class="flex items-center gap-2" if="draft.grants.contains('refresh_token')">
+    <input type="checkbox" role="switch" bind="draft.id_token_on_refresh"> ID token on refresh
+  </label>
+
+  <section class="grid gap-3">
+    <h2>Claim rules</h2>
+    <Empty if="draft.rules.is_empty()">Add a claim rule to put on the ID token and userinfo.</Empty>
+    <div class="rule grid gap-3" each="rule in draft.rules">
+      <Field error="{reserved.contains(rule.claim.trim()) ? 'This claim is reserved and will be dropped.' : ''}">
+        <Field.Label>Claim name</Field.Label>
+        <input bind="rule.claim">
+      </Field>
+      <Field>
+        <Field.Label>Claim rule</Field.Label>
+        <select bind="rule.kind">
+          <option value="const">Constant</option>
+          <option value="from">From source</option>
+          <option value="from_map">From source, mapped</option>
+        </select>
+      </Field>
+      <Field if="rule.kind == 'const'"><Field.Label>Claim value</Field.Label><input bind="rule.value"></Field>
+      <Field if="rule.kind != 'const'"><Field.Label>Claim source</Field.Label><input bind="rule.from"></Field>
+      <div class="grid gap-2" if="rule.kind == 'from_map'">
+        <div class="flex items-end gap-2" each="pair in rule.pairs">
+          <Field class="grow"><Field.Label>When the source is</Field.Label><input bind="pair.key"></Field>
+          <Field class="grow"><Field.Label>Emit</Field.Label><input bind="pair.value"></Field>
+          <button kind="icon" on-click="rule.pairs.remove(pair)" aria-label="Remove mapping"><Icon name="x" /></button>
+        </div>
+        <div class="flex"><button on-click="rule.pairs.push()"><Icon name="plus" /> Add mapping</button></div>
+        <small role="alert" if="rule.pairs.is_empty()">A mapped rule with no pairs emits nothing.</small>
+      </div>
+      <div class="flex"><button on-click="draft.rules.remove(rule)" kind="danger" aria-label="Remove {rule.claim}">Remove</button></div>
+    </div>
+    <div class="flex"><button on-click="draft.rules.push()"><Icon name="plus" /> Add claim rule</button></div>
+  </section>
+
+  <footer class="bar flex items-center gap-2"><p class="grow">{draft.rules.len().count('rule', 'rules')}</p> <button type="reset" kind="quiet">Discard</button> <button type="submit" kind="primary">Save</button></footer>
+</form>
+</Page.Body>
+</Page>

@@ -1,0 +1,10 @@
+<part name="Late" about="part of a page that takes longer than the rest; give it the shape of what is coming, so nothing moves when that arrives">
+  <param name="id">
+  <param name="from">
+  <param name="label">
+  <section id="{id}" class="root" from="{from}" aria-label="{label}">
+    <div class="coming"><children><Skeleton label="Loading {label}" /></children></div>
+    <p class="failed" role="alert">{label} did not arrive. <button type="button" data-again>Try again</button></p>
+    <noscript><a href="{from}">Show {label}</a></noscript>
+  </section>
+</part>

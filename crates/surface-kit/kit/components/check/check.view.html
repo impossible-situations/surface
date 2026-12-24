@@ -1,0 +1,15 @@
+<part name="Check" about="one of several boxes, or a statement to agree to">
+  <param name="name">
+  <param name="value" default="on">
+  <param name="on" takes="bool">
+  <param name="error" default="">
+  <param name="id" default="{name}-{value}">
+  <div>
+    <label class="root"><input type="checkbox" id="{id}" name="{name}" value="{value}" checked="{on}" wrong="{error != ''}" about="{error != '' ? id + '-error' : ''}"> <span><children /></span></label>
+    <small if="error != ''" class="error" id="{id}-error" role="alert">{error}</small>
+  </div>
+</part>
+<part name="Check.All" about="ticks every box with this name, and shows when only some are">
+  <param name="for" default="{Check.name}">
+  <tick-all data-load="visible" data-name="{for}"><label class="root"><input type="checkbox" data-part="all"> <span><children /></span></label></tick-all>
+</part>

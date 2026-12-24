@@ -1,0 +1,1 @@
+.panels { display: grid; gap: var(--space-6); padding: var(--space-4); grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--size-lane)), 1fr)); align-items: start; }

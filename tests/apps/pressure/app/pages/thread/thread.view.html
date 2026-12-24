@@ -1,0 +1,12 @@
+<Page name="thread">
+  <Page.Header><Page.Title>Thread</Page.Title> <You name="{me}" /></Page.Header>
+  <Page.Body>
+    <div class="room" stream="/thread/live?at={at}">
+      <div class="scroll" tabindex="0" role="log" aria-label="Messages"><ol class="lines" id="lines">{lines}</ol></div>
+      <form class="say" method="post" action="/thread" guess>
+        <template into="lines">{mine}</template>
+        <input name="words" aria-label="Message" placeholder="Say something, or /ask for a long answer" autocomplete="off" required> <button type="submit" kind="primary">Send</button>
+      </form>
+    </div>
+  </Page.Body>
+</Page>

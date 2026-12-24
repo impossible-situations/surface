@@ -1,0 +1,81 @@
+.root {
+  position: fixed;
+  position-area: block-end span-inline-start;
+  position-try-fallbacks: flip-block, flip-inline, block-start span-all, block-end span-all;
+  inset: auto;
+  min-inline-size: var(--size-menu);
+  margin: var(--space-1) 0;
+  padding: var(--space-1);
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: var(--float), var(--lift);
+  opacity: 0;
+  scale: 0.96;
+  transform-origin: 100% 0;
+  transition: opacity var(--fast), scale var(--fast) var(--ease), overlay var(--fast) allow-discrete, display var(--fast) allow-discrete;
+}
+.root[data-side="up"] {
+  position-area: block-start span-inline-end;
+  transform-origin: 0 100%;
+}
+.root[data-side="start"] {
+  position-area: block-end span-inline-end;
+  transform-origin: 0 0;
+}
+.root[data-beside] {
+  position-area: inline-end span-block-end;
+  position-try-fallbacks: flip-inline, flip-block;
+  margin: 0;
+  transform-origin: 0 0;
+}
+.root[data-at="point"] {
+  position-area: none;
+  margin: 0;
+  transform-origin: 0 0;
+}
+.root:popover-open {
+  opacity: 1;
+  scale: 1;
+}
+@starting-style {
+  .root:popover-open {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+.item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  inline-size: 100%;
+  min-block-size: var(--size-control);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-small);
+  color: var(--ink);
+  text-decoration: none;
+  text-align: start;
+}
+.item:focus {
+  outline: none;
+  background: var(--hover);
+}
+.item[data-tone="bad"] { color: var(--bad); }
+.item[aria-expanded="true"] { background: var(--hover); }
+.item:dir(rtl) > .grow + svg { rotate: 180deg; }
+.grow { flex: 1; }
+.tick {
+  display: grid;
+  color: var(--accent);
+  visibility: hidden;
+}
+.item[aria-checked="true"] .tick { visibility: visible; }
+.line {
+  margin: var(--space-1) 0;
+  border-block-start: 1px solid var(--line);
+}
+.heading {
+  display: block;
+  padding: var(--space-1) var(--space-2);
+}

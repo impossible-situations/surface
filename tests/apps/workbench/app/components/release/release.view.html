@@ -1,0 +1,15 @@
+<part name="Release" about="what a dialog holds to send a build from canary to live">
+  <param name="id">
+  <param name="name">
+  <param name="live">
+  <param name="next">
+  <Dialog.Title>Release {name} {next} to live?</Dialog.Title>
+  <p>It replaces {live} for everyone.</p>
+  <form class="grid gap-4" method="post" action="/services/{id}/promote">
+    <Field>
+      <Field.Label>Reason</Field.Label>
+      <textarea name="reason" required></textarea>
+    </Field>
+    <Dialog.Footer><Dialog.Close kind="quiet">Keep it in canary</Dialog.Close> <button type="submit" kind="primary">Release to live</button></Dialog.Footer>
+  </form>
+</part>

@@ -1,0 +1,11 @@
+.root {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+}
+.failed { display: none; }
+.root[data-state="failed"] .coming { display: none; }
+.root[data-state="failed"] .failed { display: block; }
+@media (scripting: none) {
+  .coming { display: none; }
+}

@@ -1,0 +1,30 @@
+<Side>
+  <Menu>
+    <Menu.Trigger kind="row" aria-label="Lantern workspace"><span class="who"><span class="mark"></span> <Side.Text><strong>Lantern</strong></Side.Text> <Side.Text><Icon name="chevrons-up-down" /></Side.Text></span></Menu.Trigger>
+    <Menu.Content label="Workspace" side="start">
+      <form method="post" action="/look" native>
+        <Menu.Group label="Brand"><Menu.Item each="b in brands" type="submit" name="brand" value="{b}"><span class="swatch" data-brand="{b}"></span> {b}</Menu.Item></Menu.Group>
+      </form>
+      <Menu.Line />
+      <form method="post" action="/reset" native><Menu.Item type="submit"><Icon name="rotate-ccw" /> Reset the demo</Menu.Item></form>
+    </Menu.Content>
+  </Menu>
+  <Side.Find />
+  <Side.Nav>
+    <Side.Group each="g in groups" label="{g.name}">
+      <Side.Link each="l in g.links" href="{l.href}" icon="{l.icon}" name="{l.name}" count="{l.count}" current="{l.href == path}" />
+    </Side.Group>
+  </Side.Nav>
+  <Menu>
+    <Menu.Trigger kind="row" aria-label="Jarred, your account"><span class="who"><span class="face" aria-hidden="true">J</span> <Side.Text>Jarred</Side.Text></span></Menu.Trigger>
+    <Menu.Content label="Your account" side="up">
+      <form method="post" action="/look" native>
+        <Menu.Group label="Appearance">
+          <Menu.Item type="submit" name="scheme" value="light"><Icon name="sun" /> Light</Menu.Item>
+          <Menu.Item type="submit" name="scheme" value="dark"><Icon name="moon" /> Dark</Menu.Item>
+          <Menu.Item type="submit" name="scheme" value="auto"><Icon name="monitor" /> Same as this device</Menu.Item>
+        </Menu.Group>
+      </form>
+    </Menu.Content>
+  </Menu>
+</Side>

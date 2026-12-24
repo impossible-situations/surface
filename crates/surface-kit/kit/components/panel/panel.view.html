@@ -1,0 +1,20 @@
+<part name="Panel" about="a side panel; docked keeps it in the page when there is little room">
+  <param name="id" auto>
+  <param name="docked" takes="bool">
+  <aside class="root" data-moves data-key="{id}" data-docked="{docked}" aria-labelledby="{id}-title"><children /></aside>
+</part>
+<part name="Panel.Header" required once>
+  <header class="header"><children /></header>
+</part>
+<part name="Panel.Title" required once>
+  <h2 class="title" id="{Panel.id}-title"><children /></h2>
+</part>
+<part name="Panel.Close" about="a link to the page without the panel">
+  <a kind="icon" aria-label="Close panel"><Icon name="x" /></a>
+</part>
+<part name="Panel.Body">
+  <div class="body"><children /></div>
+</part>
+<part name="Panel.Footer">
+  <footer class="footer"><children /></footer>
+</part>

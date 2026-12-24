@@ -1,0 +1,17 @@
+<part name="Tabs" about="one panel at a time; value names the open one">
+  <param name="id" auto>
+  <param name="value">
+  <tab-set class="root"><children /></tab-set>
+</part>
+<part name="Tabs.List" required once>
+  <param name="label">
+  <div class="list" role="tablist" aria-label="{label}" data-part="tabs"><children /></div>
+</part>
+<part name="Tabs.Tab" required>
+  <param name="value">
+  <button kind="bare" class="tab" role="tab" id="{Tabs.id}-{value}-tab" aria-controls="{Tabs.id}-{value}" aria-selected="{Tabs.value == value}" tabindex="{Tabs.value == value ? '0' : '-1'}" on-click="pick()"><children /></button>
+</part>
+<part name="Tabs.Panel" required>
+  <param name="value">
+  <div class="panel" role="tabpanel" id="{Tabs.id}-{value}" aria-labelledby="{Tabs.id}-{value}-tab" tabindex="0" hidden="{Tabs.value != value}"><children /></div>
+</part>

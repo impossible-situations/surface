@@ -1,0 +1,28 @@
+.here { color: var(--quiet); font-size: var(--text-small); }
+.add {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--space-2);
+  max-inline-size: var(--size-page);
+}
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--size-lane)), 1fr));
+  align-items: start;
+  gap: var(--space-4);
+}
+.column {
+  min-inline-size: 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-large);
+  background: var(--floor);
+}
+.name { padding: var(--space-1); font-weight: 600; cursor: pointer; }
+.cards {
+  display: grid;
+  gap: var(--space-2);
+  min-block-size: var(--space-8);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}

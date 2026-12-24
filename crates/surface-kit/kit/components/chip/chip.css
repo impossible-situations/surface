@@ -1,0 +1,25 @@
+.root {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-inline: var(--space-2);
+  border-radius: var(--radius-small);
+  background: var(--hover);
+  color: var(--quiet);
+  font-size: var(--text-small);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background var(--slow), color var(--slow);
+}
+.root[data-tone="good"] {
+  background: color-mix(in oklab, var(--good) 14%, transparent);
+  color: var(--good);
+}
+.root[data-tone="warn"] {
+  background: color-mix(in oklab, var(--warn) 16%, transparent);
+  color: var(--warn);
+}
+.root[data-tone="bad"] {
+  background: color-mix(in oklab, var(--bad) 13%, transparent);
+  color: var(--bad);
+}

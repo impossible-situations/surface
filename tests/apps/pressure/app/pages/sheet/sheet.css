@@ -1,0 +1,6 @@
+.table { inline-size: 100%; border-collapse: collapse; }
+.row { border-block-start: 1px solid var(--line); }
+.row[data-picked="true"] { background: var(--wash); }
+.cell { padding: var(--space-1) var(--space-3); }
+.main { inline-size: 100%; }
+.pick { padding: 0; border: 0; background: none; color: inherit; text-align: start; cursor: pointer; }

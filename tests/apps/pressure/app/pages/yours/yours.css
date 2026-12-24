@@ -1,0 +1,3 @@
+.root { min-block-size: var(--size-bag); align-content: start; }
+.line { display: grid; grid-template-columns: 1fr var(--size-sum) var(--size-sum); align-items: center; gap: var(--space-3); }
+.sum, .total { font-variant-numeric: tabular-nums; text-align: end; }
