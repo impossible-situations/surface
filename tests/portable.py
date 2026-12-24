@@ -6,7 +6,7 @@ import subprocess
 import time
 
 from engine import browser, faults
-from harness import ROOT, App, Server, check, finish, plain_env, tool
+from harness import ROOT, App, Server, check, finish, plain_env, told, tool
 
 TAPS = """import { island } from "@surface/island";
 import { chord } from "@surface/keys";
@@ -48,10 +48,6 @@ class Corner:
 
     def serve(self):
         return Server([self.exe, "serve"], self.at / "serve.txt", self.bare, self.app)
-
-
-def told(run):
-    return run.stdout + run.stderr
 
 
 def written(corner, cargo_surface):
@@ -194,7 +190,7 @@ def developed(corner, cargo_surface):
         code.write_text(was)
         hears("and goes on once it does", ("http://", 3))
         code.write_text(was + "\n")
-        dev.heard("Finished", 4, within=90)
+        hears("a save compiles again", ("Finished", 4))
         code.write_text(was + BROKEN)
         hears("and waits when it is saved between compiling and starting", (WAITS, 2))
 

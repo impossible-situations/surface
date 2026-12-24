@@ -31,7 +31,7 @@ def dock(site):
     said = log()
     check(
         "the list shows what a menu fetched, and a fold fetched nothing",
-        len(fold) == 1 and "0 B" in fold[0] and "pop-menu" in said[0] and "0 B" in said[1],
+        len(fold) == 1 and "0 B" in fold[0] and "ui-menu" in said[0] and "0 B" in said[1],
         str((fold, said)),
     )
     q.keyboard.press("Escape")
@@ -146,7 +146,7 @@ def looks(site):
 
     chosen_over("light", "dark")
     chosen_over("dark", "light")
-    plain = [person("/start").request.get("/start", headers={"cookie": c}).text() for c in ("scheme=dark", "scheme=light")]
+    plain = [site.ask("/start", cookie=c).read().decode() for c in ("scheme=dark", "scheme=light")]
     check("a page kept for everyone is the same whoever asks", plain[0] == plain[1] and "data-scheme=" not in plain[0])
 
 
@@ -154,13 +154,13 @@ def calendar(site):
     q = site.person("/")
 
     def tall():
-        return q.evaluate("document.querySelector('day-pick').getBoundingClientRect().height")
+        return q.evaluate("document.querySelector('ui-date-range').getBoundingClientRect().height")
 
     q.wait_for_timeout(1000)
-    got = q.evaluate("performance.getEntriesByType('resource').some(e=>e.name.includes('/day-pick'))")
+    got = q.evaluate("performance.getEntriesByType('resource').some(e=>e.name.includes('/ui-date-range'))")
     was = tall()
-    q.locator("day-pick").scroll_into_view_if_needed() if was else None
-    q.wait_for_selector("day-pick button[value]")
+    q.locator("ui-date-range").scroll_into_view_if_needed() if was else None
+    q.wait_for_selector("ui-date-range button[value]")
     check("the calendar loads when it is scrolled to", not got)
     check("and the page does not jump for it", abs(tall() - was) < 1, (was, tall()))
 
@@ -223,8 +223,14 @@ def guides(site):
     person = site.person
     q = person("/kit")
     names = q.eval_on_selector_all("main dl a", 'a=>a.map(x=>x.getAttribute("href"))')
-    blank, over, lost = [], [], []
+    blank, over, lost, twice = [], [], [], []
     r = person("/kit", viewport={"width": 390, "height": 800})
+
+    def ids():
+        return r.eval_on_selector_all(
+            "main [id]", "a=>{const c={};a.forEach(x=>c[x.id]=(c[x.id]||0)+1);return Object.keys(c).filter(k=>c[k]>1)}"
+        )
+
     for n in names:
         if r.goto(n).status != 200:
             lost.append(n)
@@ -235,21 +241,12 @@ def guides(site):
         shown > 8 or blank.append((n, shown))
         wide = r.evaluate("document.documentElement.scrollWidth-innerWidth")
         wide > 0 and over.append((n, wide))
+        ids() and twice.append((n, ids()))
         text = r.request.get(f"{n}?_format=md")
         (text.ok and "Use it for" in text.text() and "## Takes" in text.text()) or lost.append(n + " as markdown")
     check(f"each of the {len(names)} components has a page and a guide as markdown", names and not lost, str(lost))
     check("each shows its example", not blank, str(blank))
     check("none is wider than a phone", not over, str(over))
-
-    def ids():
-        return r.eval_on_selector_all(
-            "main [id]", "a=>{const c={};a.forEach(x=>c[x.id]=(c[x.id]||0)+1);return Object.keys(c).filter(k=>c[k]>1)}"
-        )
-
-    twice = []
-    for n in names:
-        r.goto(n)
-        ids() and twice.append((n, ids()))
     check("no page has one id twice", not twice, str(twice))
 
 

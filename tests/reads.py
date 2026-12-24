@@ -195,6 +195,7 @@ def here(program):
 
 
 def copies(program):
+    subprocess.run(["docker", "unpause", CONTAINER], capture_output=True, check=False)
     env = {"STOCK_DATABASE": DATABASE, "SURFACE_KEY": "the tests"}
     told(
         "drop table if exists goods,taken,moves,surface_changes,surface_order cascade;"
@@ -285,15 +286,15 @@ def copies(program):
     a.ask("POST", "/stock/8/take" if had else "/stock/8/return", {}, to=0)
     live = o.follow(2)
     said = live.next(2)
-    check(
-        "a page whose copy is killed is caught up by the next one it asks", end is None and f">{had - 1}<" in said, (end, had, said[:300])
-    )
+    want = had - 1 if had else had + 1
+    check("a page whose copy is killed is caught up by the next one it asks", end is None and f">{want}<" in said, (end, had, said[:300]))
     bad = [l for x in many for l in x.said().splitlines() if "STALE" in l]
     check("no part was ever wrong on any copy", not bad, bad[:3])
     left = [program.serve(**env) for _ in range(2)]
     time.sleep(0.3)
     t = Tab(left, {"name": "bo"})
     t.ask("GET", "/stock", patch=False, to=0)
+    quick, old = 0, ""
     subprocess.run(["docker", "pause", CONTAINER], capture_output=True, check=True)
     try:
         t.ask("GET", "/stock", to=0)
@@ -301,7 +302,6 @@ def copies(program):
         time.sleep(7)
         c = http.client.HTTPConnection("127.0.0.1", left[0].port, timeout=1)
         c.request("GET", "/stock", headers={"cookie": "name=bo"})
-        old = ""
         old = c.getresponse().read().decode()
     except TimeoutError:
         pass

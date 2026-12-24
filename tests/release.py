@@ -4,7 +4,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from engine import browser
-from harness import KIT, MANY, WORKBENCH, App, check, compiled, copied, finish, replace
+from harness import KIT, MANY, WORKBENCH, App, check, compiled, copied, finish, replace, told
 
 CLIENT = "app/pages/client/client.view.html"
 TABS = KIT / "components/tabs"
@@ -30,10 +30,6 @@ class Releases:
 
     def ids(self, name):
         return json.loads((self.at / name / "release.json").read_text())
-
-
-def told(run):
-    return run.stdout + run.stderr
 
 
 def answered(app, path):
@@ -94,12 +90,12 @@ def pages_open_through_a_release(releases, b, first, port):
     parts.wait_for_timeout(400)
     check(
         "an open page still loads the module it was built with",
-        parts.locator("#release-checks").is_visible() and parts.evaluate("document.querySelector('tab-set').dataset.release") is None,
+        parts.locator("#release-checks").is_visible() and parts.evaluate("document.querySelector('ui-tabs').dataset.release") is None,
     )
     fresh = page("/parts")
     fresh.click("#release-checks-tab")
     fresh.wait_for_timeout(300)
-    check("a new page gets the new module", fresh.evaluate("document.querySelector('tab-set').dataset.release") == "b")
+    check("a new page gets the new module", fresh.evaluate("document.querySelector('ui-tabs').dataset.release") == "b")
     link.click("text=gateway")
     link.wait_for_timeout(500)
     check(
@@ -127,7 +123,7 @@ def pages_open_through_a_release(releases, b, first, port):
 
 
 def files_in_the_store(releases, app):
-    old, now = (releases.ids(name)["files"]["tab-set.js"] for name in "ab")
+    old, now = (releases.ids(name)["files"]["ui-tabs.js"] for name in "ab")
     status, headers = answered(app, f"/assets/{old}")
     check("a file from the last release is served for good", status == 200 and "immutable" in headers["cache-control"], (status, headers))
     status, headers = answered(app, "/assets/core.000000000000.js")
@@ -180,7 +176,11 @@ def stopping(releases, b):
 
 def main(program):
     releases = Releases(program)
-    replace(releases.at / "source/b" / TABS / "tab-set.ts", "roving(parts.tabs", 'host.dataset.release = "b";\n  roving(parts.tabs')
+    replace(
+        releases.at / "source/b" / TABS / "ui-tabs.ts",
+        "roving(parts.tabs",
+        '(parts.tabs.closest("ui-tabs") as HTMLElement).dataset.release = "b";\n  roving(parts.tabs',
+    )
     replace(releases.source["b"] / CLIENT, "People see this when they sign in.", "Shown at sign in.")
     replace(releases.source["c"] / CLIENT, 'bind="draft.name" required', "disabled")
     with ThreadPoolExecutor(MANY) as pool:

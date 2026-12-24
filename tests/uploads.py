@@ -95,14 +95,14 @@ def slow_and_lost(page):
 def signature(app):
     page = app.watched()
     page.goto("/jobs/j1?panel=files")
-    pad = page.locator("sign-here svg")
+    pad = page.locator("ui-signature svg")
     pad.scroll_into_view_if_needed()
     pad.hover()
     page.wait_for_timeout(200)
     at = pad.bounding_box()
 
     def ink():
-        return page.get_attribute("sign-here [data-part=ink]", "d") or ""
+        return page.get_attribute("ui-signature [data-part=ink]", "d") or ""
 
     def draw(first, *rest):
         page.mouse.move(at["x"] + first[0], at["y"] + first[1])
@@ -112,7 +112,7 @@ def signature(app):
         page.mouse.up()
 
     draw((40, 60), (120, 100), (200, 40))
-    page.wait_for_function("()=>document.querySelector('sign-here svg').getAttribute('aria-label').includes(', signed')")
+    page.wait_for_function("()=>document.querySelector('ui-signature svg').getAttribute('aria-label').includes(', signed')")
     one = ink()
     draw((210, 40), (250, 90))
     page.wait_for_timeout(400)
@@ -125,11 +125,11 @@ def signature(app):
     page.reload()
     page.wait_for_timeout(300)
     check("it is there when the page is loaded again", ink() == two)
-    page.locator("sign-here").hover()
+    page.locator("ui-signature").hover()
     page.wait_for_timeout(200)
-    page.click("sign-here button")
+    page.click("ui-signature button")
     page.wait_for_timeout(400)
-    check("it can be cleared", ink() == "" and "not signed" in page.get_attribute("sign-here svg", "aria-label"))
+    check("it can be cleared", ink() == "" and "not signed" in page.get_attribute("ui-signature svg", "aria-label"))
     check("nothing drawn can be anything but a line", page.evaluate(FORGED))
 
 
