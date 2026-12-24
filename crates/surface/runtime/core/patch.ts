@@ -345,7 +345,7 @@ export const refresh = async (whole = false) => {
       return leave(location.href);
     }
     anew = whole;
-    const status = await show(answer, false, whole ? Infinity : asked);
+    const status = await show(answer, false, asked);
     anew = false;
     tag = answer.headers.get("etag") ?? tag;
     return status;

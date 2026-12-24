@@ -358,11 +358,21 @@ def desk(d):
     q.evaluate(hide, True)
     d.chaos(others=500)
     q.wait_for_timeout(12000)
+    d.chaos(others=50)
+
+    def late(route):
+        answer = route.fetch()
+        time.sleep(0.6)
+        route.fulfill(response=answer)
+
+    q.route("**/desk?_format=patch", late)
+    with q.expect_response("**/desk?_format=patch"):
+        q.evaluate(hide, False)
     d.chaos()
-    q.wait_for_timeout(300)
-    q.evaluate(hide, False)
+    q.unroute("**/desk?_format=patch")
     q.wait_for_timeout(900)
-    check("one away for longer than the feed remembers asks for the page again", q.evaluate(cells) == d.truth()["cells"])
+    off = sum(a != b for a, b in zip(q.evaluate(cells), d.truth()["cells"]))
+    check("one away for longer than the feed remembers asks for the page again, and keeps what changed as it came", off == 0, off)
     d.server.send_signal(signal.SIGTERM)
     d.server.wait()
     q.wait_for_timeout(500)

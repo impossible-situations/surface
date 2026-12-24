@@ -27,6 +27,7 @@ export const mount = (el: HTMLElement) => {
     };
     source.addEventListener("again", ({ lastEventId }) => {
       last = lastEventId;
+      waiting = [];
       void refresh(true);
     });
     source.addEventListener("build", ({ data }) => {
