@@ -27,6 +27,7 @@ mod remembers;
 #[doc(hidden)]
 pub mod scripts;
 mod serve;
+mod shelf;
 mod show;
 mod sites;
 pub mod store;
