@@ -1,0 +1,17 @@
+<part name="Trial" about="markup to change, beside what the server makes of it">
+  <param name="action">
+  <param name="source">
+  <param name="shown" takes="view">
+  <param name="wrong" takes="list">
+  <param name="more" takes="number">
+  <param name="made" default="">
+  <div class="root">
+    <div class="both">
+      <Tried shown="{shown}" wrong="{wrong}" more="{more}" made="{made}" />
+      <form class="form" method="post" action="{action}" draft="{action}" data-eager>
+        <Markup source="{source}" />
+        <div class="acts"><button type="submit" formaction="{action}" name="back" value="yes" kind="quiet">Put it back</button><noscript><button type="submit">Check it</button></noscript></div>
+      </form>
+    </div>
+  </div>
+</part>

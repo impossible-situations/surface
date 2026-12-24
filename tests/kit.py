@@ -64,7 +64,7 @@ def fields(b):
     p='input[name=demo-password]'; d.at(p).fill('secret'); d.at('show-word button').click()
     check('a password is shown, and its button says so',(d.attr(p,'type'),d.attr('show-word button','aria-pressed'))==('text','true')); check('the button keeps one name',d.attr('show-word button','aria-label')=='Show password')
     d.focus('show-word button'); d.key(' '); d.wait(50); check('a key hides it again',d.attr(p,'type')=='password',d.attr(p,'type'))
-    c='input[name=demo-code]'; d.focus(c); d.pg.keyboard.type('12a3'); check('a code takes digits and nothing else',d.value(c)=='123',d.value(c))
+    c='input[name=demo-code]'; d.focus(c); d.pg.keyboard.type('12a3'); d.wait(150); check('a code takes digits and nothing else',d.value(c)=='123',d.value(c))
     d.js("""()=>{const i=document.querySelector('input[name=demo-code]'),t=new DataTransfer();t.setData('text','987 654');const e=new ClipboardEvent('paste',{bubbles:true,cancelable:true});Object.defineProperty(e,'clipboardData',{value:t});i.dispatchEvent(e)}""")
     check('a pasted code loses its gap',d.value(c)=='987654',d.value(c)); check('a phone can offer the code',(d.attr(c,'autocomplete'),d.attr(c,'inputmode'))==('one-time-code','numeric'))
     check('every new field is named by its label',d.js("['demo-copies','demo-password','demo-code'].every(n=>document.querySelector(`[name=${n}]`).labels.length===1)"))

@@ -1,6 +1,6 @@
 # Surface
 
-A page framework for Rust services. Views are HTML files that the build checks against typed data, and the server draws them. The browser gets HTML, one stylesheet and a runtime of 1.9 kB. Other scripts load when someone first uses the part that needs them.
+A page framework for Rust services. Views are HTML files that the build checks against typed data, and the server draws them. The browser gets HTML, one stylesheet and a runtime of 1.9 kB. Most other scripts load when someone first uses the part that needs them.
 
 Surface is a prototype. No product runs on it.
 
@@ -13,7 +13,7 @@ cd shelf
 cargo surface dev
 ```
 
-You need Rust 1.97 or later. The new app has two pages, two forms and an `AGENTS.md` for coding agents. In a project you already have, `cargo surface skill` writes the same guide to `.claude/skills/`.
+You need Rust 1.97 or later. The new app has two pages, two forms and an `AGENTS.md` for coding agents. In a project you already have, `cargo surface skill` writes the same guide to `.claude/skills/`, with a second one on choosing, changing and writing components.
 
 To use a checkout of this repository in place of a release, run `cargo run -p cargo-surface -- new shelf --path .` here.
 

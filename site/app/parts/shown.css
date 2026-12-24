@@ -33,6 +33,6 @@
 }
 .place:hover, .place[aria-current="page"] { color: var(--ink); }
 .place[aria-current="page"] { box-shadow: 0 var(--bar) var(--marker); }
-@media (width < 24rem) {
+@media (width < 28rem) {
   .mark { flex-basis: 100%; }
 }

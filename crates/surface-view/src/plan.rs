@@ -73,6 +73,7 @@ struct Comp<'a> {
     named: Vec<(String, bool, String, Pos)>,
     own: Vec<String>,
     labels: usize,
+    paragraph: bool,
     ids: usize,
     fresh: usize,
     depth: usize,
@@ -80,6 +81,41 @@ struct Comp<'a> {
 }
 
 const TOLD: &[&str] = &["aria-label", "aria-description", "aria-valuetext", "title", "placeholder", "alt", "label"];
+/// From "optional tags" in the HTML standard.
+const ENDS_A_PARAGRAPH: &[&str] = &[
+    "address",
+    "article",
+    "aside",
+    "blockquote",
+    "details",
+    "dialog",
+    "div",
+    "dl",
+    "fieldset",
+    "figcaption",
+    "figure",
+    "footer",
+    "form",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "header",
+    "hgroup",
+    "hr",
+    "main",
+    "menu",
+    "nav",
+    "ol",
+    "p",
+    "pre",
+    "search",
+    "section",
+    "table",
+    "ul",
+];
 const LINKS: &[&str] = &["href", "src", "action", "formaction", "from", "draft", "stream"];
 
 impl Set {
@@ -171,6 +207,7 @@ impl Set {
             posts: vec![],
             named: vec![],
             labels: 0,
+            paragraph: false,
             ids: 0,
             fresh: 0,
             depth: 0,
@@ -256,12 +293,16 @@ impl<'a> Comp<'a> {
         self.file = was;
     }
     fn unnamed(&mut self, pos: Pos, what: (String, Option<String>)) {
+        self.reported(pos, "a11y", what)
+    }
+    /// What a component's own markup gets wrong because of where a page put it is at fault in the page.
+    fn reported(&mut self, pos: Pos, code: &'static str, what: (String, Option<String>)) {
         let page = self.p.file.clone();
         let own = if self.file == page { None } else { self.used.iter().rposition(|u| u.0 == page) };
         let (file, pos) = own.map_or((self.file.clone(), pos), |i| self.used[i].clone());
         let inside =
             own.and_then(|i| self.used.get(i + 1)).map(|(f, p)| format!(". It is at {f}:{}:{}", p.line, p.col)).unwrap_or_default();
-        self.faults.push(Fault { file, pos, text: what.0, help: what.1.map(|h| h + &inside), code: "a11y" })
+        self.faults.push(Fault { file, pos, text: what.0, help: what.1.map(|h| h + &inside), code })
     }
     fn try_<T>(&mut self, pos: Pos, r: R<T>) -> Option<T> {
         r.map_err(|e| self.fault(pos, "expression", e)).ok()
@@ -920,6 +961,13 @@ impl<'a> Comp<'a> {
         if !parts::TAGS.contains(&e.tag.as_str()) && !e.tag.contains('-') {
             self.fault(e.pos, "markup", (format!("<{}> is not an element", e.tag), hint(&e.tag, parts::TAGS)))
         }
+        if self.paragraph && ENDS_A_PARAGRAPH.contains(&e.tag.as_str()) {
+            self.reported(
+                e.pos,
+                "markup",
+                (format!("a browser ends the <p> where this <{}> starts", e.tag), Some("use a <div> in place of the <p>".into())),
+            )
+        }
         let island = e.tag.contains('-');
         let mut t = Tag { tag: e.tag.clone(), ..Default::default() };
         if root.is_some() {
@@ -1031,7 +1079,10 @@ impl<'a> Comp<'a> {
                 }
             }
         } else {
-            t.kids = self.nodes(&kids, env, &ka, inner.as_ref().or(pick))
+            let outside = self.paragraph;
+            self.paragraph = e.tag == "p" || outside && !["button", "td", "th", "caption", "object"].contains(&e.tag.as_str());
+            t.kids = self.nodes(&kids, env, &ka, inner.as_ref().or(pick));
+            self.paragraph = outside
         }
         self.file = was;
         if island && let Some(i) = self.islands.pop_if(|i| i.name == e.tag) {

@@ -1,0 +1,12 @@
+{
+  "sources": ["@kit", "@blocks", "../app/theme", "../app/parts", "app"],
+  "themes": ["@kit", "@blocks"],
+  "examples": true,
+  "modules": {
+    "always": ["links", "forms", "commands", "shortcuts", "ahead"],
+    "wanted": ["patch", "keep", "overlay", "fill", "later", "draft", "filter", "guess", "unsaved", "upload"]
+  },
+  "remembers": { "scheme": ["light", "dark"] },
+  "reader": { "language": "en-AU", "zone": "Australia/Sydney", "follow": false },
+  "layout": { "pages": ["/kit", "/kit/dialog", "/kit/picker", "/kit/page", "/kit/your-own"], "widths": [320, 390, 820, 1280] }
+}

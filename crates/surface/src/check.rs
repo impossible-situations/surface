@@ -17,7 +17,11 @@ pub struct Checked {
 }
 
 pub fn files(c: &Config, p: &Places) -> Result<Files, Vec<Fault>> {
-    Files::load(&c.sources.iter().map(|s| p.at(s)).collect::<Vec<_>>())
+    let mut all = Files::load(&c.sources.iter().map(|s| p.at(s)).collect::<Vec<_>>())?;
+    if c.examples {
+        crate::guide::examples(&mut all)
+    }
+    Ok(all)
 }
 pub fn modules(c: &Config) -> Vec<String> {
     c.modules.always.iter().chain(&c.modules.wanted).cloned().collect()

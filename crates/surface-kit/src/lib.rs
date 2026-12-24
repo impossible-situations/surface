@@ -1,3 +1,5 @@
+pub mod examples;
+
 use surface::Library;
 
 /// Components and their theme.

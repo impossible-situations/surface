@@ -1,0 +1,4 @@
+<part name="Said" about="a paragraph with code and links in it">
+  <param name="words" takes="list">
+  <p><group each="w in words"><a if="w.href != ''" href="{w.href}"><code class="code">{w.text}</code></a><code class="code" if="w.code && w.href == ''">{w.text}</code><group if="!w.code">{w.text}</group></group></p>
+</part>

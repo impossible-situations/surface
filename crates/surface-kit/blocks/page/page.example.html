@@ -1,0 +1,26 @@
+<Side>
+  <Side.Nav>
+    <Side.Group label="Library">
+      <Side.Link href="/try/page" icon="menu" name="Books" current />
+      <Side.Link href="/try/page" icon="check" name="Loans" count="{3}" />
+    </Side.Group>
+  </Side.Nav>
+</Side>
+<Page name="books">
+  <Page.Header><Page.Title>Books</Page.Title><button kind="primary">Add a book</button></Page.Header>
+  <Page.Body>
+    <Table label="Books">
+      <Table.Head><Table.Column>Title</Table.Column><Table.Column>Shelf</Table.Column></Table.Head>
+      <Table.Body>
+        <Table.Row key="tides">
+          <Table.Main>The Tide Tables</Table.Main>
+          <Table.Cell>Coast</Table.Cell>
+        </Table.Row>
+        <Table.Row key="orchard">
+          <Table.Main>A Small Orchard</Table.Main>
+          <Table.Cell>Gardens</Table.Cell>
+        </Table.Row>
+      </Table.Body>
+    </Table>
+  </Page.Body>
+</Page>

@@ -1,0 +1,25 @@
+<Table label="Loans">
+  <Table.Head>
+    <Table.Column>Title</Table.Column>
+    <Table.Column>Due</Table.Column>
+    <Table.Column>State</Table.Column>
+    <Table.Acts />
+  </Table.Head>
+  <Table.Body>
+    <Table.Row key="tides">
+      <Table.Main href="/kit/table">The Tide Tables</Table.Main>
+      <Table.Cell>4 March</Table.Cell>
+      <Table.Cell><Chip tone="warn">Due soon</Chip></Table.Cell>
+      <Table.Act><Menu.Trigger for="row-menu" kind="icon" aria-label="Options for The Tide Tables" /></Table.Act>
+    </Table.Row>
+    <Table.Row key="orchard">
+      <Table.Main href="/kit/table">A Small Orchard</Table.Main>
+      <Table.Cell>19 March</Table.Cell>
+      <Table.Cell><Chip>On loan</Chip></Table.Cell>
+      <Table.Act><Menu.Trigger for="row-menu" kind="icon" aria-label="Options for A Small Orchard" /></Table.Act>
+    </Table.Row>
+  </Table.Body>
+</Table>
+<Menu id="row-menu">
+  <Menu.Content label="Loan options"><Menu.Item>Renew</Menu.Item> <Menu.Item>Return</Menu.Item></Menu.Content>
+</Menu>

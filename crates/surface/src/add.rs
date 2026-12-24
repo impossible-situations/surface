@@ -33,23 +33,24 @@ fn wanted(css: &str) -> BTreeSet<&str> {
 }
 
 pub fn add(c: &Config, p: &Places, names: &[String]) -> Result<String, String> {
-    let kit = c
-        .kit
-        .as_ref()
-        .map(|k| p.at(k))
-        .or_else(|| p.libraries.first().map(|l| l.at.into()))
-        .ok_or("there is no kit to copy from. Give the app one with `.library(…)`, or name its folder as `kit` in surface.json")?;
+    let kit: Vec<PathBuf> = match &c.kit {
+        Some(k) => vec![p.at(k)],
+        None => p.libraries.iter().map(|l| l.at.into()).collect(),
+    };
+    if kit.is_empty() {
+        return Err("there is no kit to copy from. Give the app one with `.library(…)`, or name its folder as `kit` in surface.json".into());
+    }
     let to = p
         .source
         .join(
             c.sources
                 .iter()
                 .rev()
-                .find(|s| p.at(s) != kit && !s.starts_with("@") && !s.to_string_lossy().starts_with('@'))
+                .find(|s| !kit.contains(&p.at(s)) && !s.starts_with("@") && !s.to_string_lossy().starts_with('@'))
                 .ok_or("surface.json has no source of your own to copy into")?,
         )
         .join("ui");
-    let from = Files::load(&[kit]).map_err(|f| list(&f))?;
+    let from = Files::load(&kit).map_err(|f| list(&f))?;
     let have = check::files(c, p).map_err(|f| list(&f))?;
     let set = Set::read(&from, &check::modules(c)).map_err(|f| list(&from.locate(f)))?;
     let folder = |stem: &str| from.0.get(&format!("{stem}.view.html")).and_then(|f| f.path.parent()).map(Path::to_path_buf);
@@ -100,7 +101,7 @@ pub fn add(c: &Config, p: &Places, names: &[String]) -> Result<String, String> {
     if have.layers("tokens.css").is_empty() {
         for n in LAYERED.into_iter().chain([FACES]) {
             if let Some(f) = from.0.get(n) {
-                copy(&f.path, &theme)?;
+                std::fs::create_dir_all(&theme).and_then(|_| std::fs::write(theme.join(n), &f.bytes)).map_err(io)?;
                 said += &format!("{}\n", theme.join(n).display())
             }
         }
@@ -110,7 +111,7 @@ pub fn add(c: &Config, p: &Places, names: &[String]) -> Result<String, String> {
         }
     } else {
         let mine: String = have.layers("tokens.css").iter().map(|n| have.text(n)).chain([css.clone()]).collect::<Vec<_>>().join("\n");
-        let (mine, theirs) = (declared(&mine), from.text("tokens.css"));
+        let (mine, theirs) = (declared(&mine), from.layers("tokens.css").iter().map(|n| from.text(n)).collect::<String>());
         let lack: Vec<String> = wanted(&css)
             .into_iter()
             .filter(|w| !mine.iter().any(|m| m.0 == *w))
@@ -128,7 +129,7 @@ pub fn add(c: &Config, p: &Places, names: &[String]) -> Result<String, String> {
                 said += &format!("add these to your icons.svg: {}\n", lack.join(", "))
             }
         } else if let Some(f) = from.0.get("icons.svg") {
-            copy(&f.path, &theme)?;
+            std::fs::create_dir_all(&theme).and_then(|_| std::fs::write(theme.join("icons.svg"), &f.bytes)).map_err(io)?;
             said += &format!("{}\n", theme.join("icons.svg").display())
         }
     }

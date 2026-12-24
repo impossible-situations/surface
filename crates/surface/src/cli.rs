@@ -9,8 +9,8 @@ use crate::{
     add,
     build::build,
     check::{self, list},
-    dev,
-    theme::{Theme, folder},
+    dev, guide,
+    theme::{Offer, Theme, folder},
 };
 use std::{
     io,
@@ -105,6 +105,10 @@ fn tools(_: Settings, _: Vec<Page>, act: &str, _: Places, _: Instant) -> Result<
     Err(format!("this program was built without its tools, so it cannot `{act}`. It has serve, publish and draw"))
 }
 #[cfg(feature = "tools")]
+fn offer(c: &crate::Config, p: &Places) -> Offer {
+    Offer { parts: c.themes.iter().map(|t| p.at(t)).collect(), modules: check::modules(c), ..Offer::default() }
+}
+#[cfg(feature = "tools")]
 fn tools(settings: Settings, pages: Vec<Page>, act: &str, places: Places, t: Instant) -> Result<Option<Surface>, String> {
     let c = places.config()?;
     let ms = || t.elapsed().as_secs_f64() * 1e3;
@@ -114,18 +118,16 @@ fn tools(settings: Settings, pages: Vec<Page>, act: &str, places: Places, t: Ins
     if act == "theme" {
         let dir = std::env::args().nth(2).ok_or("name the theme's folder")?;
         let (page, own) = (std::env::args().nth(3).unwrap_or("product".into()), folder(&dir)?);
-        let theme =
-            Theme::read(&c.themes.iter().map(|t| places.at(t)).collect::<Vec<_>>(), own, &page, &Default::default()).map_err(|f| {
-                list(&f.into_iter().map(|f| surface_view::Fault { file: format!("{dir}/{}", f.file), ..f }).collect::<Vec<_>>())
-            })?;
+        let theme = Theme::read(&offer(&c, &places), own, &page).map_err(|f| {
+            list(&f.into_iter().map(|f| surface_view::Fault { file: format!("{dir}/{}", f.file), ..f }).collect::<Vec<_>>())
+        })?;
         println!("theme {} holds, {:.1} ms", theme.id, ms());
         return Ok(None);
     }
     if act == "themes" {
         let dir = std::env::args().nth(2).ok_or("name the folder that holds the themes")?;
         let page = std::env::args().nth(3).unwrap_or("product".into());
-        let parts = c.themes.iter().map(|t| places.at(t)).collect::<Vec<_>>();
-        let (held, bad) = Theme::all(&parts, &dir, &page)?;
+        let (held, bad) = Theme::all(&offer(&c, &places), &dir, &page)?;
         for f in &bad {
             eprintln!("{}", list(f))
         }
@@ -145,6 +147,15 @@ fn tools(settings: Settings, pages: Vec<Page>, act: &str, places: Places, t: Ins
     if act == "styles" || act == "parts" {
         let files = check::files(&c, &places).map_err(|f| list(&f))?;
         let set = Set::read(&files, &check::modules(&c)).map_err(|f| list(&files.locate(f)))?;
+        let names: Vec<String> = std::env::args().skip(2).collect();
+        if act == "parts" && !names.is_empty() {
+            let all = guide::all(&files, &set);
+            for n in &names {
+                let g = all.iter().find(|g| g.is(n)).ok_or_else(|| format!("there is no `{n}`. `parts` alone lists what there is"))?;
+                println!("{}", g.markdown())
+            }
+            return Ok(None);
+        }
         print!("{}", if act == "parts" { parts::list(&set.defs, &files) } else { set.css.list() });
         return Ok(None);
     }

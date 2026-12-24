@@ -1,0 +1,35 @@
+<Shown at="kit">
+  <div class="beside">
+    <nav class="all" aria-label="Components">
+      <div each="g in groups"><small>{g.name}</small><ul><li each="i in g.items"><a class="place" href="/kit/{i.stem}" aria-current="{i.here ? 'page' : 'false'}">{i.name}</a></li></ul></div>
+    </nav>
+    <article class="one">
+      <header class="head">
+        <p class="back"><a href="/kit">All components</a></p>
+        <h1 class="title">{name}</h1>
+        <p class="lead">Use it for {when}.</p>
+        <p class="more"><group if="script == ''">It has no script of its own.</group><group if="script != ''">Its script is {script}, and loads when someone first uses it.</group> <a href="/kit/{stem}?_format=md">Read this page as markdown</a></p>
+      </header>
+
+      <Trial if="!fills" action="/kit/{stem}" source="{source}" shown="{tried.shown}" wrong="{tried.wrong}" more="{tried.more}" made="{tried.made}" />
+      <div if="fills" class="frame"><iframe class="window" src="/try/{stem}" title="{name}, in a page of its own"></iframe><Listing name="{stem}.view.html" text="{source}" /></div>
+
+      {guide}
+
+      <section class="takes" aria-labelledby="takes">
+        <h2 id="takes" class="heading">What it takes</h2>
+        <div each="p in parts" class="part">
+          <h3><code class="code">{p.name}</code><small if="p.required"> required</small></h3>
+          <p if="p.about != ''" class="about">{p.about}</p>
+          <table if="!p.params.is_empty()" class="params" aria-label="{p.name}"><thead><tr><th scope="col">Name</th><th scope="col">Takes</th><th scope="col">Unless set</th></tr></thead><tbody><tr each="x in p.params"><td><code class="code">{x.name}</code></td><td>{x.takes}</td><td>{x.unset}</td></tr></tbody></table>
+        </div>
+      </section>
+
+      <section class="takes" aria-labelledby="own">
+        <h2 id="own" class="heading">Change it</h2>
+        <Listing name="Terminal" text="cargo surface add {stem}" />
+        <p>This copies its folder into your app, and the copy is used from then on. <a href="/kit/your-own">Make the kit your own</a> covers tokens and new components.</p>
+      </section>
+    </article>
+  </div>
+</Shown>

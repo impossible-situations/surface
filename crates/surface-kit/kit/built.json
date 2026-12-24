@@ -21,11 +21,11 @@
   },
   "one-code": {
     "from": {
-      "kit:components/code/one-code.ts": "4b1aa42ae261",
+      "kit:components/code/one-code.ts": "8a624693c39e",
       "surface:runtime/core/island.ts": "a394675e009c"
     },
     "needs": [],
-    "code": "import{served as l}from\"@surface/core\";var c=(r,o)=>customElements.define(r,class extends HTMLElement{#t;connectedCallback(){l.has(this)||l.set(this,this.cloneNode(!0));let{signal:s}=this.#t=new AbortController,t=new Proxy({},{get:(n,e)=>this.querySelector(`[data-part=\"${String(e)}\"]`)}),i=o(this,t,s);for(let n of[\"click\",\"input\",\"change\",\"keydown\",\"submit\"])this.addEventListener(n,e=>{let a=e.target.closest(`[data-on^=\"${n}:\"]`)?.dataset.on;a&&i[a.slice(n.length+1)]?.(e)},{signal:s})}connectedMoveCallback(){}disconnectedCallback(){this.#t?.abort()}});c(\"one-code\",(r,o,s)=>{let t=o.input,i=()=>t.value.length===t.maxLength,n=\"\";return t.addEventListener(\"beforeinput\",e=>{e.data&&e.inputType===\"insertText\"&&/\\D/.test(e.data)&&e.preventDefault()},{signal:s}),t.addEventListener(\"paste\",e=>{e.preventDefault();let a=e.clipboardData.getData(\"text\").replace(/\\D/g,\"\").slice(0,t.maxLength);a&&(t.value=a,t.dispatchEvent(new Event(\"input\",{bubbles:!0})))},{signal:s}),t.addEventListener(\"input\",()=>{!i()||r.dataset.send!==\"true\"||n===t.value||(n=t.value,t.form?.requestSubmit())},{signal:s}),{}});\n"
+    "code": "import{served as l}from\"@surface/core\";var c=(r,i)=>customElements.define(r,class extends HTMLElement{#t;connectedCallback(){l.has(this)||l.set(this,this.cloneNode(!0));let{signal:s}=this.#t=new AbortController,t=new Proxy({},{get:(n,e)=>this.querySelector(`[data-part=\"${String(e)}\"]`)}),o=i(this,t,s);for(let n of[\"click\",\"input\",\"change\",\"keydown\",\"submit\"])this.addEventListener(n,e=>{let a=e.target.closest(`[data-on^=\"${n}:\"]`)?.dataset.on;a&&o[a.slice(n.length+1)]?.(e)},{signal:s})}connectedMoveCallback(){}disconnectedCallback(){this.#t?.abort()}});c(\"one-code\",(r,i,s)=>{let t=i.input,o=()=>t.value.length===t.maxLength,n=\"\";return/\\D/.test(t.value)&&(t.value=t.value.replace(/\\D/g,\"\")),t.addEventListener(\"beforeinput\",e=>{e.data&&e.inputType===\"insertText\"&&/\\D/.test(e.data)&&e.preventDefault()},{signal:s}),t.addEventListener(\"paste\",e=>{e.preventDefault();let a=e.clipboardData.getData(\"text\").replace(/\\D/g,\"\").slice(0,t.maxLength);a&&(t.value=a,t.dispatchEvent(new Event(\"input\",{bubbles:!0})))},{signal:s}),t.addEventListener(\"input\",()=>{!o()||r.dataset.send!==\"true\"||n===t.value||(n=t.value,t.form?.requestSubmit())},{signal:s}),{}});\n"
   },
   "pick-from": {
     "from": {

@@ -1281,7 +1281,7 @@ dependencies = [
  "serde_json",
  "surface",
  "surface-kit",
- "workbench",
+ "tokio",
  "workshop",
 ]
 
@@ -1352,6 +1352,8 @@ dependencies = [
 name = "surface-kit"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
  "surface",
 ]
 

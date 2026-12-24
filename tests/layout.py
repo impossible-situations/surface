@@ -7,8 +7,8 @@ ROOT=Path(__file__).resolve().parent.parent; PORT=int(os.environ.get('LAYOUT_POR
 bad=[]
 def check(n,c,d=''): said,failed=result(n,c,d); print(said,flush=True); failed and bad.append(n)
 
-def look(b,only=''):
-    q=b.new_page(viewport={'width':1600,'height':1000}); t=time.time(); at='/dev/layout' if q.request.get(f'{B}/dev/layout').ok else '/home/dev/layout'; q.goto(f'{B}{at}{only}'); q.wait_for_selector('body[data-flaws]',timeout=30000)
+def look(b,only='',site=''):
+    q=b.new_page(viewport={'width':1600,'height':1000}); t=time.time(); at=site+'/dev/layout'; q.goto(f'{B}{at}{only}'); q.wait_for_selector('body[data-flaws]',timeout=30000)
     flaws=json.loads(q.evaluate('document.body.dataset.flaws')); said=q.inner_text('h1'); print(f'  {said}, {time.time()-t:.1f} s')
     if 'SHOT' in os.environ: q.screenshot(path=os.environ['SHOT'],full_page=True)
     q.close(); return flaws
@@ -20,7 +20,7 @@ def project(name,at):
         while 'http' not in (l:=s.stdout.readline()):
             if not l: sys.exit('dev did not start')
         with sync_playwright() as p:
-            b=launch(p); flaws=look(b)
+            b=launch(p); flaws=[f for x in (['/home','/kit'] if name=='site' else ['']) for f in look(b,site=x)]
             check(f'every page of {name} holds at every width, with each menu and dialog open',not flaws,'\n'+'\n'.join(f"  {f['page']} at {f['width']}: {f['what']} is {f['rule']}. {f['why']}" for f in flaws)); b.close()
     finally: s.terminate(); s.wait()
 

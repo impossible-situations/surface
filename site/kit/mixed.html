@@ -1,0 +1,36 @@
+<div class="grid gap-4">
+  <div class="flex items-center justify-between gap-3">
+    <h3>The Tide Tables</h3>
+    <Chip tone="good">On the shelf</Chip>
+  </div>
+  <Segments label="Format" name="format" value="paper">
+    <Segments.Item value="paper">Paper</Segments.Item>
+    <Segments.Item value="audio">Audio</Segments.Item>
+  </Segments>
+  <Field>
+    <Field.Label>Copies</Field.Label>
+    <NumberField name="copies" value="1" min="1" max="4" />
+    <Field.Hint>Up to four for a reading group.</Field.Hint>
+  </Field>
+  <Switch name="remind" on>Remind me before it is due</Switch>
+  <div class="flex flex-wrap items-center gap-2">
+    <Dialog>
+      <Dialog.Trigger kind="primary">Borrow</Dialog.Trigger>
+      <Dialog.Content>
+        <Dialog.Title>Borrow it for three weeks?</Dialog.Title>
+        <p>It is due back on <time value="{when}" show="date" />.</p>
+        <Dialog.Footer>
+          <Dialog.Close kind="quiet">Not now</Dialog.Close>
+          <Dialog.Close kind="primary">Borrow</Dialog.Close>
+        </Dialog.Footer>
+      </Dialog.Content>
+    </Dialog>
+    <Menu>
+      <Menu.Trigger kind="icon" aria-label="More for this book" />
+      <Menu.Content label="More for this book">
+        <Menu.Item><Icon name="plus" /> Add to a list</Menu.Item>
+        <Menu.Item><Icon name="copy" /> Copy the title</Menu.Item>
+      </Menu.Content>
+    </Menu>
+  </div>
+</div>

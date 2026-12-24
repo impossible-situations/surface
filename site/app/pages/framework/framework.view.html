@@ -9,11 +9,11 @@
   </Chapter>
 
   <Chapter title="Source files" text="A page is a view, a struct for its data and an axum handler.">
-    <div class="pair"><Code name="services.view.html" text="{view}" /><div class="stack"><Code name="models.rs" text="{model}" /><Code name="serve.rs" text="{handler}" /></div></div>
+    <div class="pair"><Listing name="services.view.html" text="{view}" /><div class="stack"><Listing name="models.rs" text="{model}" /><Listing name="serve.rs" text="{handler}" /></div></div>
   </Chapter>
 
   <Chapter title="Build checks" text="The build checks markup, data, styles, accessibility and forms against each other in under a second. Each fault names its line and a fix.">
-    <Code name="cargo surface check" text="{faults}" />
+    <Listing name="cargo surface check" text="{faults}" />
     <p class="note">These also fail the build:</p>
     <ul class="refused"><li each="r in refused">{r}</li></ul>
   </Chapter>
@@ -27,7 +27,7 @@
   </Chapter>
 
   <Chapter title="Keeping pages up to date" text="Each read names the topics that would change it, and each write names the topics it changed. The framework uses those names to decide what to keep, what to read again and which open pages to update.">
-    <div class="pair"><Code name="read" text="{reads}" /><Code name="write" text="{writes}" /></div>
+    <div class="pair"><Listing name="read" text="{reads}" /><Listing name="write" text="{writes}" /></div>
     <p class="note">When two people ask for the same thing at the same moment, the server reads it once. A part of a page is read and drawn again only when one of its topics has changed. An open page marked as live updates by itself over one connection.</p>
   </Chapter>
 
@@ -44,11 +44,11 @@
       <section class="try"><Reorder name="stage" label="Stages"><Reorder.Item value="test"><Reorder.Handle label="Move Test" /> Test</Reorder.Item><Reorder.Item value="canary"><Reorder.Handle label="Move Canary" /> Canary</Reorder.Item><Reorder.Item value="live"><Reorder.Handle label="Move Live" /> Live</Reorder.Item></Reorder><p class="where">{costs.order}. Drag, or use the arrow keys on a handle.</p></section>
       <section class="try"><Tree label="Folders"><Tree.Branch label="crates" open><Tree.Leaf>view</Tree.Leaf><Tree.Leaf>server</Tree.Leaf></Tree.Branch><Tree.Branch label="kit"><Tree.Leaf>components</Tree.Leaf><Tree.Leaf>theme</Tree.Leaf></Tree.Branch></Tree><p class="where">{costs.tree}. Arrow keys open and close a branch, and typing finds a name.</p></section>
     </div>
-    <p class="acts"><a kind="plain" href="/parts">See every part</a> <a kind="plain" href="/measures#controls">Compare sizes with two libraries</a></p>
+    <p class="acts"><a kind="plain" href="/kit">See every component</a> <a kind="plain" href="/measures#controls">Compare sizes with two libraries</a></p>
   </Chapter>
 
   <Chapter title="Use with axum" text="Surface adds layers to your own router. Your routes, extractors, state and errors stay as they are, and one program can serve several surfaces.">
-    <Code name="main.rs" text="{plugs}" />
+    <Listing name="main.rs" text="{plugs}" />
   </Chapter>
 
   <Chapter title="Limits">

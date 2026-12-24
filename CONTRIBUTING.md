@@ -33,6 +33,7 @@ Each is a script that takes about a minute or less, and they use different ports
 | `upload.rs`, `upload.ts` or the signature | `tests/uploads.py` |
 | `cargo-surface`, the starter or `site/start.json` | `tests/portable.py` and `tests/start.py` |
 | `site/` | `tests/site.py` and `tests/layout.py site` |
+| A component's guide or example | `cargo test -p surface-kit` and `tests/site.py` |
 | An example | Its own `checks.py` |
 
 Before a change is done, run `tests/browser.py`, `tests/release.py`, `tests/dev.py` and `tests/layout.py`.

@@ -57,10 +57,16 @@ fn op<'d, D: serde::Deserializer<'d>>(d: D) -> Result<&'static str, D::Error> {
     OPS.into_iter().find(|o| *o == s).ok_or_else(|| serde::de::Error::custom(format!("`{s}` is not an operator")))
 }
 
+/// Every step over an expression calls itself, so this is also as deep as one can be.
+const LONG: usize = 200;
+
 fn lex(s: &str) -> R<Vec<Tok>> {
     let c: Vec<char> = s.chars().collect();
     let (mut i, mut out) = (0, vec![]);
     'n: while i < c.len() {
+        if out.len() == LONG {
+            return err("the expression is too long: work it out in the handler");
+        }
         let x = c[i];
         if x.is_whitespace() {
             i += 1;
@@ -79,7 +85,8 @@ fn lex(s: &str) -> R<Vec<Tok>> {
             while i < c.len() && c[i].is_ascii_digit() {
                 i += 1
             }
-            out.push(Tok::Int(c[a..i].iter().collect::<String>().parse().unwrap()));
+            let Ok(n) = c[a..i].iter().collect::<String>().parse() else { return err("the number is too large") };
+            out.push(Tok::Int(n));
             continue;
         }
         if x == '\'' {
@@ -96,7 +103,7 @@ fn lex(s: &str) -> R<Vec<Tok>> {
             continue;
         }
         for op in OPS {
-            if s.chars().skip(i).take(op.len()).collect::<String>() == op {
+            if op.chars().eq(c[i..].iter().take(op.len()).copied()) {
                 out.push(Tok::Op(op));
                 i += op.len();
                 continue 'n;
@@ -548,8 +555,8 @@ pub fn eval<'a>(e: &'a Expr, v: &Vars<'a>) -> V<'a> {
             }
             let (l, r) = (l.int().unwrap_or(0), r.int().unwrap_or(0));
             match *o {
-                "+" => V::Int(l + r),
-                "-" => V::Int(l - r),
+                "+" => V::Int(l.saturating_add(r)),
+                "-" => V::Int(l.saturating_sub(r)),
                 "<" => V::Bool(l < r),
                 ">" => V::Bool(l > r),
                 "<=" => V::Bool(l <= r),

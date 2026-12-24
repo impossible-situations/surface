@@ -8,3 +8,8 @@ publish.workspace = true
 
 [dependencies]
 surface.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+surface = { workspace = true, features = ["tools"] }
+serde_json.workspace = true

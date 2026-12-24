@@ -13,6 +13,12 @@ textarea.root {
   field-sizing: content;
   resize: vertical;
 }
+.root[data-kind="code"] {
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: var(--text-small);
+  white-space: pre;
+}
 .root::placeholder { color: var(--quiet); }
 .root[aria-invalid="true"] { border-color: var(--bad); }
 .root:is([type="checkbox"], [type="radio"]) {

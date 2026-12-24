@@ -1,0 +1,11 @@
+<div class="grid gap-4 p-6">
+  <form class="grid gap-4" method="post" action="/try/leave" unsaved>
+    <Field>
+      <Field.Label>Note</Field.Label>
+      <textarea name="note" rows="3"></textarea>
+      <Field.Hint>Type something, then press the link.</Field.Hint>
+    </Field>
+  </form>
+  <a href="/try/leave?again">Go to another page</a>
+</div>
+<Leave />

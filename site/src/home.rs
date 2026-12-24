@@ -237,7 +237,8 @@ fn grouped(n: u32) -> String {
     let s = n.to_string();
     s.bytes().enumerate().flat_map(|(i, b)| ((i > 0 && (s.len() - i) % 3 == 0).then_some(',')).into_iter().chain([b as char])).collect()
 }
-fn file(name: &str) -> String {
+/// How much a script weighs, or nothing when it was not weighed.
+pub fn weight(name: &str) -> String {
     MEASURES.files.get(name).map_or(String::new(), |b| size(*b))
 }
 fn lines(rows: &[Row]) -> Vec<Line> {
@@ -245,7 +246,7 @@ fn lines(rows: &[Row]) -> Vec<Line> {
         .map(|r| Line {
             name: r.name.clone(),
             text: r.text.clone(),
-            cost: if r.file.is_empty() { r.cost.clone() } else { file(&r.file) },
+            cost: if r.file.is_empty() { r.cost.clone() } else { weight(&r.file) },
             share: 0,
         })
         .collect()
@@ -254,12 +255,12 @@ fn lines(rows: &[Row]) -> Vec<Line> {
 fn home() -> HomePage {
     let most = MEASURES.pages.iter().map(Page::total).max().unwrap_or(1);
     HomePage {
-        core: file("core.js"),
+        core: weight("core.js"),
         gives: lines(&TOLD.gives),
         begin: format!("{}\n{}", install(), STEPS.make.join("\n")),
         sites: TOURS
             .iter()
-            .filter(|t| t.site != "home")
+            .filter(|t| !["home", "kit"].contains(&t.site.as_str()))
             .map(|t| {
                 let weighed = MEASURES.pages.iter().find(|p| p.site == t.site);
                 Site {
@@ -292,7 +293,7 @@ fn start() -> StartPage {
 }
 fn framework() -> FrameworkPage {
     let code = |name: &str| TOLD.code[name].join("\n");
-    let script = |name: &str| format!("{} of script", file(name));
+    let script = |name: &str| format!("{} of script", weight(name));
     FrameworkPage {
         costs: Costs {
             choice: "No script".into(),
@@ -337,7 +338,7 @@ fn measures() -> MeasuresPage {
         .collect();
     let theirs = |b: u32| if b == 0 { "Not in it".into() } else { size(b) };
     MeasuresPage {
-        kit: TOLD.kit.iter().map(|c| Beside { name: c.name.clone(), here: if c.file.is_empty() { "No script".into() } else { file(&c.file) }, base: theirs(c.base), ui: theirs(c.ui) }).collect(),
+        kit: TOLD.kit.iter().map(|c| Beside { name: c.name.clone(), here: if c.file.is_empty() { "No script".into() } else { weight(&c.file) }, base: theirs(c.base), ui: theirs(c.ui) }).collect(),
         first: "The compressed size of the first page of each section, with an empty cache and before any interaction. The bar at the foot of the page is left out.".into(),
         whole: size(whole), pieces, modules: lines(&TOLD.modules),
         sites: MEASURES.pages.iter().map(|p| {
@@ -397,7 +398,7 @@ pub fn app() -> App {
                 "/hello",
                 get(|ask: Ask| async move {
                     ask.answer()
-                        .region("hello", &ask.view("hello", &Hello { at: view::reader::Reader::now(), patch: file("patch.js") }))
+                        .region("hello", &ask.view("hello", &Hello { at: view::reader::Reader::now(), patch: weight("patch.js") }))
                         .send()
                 }),
             )

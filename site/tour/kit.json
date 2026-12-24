@@ -1,0 +1,56 @@
+{
+  "site": "kit",
+  "name": "Kit",
+  "about": "Every component: when to use it, what it takes and an example to change",
+  "href": "/kit",
+  "from": "In crates/surface-kit/, with its pages in site/kit/.",
+  "unlocks": ["Views written by someone else are checked and drawn while the program runs, with no rebuild"],
+  "stops": [
+    {
+      "path": "/kit",
+      "name": "Kit",
+      "about": "The components, by what they are for.",
+      "notes": [
+        {
+          "title": "The editor",
+          "text": "The form is a draft, so it is posted in each pause in the typing. The server reads the markup as it would a theme, and the answer replaces one element.",
+          "code": "Theme::read(&ask.surface.offer(), own, \"example\")"
+        },
+        {
+          "title": "What an edit may do",
+          "text": "An edit cannot add a script or a handler, and there is a limit on its size and on the work it can cause. Nothing is stored."
+        }
+      ]
+    },
+    {
+      "path": "/kit/*",
+      "href": "/kit/dialog",
+      "name": "One component",
+      "about": "When to use it, what to use instead, its keys and what it takes.",
+      "notes": [
+        {
+          "title": "One source",
+          "text": "The page and the command read the same two files beside the component, so people and agents are told the same.",
+          "code": "cargo surface parts dialog"
+        },
+        {
+          "title": "Checked examples",
+          "text": "With this setting each example is a view of the app, so the build checks it like any page.",
+          "code": "\"examples\": true"
+        }
+      ]
+    },
+    {
+      "path": "/kit/your-own",
+      "name": "Make it your own",
+      "about": "Setting tokens, changing a component and writing one.",
+      "notes": [
+        {
+          "title": "Also a skill",
+          "text": "This page is drawn from the skill that the command writes into a project.",
+          "code": "cargo surface skill"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+.root {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  min-inline-size: 0;
+  min-block-size: var(--size-label);
+  padding: var(--space-6);
+  border: 2px solid var(--ink);
+  background: var(--ground);
+}
+.root[data-wrong="true"] { border-color: var(--bad); }
+.shown { min-inline-size: 0; }
+.made {
+  color: var(--quiet);
+  font-size: var(--text-small);
+}
+.faults {
+  display: grid;
+  gap: var(--space-4);
+}
+.fault {
+  display: grid;
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+}
+.help { color: var(--quiet); }

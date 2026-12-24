@@ -4,6 +4,7 @@ island("one-code", (host, parts, signal) => {
   const input = parts.input as HTMLInputElement;
   const whole = () => input.value.length === input.maxLength;
   let sent = "";
+  if (/\D/.test(input.value)) input.value = input.value.replace(/\D/g, "");
   input.addEventListener("beforeinput", (event) => {
     if (event.data && event.inputType === "insertText" && /\D/.test(event.data)) event.preventDefault();
   }, { signal });

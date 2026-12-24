@@ -51,6 +51,9 @@ export const layout = (win: Window & typeof globalThis, within: ParentNode = win
     return [...boxes].some(([other, b]) => other !== el && !el.contains(other) && !other.contains(el) && Math.hypot(Math.max(b.left - x, 0, x - b.right), Math.max(b.top - y, 0, y - b.bottom)) < LEAST / 2);
   };
 
+  /** Two ranges on one line take a press on their thumbs alone, so the middle of one says nothing. */
+  const byThumb = (el: Element) => el.matches("input[type=range]") && win.getComputedStyle(el).pointerEvents === "none";
+
   for (const el of targets) {
     if (move) bring(win, el);
     const box = showing(win, el);
@@ -58,7 +61,7 @@ export const layout = (win: Window & typeof globalThis, within: ParentNode = win
     if (!box.scrolls) {
       if (box.right - box.left < 1 || box.bottom - box.top < 1) say("cut", el, "nothing of it shows");
       else if (x < 0 || x > win.innerWidth) say("outside", el, `it is past the edge of the page, at ${Math.round(x)} of ${win.innerWidth}`);
-      else if (y >= 0 && y <= win.innerHeight) {
+      else if (y >= 0 && y <= win.innerHeight && !byThumb(el)) {
         const top = doc.elementFromPoint(x, y);
         if (top && !el.contains(top) && !top.contains(el) && !(top.closest("label") as HTMLLabelElement | null)?.control?.isSameNode(el)) say("covered", el, `${called(top)} is on top of it`);
       }

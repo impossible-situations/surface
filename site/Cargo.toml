@@ -11,7 +11,7 @@ surface = { workspace = true, features = ["tools"] }
 surface-kit.workspace = true
 workshop = { path = "../examples/workshop" }
 pressure = { path = "../tests/apps/pressure" }
-workbench = { path = "../tests/apps/workbench" }
 axum.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tokio.workspace = true

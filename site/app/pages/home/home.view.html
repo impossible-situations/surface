@@ -2,7 +2,7 @@
   <div class="first">
     <Opening>
       <Opening.Title>A page framework for Rust services</Opening.Title>
-      <Opening.Text>Surface checks views when you build and draws them on the server. The browser gets HTML, one stylesheet and a {core} script. Other scripts load when someone uses the part that needs them.</Opening.Text>
+      <Opening.Text>Surface checks views when you build and draws them on the server. The browser gets HTML, one stylesheet and a {core} script. Most other scripts load when someone uses the part that needs them.</Opening.Text>
       <p class="acts"><a kind="primary" href="/start">Get started</a> <a kind="plain" href="/framework">How it works</a></p>
     </Opening>
 
@@ -30,11 +30,31 @@
     <dl class="gives"><div each="g in gives" class="give"><dt class="what">{g.name}</dt><dd>{g.text}</dd></div></dl>
   </Chapter>
 
-  <Chapter title="Start an app" text="The new app has two pages, two forms and a guide for coding agents.">
-    <div class="begin"><Code name="Terminal" text="{begin}" wrap="{true}" /><p class="acts"><a kind="plain" href="/start#by-hand">Follow the steps</a> <a kind="plain" href="/start#agent">Give it to an agent</a></p></div>
+  <Chapter id="kit" title="Kit" text="Components to use as they are, or to copy into an app and change. These have this site’s own colours and sizes, set with tokens.">
+    <div class="kit">
+      <section class="sample"><h3><a class="part" href="/kit/date-range">Dates</a></h3><DateRange start="2027-03-04" end="2027-03-11" today="2027-03-02" /></section>
+      <section class="sample">
+        <h3><a class="part" href="/kit/picker">Picking from a list</a></h3>
+        <Field><Field.Label>Readers</Field.Label><Picker name="readers" many><Picker.Chosen><Picker.Choice value="ana" words="Ana Ruiz" /></Picker.Chosen><Picker.Input placeholder="Type a name" /><Picker.List label="People"><Picker.Option value="ana" words="Ana Ruiz" /><Picker.Option value="ben" words="Ben Okafor" /><Picker.Option value="chloe" words="Chloé Martin" /><Picker.Option value="dev" words="Dev Shah" /></Picker.List></Picker></Field>
+        <Field><Field.Label>Copies</Field.Label><NumberField name="copies" value="3" min="0" max="50" /></Field>
+        <Slider label="Pages" max="{900}" from="{100}" to="{450}"><Slider.Thumb name="least" value="{100}" label="Fewest pages" step="50" /><Slider.Thumb name="most" value="{450}" label="Most pages" step="50" /></Slider>
+        <Switch name="remind" on>Remind me before a book is due</Switch>
+      </section>
+      <section class="sample">
+        <h3><a class="part" href="/kit/reorder">Putting in order</a></h3>
+        <Reorder name="shelf" label="Reading order"><Reorder.Item value="tides"><Reorder.Handle label="Move The Tide Tables" /> The Tide Tables</Reorder.Item><Reorder.Item value="orchard"><Reorder.Handle label="Move A Small Orchard" /> A Small Orchard</Reorder.Item><Reorder.Item value="letters"><Reorder.Handle label="Move Letters from the Coast" /> Letters from the Coast</Reorder.Item></Reorder>
+        <h3><a class="part" href="/kit/tree">Things inside things</a></h3>
+        <Tree label="Shelves"><Tree.Branch label="Harbour" open><Tree.Leaf>The Tide Tables</Tree.Leaf><Tree.Leaf>Snow Diaries</Tree.Leaf></Tree.Branch><Tree.Branch label="Hillside"><Tree.Leaf>A Small Orchard</Tree.Leaf></Tree.Branch></Tree>
+      </section>
+    </div>
+    <p class="acts"><a kind="primary" href="/kit">See every component</a> <a kind="plain" href="/kit#try">Change one and break it</a> <a kind="plain" href="/kit/your-own">Make it your own</a></p>
   </Chapter>
 
-  <Chapter id="sites" title="Examples" text="Workshop is an app with invented content. Pressure and Workbench test the framework and the kit. The bar at the foot of each page moves between them and explains the page you are on.">
+  <Chapter title="Start an app" text="The new app has two pages, two forms and a guide for coding agents.">
+    <div class="begin"><Listing name="Terminal" text="{begin}" wrap="{true}" /><p class="acts"><a kind="plain" href="/start#by-hand">Follow the steps</a> <a kind="plain" href="/start#agent">Give it to an agent</a></p></div>
+  </Chapter>
+
+  <Chapter id="sites" title="Examples" text="Workshop is an app with invented content. Pressure tests live pages, large tables and slow connections. The bar at the foot of each page moves between them and explains the page you are on.">
     <ol class="sites">
       <li each="s in sites" class="site">
         <a class="name" href="{s.href}">{s.name}</a>

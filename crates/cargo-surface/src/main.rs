@@ -10,6 +10,7 @@ const FROM: &str = env!("CARGO_PKG_REPOSITORY");
 /// The program leaves with this when its Rust has changed and it has to be compiled again.
 const AGAIN: i32 = 75;
 const SKILL: &str = include_str!("../skill/SKILL.md");
+const KIT: &str = include_str!("../skill/kit/SKILL.md");
 const FILES: [(&str, &str); 13] = [
     ("Cargo.toml", include_str!("../template/manifest.toml")),
     (".gitignore", include_str!("../template/ignore")),
@@ -35,8 +36,9 @@ const HELP: &str = "Starts, runs and checks a Surface app
   cargo surface build            makes a release
   cargo surface serve            runs the last release
   cargo surface parts | styles   lists the components, or the classes
+  cargo surface parts <name>     says when to use a component, what it takes, and shows an example
   cargo surface add <component>  copies one of the kit's components into the app
-  cargo surface skill [folder]   writes a skill for coding agents, in .claude/skills unless told
+  cargo surface skill [folder]   writes two skills for coding agents, in .claude/skills unless told
 
   -p <package>                   names the app, in a workspace that has several
 
@@ -119,8 +121,8 @@ fn new(args: &[String]) -> Result<(), String> {
         None => Ok(format!("{{ git = \"{FROM}\", tag = \"v{}\" }}", env!("CARGO_PKG_VERSION"))),
     };
     let (surface, kit) = (from("surface")?, from("surface-kit")?);
-    let guide = SKILL.splitn(3, "---\n").nth(2).unwrap_or(SKILL).trim_start();
-    for (file, text) in FILES.into_iter().chain([("AGENTS.md", guide)]) {
+    let guide = |skill: &'static str| skill.splitn(3, "---\n").nth(2).unwrap_or(skill).trim_start();
+    for (file, text) in FILES.into_iter().chain([("AGENTS.md", guide(SKILL)), ("KIT.md", guide(KIT))]) {
         let to = at.join(file);
         std::fs::create_dir_all(to.parent().unwrap())
             .and_then(|_| std::fs::write(&to, text.replace("{{name}}", called).replace("{{surface}}", &surface).replace("{{kit}}", &kit)))
@@ -131,9 +133,13 @@ fn new(args: &[String]) -> Result<(), String> {
 }
 
 fn skill(folder: &str) -> Result<(), String> {
-    let to = Path::new(folder).join("surface/SKILL.md");
-    std::fs::create_dir_all(to.parent().unwrap()).and_then(|_| std::fs::write(&to, SKILL)).map_err(|e| format!("{}: {e}", to.display()))?;
-    println!("wrote {}", to.display());
+    for (name, text) in [("surface", SKILL), ("surface-kit", KIT)] {
+        let to = Path::new(folder).join(name).join("SKILL.md");
+        std::fs::create_dir_all(to.parent().unwrap())
+            .and_then(|_| std::fs::write(&to, text))
+            .map_err(|e| format!("{}: {e}", to.display()))?;
+        println!("wrote {}", to.display())
+    }
     Ok(())
 }
 

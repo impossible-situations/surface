@@ -45,7 +45,7 @@ fn theme(ask: &Ask) -> Result<Arc<Theme>, Response> {
     {
         return Ok(t.clone());
     }
-    let made = Theme::read(ask.surface.theme_parts(), own.clone(), "product", &ask.surface.files())
+    let made = Theme::read(&ask.surface.offer(), own.clone(), "product")
         .map_err(|f| (StatusCode::UNPROCESSABLE_ENTITY, f.iter().map(|x| format!("{x}\n")).collect::<String>()).into_response())?;
     Ok(kept.insert((own, Arc::new(made))).1.clone())
 }

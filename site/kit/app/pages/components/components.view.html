@@ -1,0 +1,15 @@
+<Shown at="kit">
+  <Opening>
+    <Opening.Title>Kit</Opening.Title>
+    <Opening.Text>{count} components to use as they are, or to copy into your app and change. Each has a page that says when to use it.</Opening.Text>
+    <p class="acts"><a kind="primary" href="/kit/your-own">Make it your own</a> <a kind="plain" href="/kit/classes">Layout classes</a> <a kind="plain" href="/kit?_format=md">Read it as markdown</a></p>
+  </Opening>
+
+  <Chapter id="try" title="Try to break it" text="The server checks this markup as the build does, then draws it or says what is wrong. Set a tone to purple, misspell a component, or take out a label.">
+    <Trial action="/kit" source="{source}" shown="{tried.shown}" wrong="{tried.wrong}" more="{tried.more}" made="{tried.made}" />
+  </Chapter>
+
+  <Chapter each="g in groups" title="{g.name}">
+    <dl class="items"><div each="i in g.items" class="item"><dt><a class="name" href="/kit/{i.stem}">{i.name}</a></dt><dd>For {i.when}.</dd></div></dl>
+  </Chapter>
+</Shown>

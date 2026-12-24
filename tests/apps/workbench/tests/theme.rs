@@ -1,5 +1,5 @@
 use std::{path::PathBuf, time::Instant};
-use surface::theme::{Theme, folder};
+use surface::theme::{Offer, Theme, folder};
 use surface::view::{Moment, reader::Reader};
 
 fn reader() -> Reader {
@@ -12,7 +12,7 @@ fn own() -> Vec<(String, String)> {
     folder(root().join("themes/harbour").to_str().unwrap()).unwrap()
 }
 fn read(own: Vec<(String, String)>) -> Result<Theme, String> {
-    Theme::read(&[surface_kit::KIT.at.into()], own, "product", &Default::default())
+    Theme::read(&Offer { parts: vec![surface_kit::KIT.at.into()], ..Default::default() }, own, "product")
         .map_err(|f| f.iter().map(|x| format!("{x}\n")).collect())
 }
 fn with(file: &str, a: &str, b: &str) -> Vec<(String, String)> {

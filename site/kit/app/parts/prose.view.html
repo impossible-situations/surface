@@ -1,0 +1,9 @@
+<div class="root">
+  <group each="b in blocks">
+    <h2 if="b.title != ''" class="title">{b.title}</h2>
+    <Said if="!b.words.is_empty()" words="{b.words}" />
+    <ul if="!b.points.is_empty()" class="points"><li each="p in b.points"><Said words="{p.words}" /></li></ul>
+    <ol if="!b.steps.is_empty()" class="steps"><li each="p in b.steps"><Said words="{p.words}" /></li></ol>
+    <Listing if="b.code != ''" name="{b.name}" text="{b.code}" />
+  </group>
+</div>

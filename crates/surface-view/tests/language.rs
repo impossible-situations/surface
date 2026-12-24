@@ -124,6 +124,12 @@ fn a_mistake_in_markup_is_refused() {
     refuses("<form filter><button>x</button></form>", "needs the `filter` module");
 }
 #[test]
+fn what_would_end_a_paragraph_is_refused_inside_one() {
+    refuses("<p>a <span><div>b</div></span></p>", "a browser ends the <p> where this <div> starts");
+    refuses("<p>\n  <Dialog><Dialog.Content><Dialog.Title>T</Dialog.Title></Dialog.Content></Dialog>\n</p>", "page.view.html:2:");
+    assert!(plan("<div><p>a <em>b</em></p><div>c</div></div>").is_ok());
+}
+#[test]
 fn what_has_no_name_is_found_where_the_page_wrote_it() {
     refuses("<Dialog>\n  <p>x</p>\n  <input name=\"q\">\n</Dialog>", "page.view.html:3:3");
     refuses("<Dialog>\n  <Item><Icon name=\"x\" /></Item>\n</Dialog>", "page.view.html:2:3");

@@ -27,11 +27,12 @@ The new app is a reading list with two pages and two forms. Read `src/main.rs`, 
 | `cargo surface dev` | Runs the app on port 4400 and updates the open page when a file is saved |
 | `cargo surface check` | Reads every view, and names the file, line and fix for each fault |
 | `cargo surface parts` | Lists the components, and what each one takes |
+| `cargo surface parts dialog` | Says when to use one, its keys and what it takes, with an example |
 | `cargo surface styles` | Lists the classes |
 | `cargo surface add dialog` | Copies a component from the kit into the app, where it can be changed |
 | `cargo surface build` | Makes a release, which `cargo surface serve` runs |
 
-Run `parts` before writing a component, because the kit may have it.
+Run `parts` before writing a component, because the kit may have it. To choose, restyle, change or write a component, follow `KIT.md` in a new app, or the `surface-kit` skill.
 
 ## Adding a page
 

@@ -8,7 +8,8 @@
   <input if="kind == 'bare' || type == 'hidden'" type="{type}" id="{given.id ? id : ''}">
 </part>
 
-<part name="textarea" reads="Field">
+<part name="textarea" reads="Field" about="several lines of text; kind=&quot;code&quot; keeps lines as they are, in a fixed-width face">
+  <param name="kind" values="words code" default="words">
   <param name="id" default="{Field.id}">
-  <textarea class="root" id="{id}" aria-describedby="{Field.about}" aria-invalid="{Field.error != ''}"><children /></textarea>
+  <textarea class="root" data-kind="{kind}" id="{id}" aria-describedby="{Field.about}" aria-invalid="{Field.error != ''}"><children /></textarea>
 </part>

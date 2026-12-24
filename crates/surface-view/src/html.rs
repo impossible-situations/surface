@@ -36,17 +36,21 @@ impl El {
 use crate::ir::VOID;
 const DECLARES: &[&str] = &["param", "let"];
 
+/// Reading a view calls itself for each level, so one that went on for ever would take the server with it.
+const DEEP: usize = 60;
+
 struct Src<'a> {
     s: &'a [u8],
     t: &'a str,
     i: usize,
     raw: bool,
+    depth: usize,
 }
 type R<T> = Result<T, (Pos, String)>;
 
 /// `raw` keeps white space as written, which markdown depends on.
 pub fn parse(t: &str, raw: bool) -> R<Vec<Node>> {
-    let mut p = Src { s: t.as_bytes(), t, i: 0, raw };
+    let mut p = Src { s: t.as_bytes(), t, i: 0, raw, depth: 0 };
     let n = p.nodes(None)?;
     if p.i < p.s.len() {
         return Err((p.at(p.i), "this closing tag opens nothing".into()));
@@ -224,7 +228,12 @@ impl Src<'_> {
             vec![]
         } else {
             self.line(start);
+            if self.depth == DEEP {
+                return Err((self.at(start), format!("<{tag}> is inside {DEEP} others, which is as deep as a view goes")));
+            }
+            self.depth += 1;
             let k = self.nodes(Some((&tag, start)))?;
+            self.depth -= 1;
             let c = self.i;
             self.i += 2;
             let t = self.word();
@@ -232,6 +241,9 @@ impl Src<'_> {
                 return Err((self.at(c), format!("</{t}> closes <{tag}>, opened at line {}", self.at(start).line)));
             }
             self.space();
+            if self.s.get(self.i) != Some(&b'>') {
+                return Err((self.at(c), format!("</{t}> needs its `>`")));
+            }
             self.i += 1;
             self.line(c);
             k

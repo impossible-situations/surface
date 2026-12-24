@@ -126,6 +126,7 @@ struct Inner {
     among: bool,
     frame: Option<Framing>,
     leads: Vec<String>,
+    #[cfg(feature = "tools")]
     parts: Vec<PathBuf>,
     remembers: Option<(String, String)>,
 }
@@ -161,11 +162,11 @@ impl Surface {
         changes.follow();
         // Making everything twice is for tests, so a release has no way to be asked for it.
         let proofs = (cfg!(feature = "tools") && std::env::var_os("SURFACE_PROVE").is_some()).then(Mutex::default);
-        let parts = config.themes.iter().map(|t| p.at(t)).collect();
         Surface(Arc::new(Inner {
             remembers: config.remembers.script(),
             shown: Mutex::default(),
-            parts,
+            #[cfg(feature = "tools")]
+            parts: config.themes.iter().map(|t| p.at(t)).collect(),
             at: settings.at,
             among: settings.among,
             frame: settings.frame,
@@ -294,8 +295,10 @@ impl Surface {
     pub fn files(&self) -> std::collections::BTreeMap<String, String> {
         self.now().release.files.clone()
     }
-    pub fn theme_parts(&self) -> &[PathBuf] {
-        &self.0.parts
+    /// What a view written by someone else, and read while the app runs, may use.
+    #[cfg(feature = "tools")]
+    pub fn offer(&self) -> crate::theme::Offer {
+        crate::theme::Offer { parts: self.0.parts.clone(), assets: self.files(), modules: crate::check::modules(&self.0.config) }
     }
     /// These have just changed, for work that no request asked for. A handler says it with `ask.changed`.
     pub async fn changed(&self, topics: impl IntoIterator<Item = impl Display>) {

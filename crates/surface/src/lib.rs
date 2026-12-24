@@ -10,6 +10,8 @@ mod cli;
 mod dev;
 mod draw;
 pub mod feed;
+#[cfg(feature = "tools")]
+pub mod guide;
 mod held;
 pub mod http;
 mod kept;
@@ -218,6 +220,9 @@ pub struct Config {
     pub styles: Vec<String>,
     #[serde(default)]
     pub remembers: remembers::Remembers,
+    /// Whether each component's example is a view of this app.
+    #[serde(default)]
+    pub examples: bool,
 }
 #[derive(Deserialize, serde::Serialize, Clone, Default)]
 pub struct Layout {

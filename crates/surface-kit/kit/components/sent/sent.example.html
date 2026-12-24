@@ -1,0 +1,10 @@
+<form class="grid gap-3" method="post" action="/try/file" enctype="multipart/form-data">
+  <Field>
+    <Field.Label>Photo of the cover</Field.Label>
+    <input type="file" name="cover" accept="image/jpeg,image/png" data-most="2000000">
+    <Field.Hint>Up to 2 MB. This page counts the file and does not keep it.</Field.Hint>
+  </Field>
+  <Sent />
+  <div><button type="submit">Send</button></div>
+  <p id="arrived" role="status"></p>
+</form>

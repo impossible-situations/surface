@@ -15,6 +15,23 @@ Each can be used without the ones after it.
 
 `sources` in `surface.json` lists the folders an app reads, in order. A component in a later folder replaces the earlier one whole. `tokens.css`, `base.css`, `reset.css` and `icons.svg` add up instead, so an app sets a token by declaring it again. `faces.css` names the typefaces, and the last one is used whole. Each page asks for the first file in it straight away, so put the face most text is in first. `favicon.svg` is the icon for the browser's tab. `@kit` and `@blocks` name the folders that `App::library` was given. An app can list them, copy single components out of them with `add`, or do without them.
 
+## A component's guide
+
+`<name>.guide.md` beside a component says when to use it, what to use instead and which keys it answers. `<name>.example.html` is an example. `cargo surface parts dialog` prints both with everything the component takes, and the site draws its kit pages from the same files. An app's own components can have them too.
+
+```
+---
+group: Over the page
+when: a question or a short task that has to be finished before going on
+---
+## Choose something else
+- A list of actions: `<Menu>`.
+```
+
+`fills: page` marks one that needs a page to itself. With `"examples": true` in `surface.json`, each example is also a view of the app, named after its file as in `dialog-example`, and is checked like any other.
+
+`cargo surface add dialog` copies a component from the kit or the blocks. `crates/cargo-surface/skill/kit/SKILL.md` covers changing one and writing one.
+
 ## Choosing a control
 
 HTML comes first. A choice from a short list is `<select>`, a fold is `<Fold>`, and neither has a script. The kit adds one where the browsers have no answer, or do not agree:

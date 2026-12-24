@@ -26,6 +26,22 @@
   font-size: var(--text-lead);
   font-weight: 700;
 }
+.kit {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--size-half)), 1fr));
+  align-items: start;
+  gap: var(--space-6);
+}
+.sample {
+  display: grid;
+  gap: var(--space-4);
+  min-inline-size: 0;
+  padding: var(--space-6);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--ground);
+}
+.part { color: var(--ink); }
 .begin {
   display: grid;
   gap: var(--space-4);

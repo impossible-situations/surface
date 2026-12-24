@@ -1,0 +1,47 @@
+<Shown at="kit">
+  <Opening>
+    <Opening.Title>Layout classes</Opening.Title>
+    <Opening.Text>These arrange things in a view. For anything else, write a class in the stylesheet beside the view.</Opening.Text>
+    <p><a kind="plain" href="/kit">All components</a></p>
+  </Opening>
+  <Chapter title="Arrange">
+    <dl class="rows">
+      <div class="row"><dt class="name">flex</dt><dd>Puts things in a row</dd><dd aria-hidden="true"><div class="flex"><span class="box"></span><span class="box"></span><span class="box"></span></div></dd></div>
+      <div class="row"><dt class="name">grid</dt><dd>Puts things in a column, each as wide as the place allows</dd><dd aria-hidden="true"><div class="grid"><span class="box"></span><span class="box"></span></div></dd></div>
+      <div class="row"><dt class="name">flex-wrap</dt><dd>Lets a row go on to another line</dd><dd aria-hidden="true"><div class="flex flex-wrap"><span class="box"></span><span class="box"></span><span class="box"></span></div></dd></div>
+      <div class="row"><dt class="name">flex-col</dt><dd>Turns a row into a column</dd><dd aria-hidden="true"><div class="flex flex-col"><span class="box"></span><span class="box"></span></div></dd></div>
+      <div class="row"><dt class="name">items-center</dt><dd>Lines a row up by its middle</dd><dd aria-hidden="true"><div class="flex items-center"><span class="box"></span><span class="tall"></span><span class="box"></span></div></dd></div>
+      <div class="row"><dt class="name">items-end</dt><dd>Lines a row up by its foot</dd><dd aria-hidden="true"><div class="flex items-end"><span class="box"></span><span class="tall"></span><span class="box"></span></div></dd></div>
+      <div class="row"><dt class="name">justify-between</dt><dd>Puts the space of a row between its things</dd><dd aria-hidden="true"><div class="flex justify-between"><span class="box"></span><span class="box"></span><span class="box"></span></div></dd></div>
+      <div class="row"><dt class="name">grow</dt><dd>Lets one thing in a row take what room is left</dd><dd aria-hidden="true"><div class="flex"><span class="box"></span><span class="grow"><span class="wide"></span></span><span class="box"></span></div></dd></div>
+    </dl>
+  </Chapter>
+  <Chapter title="Space" text="The number is a token, so gap-4 is var(--space-4). They follow the app when it sets its own.">
+    <dl class="rows">
+      <div class="row"><dt class="name">gap-1</dt><dd>Between the things in a row or a grid</dd><dd aria-hidden="true"><div class="flex gap-1"><span class="box"></span><span class="box"></span><span class="box"></span></div></dd></div>
+      <div class="row"><dt class="name">gap-2</dt><dd>Between the things in a row or a grid</dd><dd aria-hidden="true"><div class="flex gap-2"><span class="box"></span><span class="box"></span><span class="box"></span></div></dd></div>
+      <div class="row"><dt class="name">gap-3</dt><dd>Between the things in a row or a grid</dd><dd aria-hidden="true"><div class="flex gap-3"><span class="box"></span><span class="box"></span><span class="box"></span></div></dd></div>
+      <div class="row"><dt class="name">gap-4</dt><dd>Between the things in a row or a grid</dd><dd aria-hidden="true"><div class="flex gap-4"><span class="box"></span><span class="box"></span><span class="box"></span></div></dd></div>
+      <div class="row"><dt class="name">gap-6</dt><dd>Between the things in a row or a grid</dd><dd aria-hidden="true"><div class="flex gap-6"><span class="box"></span><span class="box"></span><span class="box"></span></div></dd></div>
+      <div class="row"><dt class="name">gap-8</dt><dd>Between the things in a row or a grid</dd><dd aria-hidden="true"><div class="flex gap-8"><span class="box"></span><span class="box"></span><span class="box"></span></div></dd></div>
+      <div class="row"><dt class="name">p-1</dt><dd>Inside, on every side</dd><dd aria-hidden="true"><div class="edge"><div class="p-1"><span class="wide"></span></div></div></dd></div>
+      <div class="row"><dt class="name">p-2</dt><dd>Inside, on every side</dd><dd aria-hidden="true"><div class="edge"><div class="p-2"><span class="wide"></span></div></div></dd></div>
+      <div class="row"><dt class="name">p-3</dt><dd>Inside, on every side</dd><dd aria-hidden="true"><div class="edge"><div class="p-3"><span class="wide"></span></div></div></dd></div>
+      <div class="row"><dt class="name">p-4</dt><dd>Inside, on every side</dd><dd aria-hidden="true"><div class="edge"><div class="p-4"><span class="wide"></span></div></div></dd></div>
+      <div class="row"><dt class="name">p-6</dt><dd>Inside, on every side</dd><dd aria-hidden="true"><div class="edge"><div class="p-6"><span class="wide"></span></div></div></dd></div>
+      <div class="row"><dt class="name">p-8</dt><dd>Inside, on every side</dd><dd aria-hidden="true"><div class="edge"><div class="p-8"><span class="wide"></span></div></div></dd></div>
+      <div class="row"><dt class="name">mt-1</dt><dd>Above</dd><dd aria-hidden="true"><div class="edge"><div class="mt-1"><span class="wide"></span></div></div></dd></div>
+      <div class="row"><dt class="name">mt-2</dt><dd>Above</dd><dd aria-hidden="true"><div class="edge"><div class="mt-2"><span class="wide"></span></div></div></dd></div>
+      <div class="row"><dt class="name">mt-3</dt><dd>Above</dd><dd aria-hidden="true"><div class="edge"><div class="mt-3"><span class="wide"></span></div></div></dd></div>
+      <div class="row"><dt class="name">mt-4</dt><dd>Above</dd><dd aria-hidden="true"><div class="edge"><div class="mt-4"><span class="wide"></span></div></div></dd></div>
+      <div class="row"><dt class="name">mt-6</dt><dd>Above</dd><dd aria-hidden="true"><div class="edge"><div class="mt-6"><span class="wide"></span></div></div></dd></div>
+      <div class="row"><dt class="name">mt-8</dt><dd>Above</dd><dd aria-hidden="true"><div class="edge"><div class="mt-8"><span class="wide"></span></div></div></dd></div>
+      <div class="row"><dt class="name">mb-1</dt><dd>Below</dd><dd aria-hidden="true"><div class="edge"><div class="mb-1"><span class="wide"></span></div></div></dd></div>
+      <div class="row"><dt class="name">mb-2</dt><dd>Below</dd><dd aria-hidden="true"><div class="edge"><div class="mb-2"><span class="wide"></span></div></div></dd></div>
+      <div class="row"><dt class="name">mb-3</dt><dd>Below</dd><dd aria-hidden="true"><div class="edge"><div class="mb-3"><span class="wide"></span></div></div></dd></div>
+      <div class="row"><dt class="name">mb-4</dt><dd>Below</dd><dd aria-hidden="true"><div class="edge"><div class="mb-4"><span class="wide"></span></div></div></dd></div>
+      <div class="row"><dt class="name">mb-6</dt><dd>Below</dd><dd aria-hidden="true"><div class="edge"><div class="mb-6"><span class="wide"></span></div></div></dd></div>
+      <div class="row"><dt class="name">mb-8</dt><dd>Below</dd><dd aria-hidden="true"><div class="edge"><div class="mb-8"><span class="wide"></span></div></div></dd></div>
+    </dl>
+  </Chapter>
+</Shown>

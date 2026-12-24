@@ -1,0 +1,22 @@
+<div class="grid gap-4">
+  <Field>
+    <Field.Label>Chosen by</Field.Label>
+    <Picker name="owner">
+      <Picker.Input value="ana" words="Ana Ruiz" />
+      <Picker.List label="People">
+        <Picker.Option value="ana" words="Ana Ruiz" />
+        <Picker.Option value="ben" words="Ben Okafor" />
+        <Picker.Option value="chloe" words="Chloé Martin" />
+      </Picker.List>
+    </Picker>
+  </Field>
+  <Field>
+    <Field.Label>Readers</Field.Label>
+    <Picker id="readers" name="readers" from="/try/people" many>
+      <Picker.Chosen><Picker.Choice value="ana" words="Ana Ruiz" /></Picker.Chosen>
+      <Picker.Input placeholder="Type a name" />
+      <Picker.List label="People" />
+    </Picker>
+    <Field.Hint>The server answers as you type.</Field.Hint>
+  </Field>
+</div>

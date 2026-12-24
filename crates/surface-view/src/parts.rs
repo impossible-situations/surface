@@ -334,6 +334,7 @@ const EVERY: &[&str] = &[
     "autofocus",
     "translate",
     "spellcheck",
+    "autocapitalize",
     "enterkeyhint",
     "inputmode",
     "draggable",

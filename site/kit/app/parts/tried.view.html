@@ -1,0 +1,14 @@
+<part name="Tried" about="what became of someone's markup: what it draws, or why it was refused">
+  <param name="shown" takes="view">
+  <param name="wrong" takes="list">
+  <param name="more" takes="number">
+  <param name="made" default="">
+  <div id="tried" class="root" data-wrong="{!wrong.is_empty()}" aria-live="polite">
+    <div if="wrong.is_empty()" class="shown">{shown}</div>
+    <p if="wrong.is_empty() && made != ''" class="made">Checked and drawn in {made}.</p>
+    <ol if="!wrong.is_empty()" class="faults">
+      <li each="w in wrong" class="fault"><strong>Line {w.at}</strong> <span>{w.text}</span><span if="w.help != ''" class="help">{w.help}</span></li>
+    </ol>
+    <p if="more > 0" class="made">and {more.count('more fault', 'more faults')}.</p>
+  </div>
+</part>
