@@ -332,6 +332,25 @@ fn an_entity_is_the_character_it_stands_for() {
     refuses("<p>&#123;name}</p>", "write the character itself");
 }
 #[test]
+fn a_mistake_in_a_stylesheet_is_refused() {
+    let read = |css: &str| {
+        let page = [("page.view.html", "<p class=\"root\">x</p>"), ("page.css", css)];
+        Set::read(&files(&page), &[]).map(|_| ()).map_err(|f| f[0].to_string())
+    };
+    assert_eq!(read(".root { padding: var(--space-1); }"), Ok(()));
+    for (css, says) in [
+        (".root button { margin: 0; }", "reaches into <button>"),
+        ("#root { margin: 0; }", "an id selector outranks"),
+        (".root { margin: 0; } .root { padding: 0; }", "`.root` is written twice"),
+        (".root { padding: var(--space-3); }", "there is no token `--space-3`"),
+        (".root { color: red; }", "a colour is written here"),
+        (".root { padding: 13px; }", "the length `13px` is off the scale"),
+        (".root { margin-inline: 0; margin: 0; }", "`margin` undoes the `margin-inline` above it"),
+    ] {
+        assert!(read(css).is_err_and(|e| e.contains(says)), "{css} said {:?}", read(css))
+    }
+}
+#[test]
 fn a_letter_has_nothing_left_to_look_up() {
     let set = Set::read(&files(&[
         ("tokens.css", ":root { --space-1: 1px; --hue: 158; --ink: light-dark(oklch(0.25 0.02 var(--hue)), white); --gap: 1.5rem; } :root[data-scheme=\"dark\"] { --ink: red; }"),
