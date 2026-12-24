@@ -14,6 +14,7 @@ It opens on <http://127.0.0.1:4400>, and `PORT=4500 cargo surface dev` moves it.
 | `app/theme/tokens.css` | Colours and sizes, set over the kit's |
 | `surface.json` | Where views come from, and how dates and numbers print |
 | `AGENTS.md` | How to work here, for a coding agent |
+| `KIT.md` | How to choose, restyle, change and write components |
 
 - `cargo surface check` reads every view and names the file, line and fix for anything wrong.
 - `cargo surface parts` lists the components, and `styles` the classes.

@@ -23,14 +23,14 @@ When a new release is out, a form that is half filled keeps what was typed while
 A form with a file field needs `enctype="multipart/form-data"` and the `upload` module. `<Sent />` in it shows how much has gone. `data-most` on the field is the most bytes one file may be, and is only there to save someone a wait: the handler decides.
 
     async fn attach(ask: Ask, sent: Upload) -> Answer {
-        let mut sent = sent.most(20_000_000);
+        let mut sent = sent.max_bytes(20_000_000);
         while let Some(part) = sent.next().await? {
             while let Some(bytes) = sent.chunk().await? { … }
         }
     }
 
 - The file arrives in pieces, so a handler that passes them on never holds a whole file.
-- `looks_like(&bytes)` says what a file is by how it begins. Its name and type are only what someone says it is.
+- `detect_mime(&bytes)` says what a file is by how it begins. Its name and type are only what someone says it is.
 - To refuse one part way, call `dismiss()` first. A browser that is still sending does not read the answer.
 - Serve what people upload as a download, never as part of the site.
 
@@ -51,7 +51,7 @@ Take the first that can do the job:
    Draw the row to add with the same view as the others. Where its model holds `{words}`, the field named `words` is printed.
 3. **Wait.** Show a total, a price or anything else only the server can work out when it arrives.
 
-Guesses are taken off before an answer is shown and put back over it, so changes by other people can arrive in between. A refusal takes the guess back and returns what was typed. With no connection it is sent again, under the same `idempotency-key`, until it gets through. A handler has to do the work once for each key, which `ask.attempt()` gives it. If a proxy or a crash answers in place of the handler, the page keeps the form as it is, and the next press carries the same key.
+Guesses are taken off before an answer is shown and put back over it, so changes by other people can arrive in between. A refusal takes the guess back and returns what was typed. With no connection it is sent again, under the same `idempotency-key`, until it gets through. A handler has to do the work once for each key, which `ask.idempotency_key()` gives it. If a proxy or a crash answers in place of the handler, the page keeps the form as it is, and the next press carries the same key.
 
 - Give a row `version="{version}"`, a number that rises with each change. An older copy never replaces a newer one.
 - Give a button that comes and goes a `data-key`, so focus stays with the right one.
