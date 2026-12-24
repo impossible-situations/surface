@@ -39,9 +39,12 @@ def width(font):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) < 4:
+        sys.exit("usage: cut-font.py <font> <name> <folder> [axis=value ...]")
     source, name, folder = sys.argv[1:4]
     limits = {k: (tuple(float(x) for x in v.split(":")) if ":" in v else float(v)) for k, _, v in (a.partition("=") for a in sys.argv[4:])}
     out = Path(folder)
+    out.mkdir(parents=True, exist_ok=True)
     css = ""
     weight = limits.get("wght", 400)
     weight = " ".join(f"{x:g}" for x in weight) if isinstance(weight, tuple) else f"{weight:g}"

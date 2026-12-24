@@ -316,7 +316,7 @@ def desk(d):
     )
     q.evaluate(hide, True)
     d.chaos(others=500)
-    q.wait_for_timeout(12000)
+    q.wait_for_timeout(2500)
     d.chaos(others=50)
 
     def late(route):
@@ -421,7 +421,7 @@ def sale(d):
 
     holds = re.search(r'data-holds="([^"]*)"', ask("/stock", cookie="name=ada")[0])[1]
     one, h = ask("/sale/mug?_format=patch")
-    other, _ = ask("/sale/mug?_format=patch", cookie="name=cy; may=costs; zone=Asia/Tokyo", surface_holds=holds)
+    other, _ = ask("/sale/mug?_format=patch", cookie="name=cy; may=costs; surface-zone=Asia/Tokyo", surface_holds=holds)
     check(
         "so is its patch, whoever asks and whatever their page holds",
         one == other and h["cache-control"].startswith("public") and h["set-cookie"] is None,
@@ -692,7 +692,7 @@ def dates(d):
     wait = q.wait_for_timeout
 
     def day(x):
-        return q.locator(f'day-pick button[value="{x}"]')
+        return q.locator(f'ui-date-range button[value="{x}"]')
 
     def on():
         return q.evaluate("()=>document.activeElement.value")
@@ -701,18 +701,20 @@ def dates(d):
         return [q.input_value("[name=from]"), q.input_value("[name=to]")]
 
     def picked():
-        return q.locator("day-pick td[aria-selected=true]").count()
+        return q.locator("ui-date-range td[aria-selected=true]").count()
 
     q.goto("/ledger?from=2026-05-04&to=2026-05-08")
     q.click("text=Filter")
-    q.wait_for_selector("day-pick button[value]")
-    check("the calendar opens on the days that are picked", picked() == 2 and q.locator("day-pick td[data-in]").count() == 5, (picked(),))
+    q.wait_for_selector("ui-date-range button[value]")
+    check(
+        "the calendar opens on the days that are picked", picked() == 2 and q.locator("ui-date-range td[data-in]").count() == 5, (picked(),)
+    )
     check(
         "each day has a name that says it whole",
         all(w in day("2026-05-04").get_attribute("aria-label") for w in ("Monday", "4", "May", "2026")),
         day("2026-05-04").get_attribute("aria-label"),
     )
-    check("only one day is in the tab order", q.locator('day-pick button[value][tabindex="0"]').count() == 1)
+    check("only one day is in the tab order", q.locator('ui-date-range button[value][tabindex="0"]').count() == 1)
     front(q)
     day("2026-05-04").focus()
     seen = []
@@ -745,7 +747,7 @@ def dates(d):
     q.keyboard.press("Escape")
     check(
         "and Escape lets it go without closing the filter",
-        q.locator("day-pick").is_visible() and q.locator("day-pick td[data-in]").count() == 0,
+        q.locator("ui-date-range").is_visible() and q.locator("ui-date-range td[data-in]").count() == 0,
     )
     front(q)
     q.keyboard.press("Enter")
@@ -761,8 +763,8 @@ def dates(d):
     wait(500)
     check(
         "typing in a field turns the calendar to it",
-        day("2026-03-02").count() == 1 and q.locator("day-pick td[data-in]").count() > 20,
-        q.inner_text("day-pick strong"),
+        day("2026-03-02").count() == 1 and q.locator("ui-date-range td[data-in]").count() > 20,
+        q.inner_text("ui-date-range strong"),
     )
     q.evaluate("document.documentElement.dir='rtl'")
     day("2026-03-02").focus()
