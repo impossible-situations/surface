@@ -121,6 +121,11 @@ jobs:
             python "$suite" || failed+=("$suite")
             echo "::endgroup::"
           done
+          if [[ "$BROWSER" == chrome ]]; then
+            echo "::group::tests/layout.py site"
+            python tests/layout.py site || failed+=("tests/layout.py site")
+            echo "::endgroup::"
+          fi
           if ((${#failed[@]})); then echo "::error::failed: ${failed[*]}"; exit 1; fi
 
   image:
