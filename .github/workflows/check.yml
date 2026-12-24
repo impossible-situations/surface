@@ -131,9 +131,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [site, workshop]
+        include:
+          - target: site
+            page: /kit/page
+          - target: workshop
+            page: /jobs
     env:
       TARGET: ${{ matrix.target }}
+      PAGE: ${{ matrix.page }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -143,6 +148,6 @@ jobs:
         run: |
           docker run -d --name try --read-only -e SURFACE_CLOSE_MS=500 -p 127.0.0.1:8080:8080 "surface-$TARGET"
           curl -sSf --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/healthz/ready
-          curl -sSf -o /dev/null http://127.0.0.1:8080/
+          curl -sSf -o /dev/null "http://127.0.0.1:8080$PAGE"
           docker stop --time 30 try
           test "$(docker inspect -f '{{.State.ExitCode}}' try)" = 0
