@@ -31,7 +31,7 @@
   inline-size: 100%;
   block-size: var(--space-6);
 }
-.sum { font-weight: 700; }
+.sum { font-weight: 600; }
 .split {
   grid-column: 2 / -1;
   color: var(--quiet);

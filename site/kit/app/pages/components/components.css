@@ -19,7 +19,7 @@
 .name {
   color: var(--ink);
   font-size: var(--text-lead);
-  font-weight: 700;
+  font-weight: 600;
   text-decoration: none;
 }
 .name::after {

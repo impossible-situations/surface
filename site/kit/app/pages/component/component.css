@@ -24,7 +24,7 @@
 .place:hover { color: var(--ink); }
 .place[aria-current="page"] {
   color: var(--ink);
-  font-weight: 700;
+  font-weight: 600;
 }
 .one {
   display: grid;
@@ -39,7 +39,7 @@
 .back { display: none; }
 .title {
   font-size: var(--text-display);
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1;
   letter-spacing: -0.03em;
 }
