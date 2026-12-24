@@ -4,6 +4,11 @@
   align-items: start;
   gap: var(--space-12);
 }
+.emblem {
+  inline-size: var(--size-short);
+  block-size: var(--size-short);
+  border-radius: var(--radius);
+}
 .acts {
   display: flex;
   flex-wrap: wrap;
@@ -24,7 +29,7 @@
 .what {
   color: var(--ink);
   font-size: var(--text-lead);
-  font-weight: 700;
+  font-weight: 600;
 }
 .kit {
   display: grid;
@@ -87,7 +92,7 @@
   background: var(--marker);
   color: var(--on-marker);
   font-size: var(--text-lead);
-  font-weight: 700;
+  font-weight: 600;
 }
 .sites { border-block-start: 2px solid var(--ink); }
 .site {
@@ -100,7 +105,7 @@
 .name {
   color: var(--ink);
   font-size: var(--text-heading);
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.1;
   letter-spacing: -0.02em;
   text-decoration: none;

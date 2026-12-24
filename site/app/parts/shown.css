@@ -21,11 +21,19 @@
   border-block-start: 2px solid var(--ink);
 }
 .mark {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-2);
   flex-grow: 1;
   color: var(--ink);
   font-size: var(--text-lead);
-  font-weight: 700;
+  font-weight: 600;
   text-decoration: none;
+}
+.glyph {
+  inline-size: 0.73em;
+  block-size: 0.73em;
+  flex-shrink: 0;
 }
 .place {
   color: var(--quiet);
