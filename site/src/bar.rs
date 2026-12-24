@@ -1,4 +1,3 @@
-//! The bar over every site. It is a surface of its own, so nothing it needs is counted in the page it stands on.
 use crate::tour::{TOURS, site, stop};
 use axum::{Router, extract::Query, routing::get};
 use serde::{Deserialize, Serialize};

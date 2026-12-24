@@ -43,7 +43,6 @@ const ask = async (form: HTMLFormElement, by: HTMLElement | null) => {
   }
 };
 
-/** Posts the form as it stands and shows the answer. Each waits for the one before, so a press sees what the last one did. */
 export const draft = (form: HTMLFormElement, by: HTMLElement | null = null) => {
   if (!by && waiting.has(form)) return;
   if (!by) waiting.add(form);

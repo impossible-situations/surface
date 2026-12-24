@@ -11,7 +11,6 @@ use lightningcss::{
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-/// The oldest browsers the output has to work in. Prefixes and fallbacks follow from this line alone.
 fn targets() -> Targets {
     let v = |major: u32, minor: u32| Some(major << 16 | minor << 8);
     Targets::from(Browsers {
@@ -30,7 +29,6 @@ pub struct Decl {
     pub sets: Vec<String>,
 }
 type Set = (Vec<String>, String);
-/// The class list to print, then which of its names are the component's own and which are utilities.
 type Resolved = (String, Vec<String>, Vec<String>);
 pub struct Class {
     pub pos: Pos,
@@ -76,7 +74,6 @@ enum Bit<'a> {
     Close,
 }
 
-/// Finds where each rule and declaration starts, so a fault can name its line. Lightning CSS decides what they mean.
 fn scan<'a>(src: &'a str, f: &mut dyn FnMut(Bit<'a>)) {
     let b = src.as_bytes();
     let (mut a, mut i, mut round) = (0, 0, 0);
@@ -157,7 +154,6 @@ impl<'i> Visitor<'i> for Look {
     }
 }
 
-/// Every longhand a property sets, with logical sides folded onto physical ones so `margin-top` meets `margin-block-start`.
 fn sets(id: &PropertyId<'_>) -> Vec<String> {
     match id.longhands() {
         Some(l) => l.iter().flat_map(sets).collect(),
@@ -417,7 +413,6 @@ impl Styles {
         Ok((out.join(" "), used, utils))
     }
 
-    /// Classes of the same name that say the same things in two components.
     pub fn notes(&self) -> Vec<Fault> {
         let all: Vec<_> = self
             .sheets
@@ -459,7 +454,6 @@ impl Styles {
         out
     }
 
-    /// What there is to reuse: read this before writing a class.
     pub fn list(&self) -> String {
         let mut o = String::from("tokens\n");
         let mut groups: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
@@ -499,7 +493,6 @@ impl Styles {
         o
     }
 
-    /// Styles for a message, where nothing can be looked up: every token is replaced by its light value, and every colour is one that an old mail program reads.
     pub fn letter(&self, comps: &BTreeSet<String>, utils: &BTreeSet<String>) -> Result<String, String> {
         let known = roots(&self.token_src);
         let own: String = self
@@ -568,10 +561,8 @@ impl Styles {
     }
 }
 
-/// What a message has of the page's own elements.
 const LETTER: &[&str] = &["body", "h1", "h2", "h3", "strong", "th", "a", "small", "p", "table", "td", "ul", "ol", "li"];
 
-/// The tokens every page has, where a later one replaces the one before.
 fn roots(src: &str) -> BTreeMap<String, String> {
     let mut plain = String::new();
     let mut rest = src;
@@ -608,7 +599,6 @@ fn roots(src: &str) -> BTreeMap<String, String> {
     }
     out
 }
-/// What is between the bracket that opens at `from` and the one that closes it, and where that ends.
 fn within(s: &str, from: usize) -> Option<(&str, usize)> {
     let mut depth = 0;
     for (i, c) in s[from..].char_indices() {

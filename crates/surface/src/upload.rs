@@ -7,7 +7,6 @@ use axum::{
 use futures_util::StreamExt;
 use std::time::Duration;
 
-/// A form with files, read as it arrives. Only what has not been handed over yet is held, so a file can be larger than memory.
 pub struct Upload {
     body: BodyDataStream,
     held: Vec<u8>,
@@ -23,7 +22,6 @@ enum Place {
     Over,
 }
 
-/// One field of the form. `file` is the name the person's computer gave it, which is only fit to be shown.
 #[derive(Debug, PartialEq)]
 pub struct Part {
     pub name: String,
@@ -82,7 +80,6 @@ impl<S: Send + Sync> FromRequest<S> for Upload {
 }
 
 impl Upload {
-    /// How much the whole form may be, in bytes. It is 10 MB unless this says otherwise.
     pub fn most(mut self, bytes: usize) -> Upload {
         self.left = bytes;
         self
@@ -96,7 +93,6 @@ impl Upload {
         Ok(())
     }
 
-    /// The next field. Whatever was not read of the last one is passed over.
     pub async fn next(&mut self) -> Result<Option<Part>, Spoiled> {
         while self.place == Place::Inside {
             self.chunk().await?;
@@ -142,7 +138,6 @@ impl Upload {
         Ok(Some(Part { name: value("name").ok_or(Spoiled::Broken)?, file: value("filename") }))
     }
 
-    /// The next piece of the field being read, or nothing once it has ended.
     pub async fn chunk(&mut self) -> Result<Option<Bytes>, Spoiled> {
         if self.place != Place::Inside {
             return Ok(None);
@@ -154,7 +149,6 @@ impl Upload {
                 self.place = Place::Between;
                 return Ok(Some(b).filter(|b| !b.is_empty()));
             }
-            // The mark may have begun at the end of what is held.
             let sure = self.held.len().saturating_sub(self.mark.len() - 1);
             if sure > 0 {
                 return Ok(Some(self.held.drain(..sure).collect::<Vec<_>>().into()));
@@ -163,7 +157,6 @@ impl Upload {
         }
     }
 
-    /// All of a field that is text.
     pub async fn text(&mut self) -> Result<String, Spoiled> {
         let mut all = vec![];
         while let Some(b) = self.chunk().await? {
@@ -175,7 +168,6 @@ impl Upload {
         String::from_utf8(all).map_err(|_| Spoiled::Broken)
     }
 
-    /// Hears out a form that has been refused. A browser that is cut off while it sends reports a lost connection, and never shows the answer.
     pub async fn dismiss(mut self) {
         self.left = 64 * MOST;
         loop {
@@ -187,7 +179,6 @@ impl Upload {
     }
 }
 
-/// What a file holds, by how it begins. The type and the name a browser sends are only what someone says it is.
 pub fn looks_like(start: &[u8]) -> Option<&'static str> {
     let kinds: [(&[u8], &str); 5] = [
         (b"%PDF-", "application/pdf"),

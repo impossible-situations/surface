@@ -12,7 +12,6 @@ pub struct Around<'a> {
     pub refusal: &'a str,
 }
 
-/// Something that can be opened beside a job. It is drawn only when it is opened.
 pub struct Entry {
     pub id: &'static str,
     pub label: &'static str,

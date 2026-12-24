@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 use sha2::Digest;
 use std::collections::BTreeMap;
 
-/// Cookies a page shows on `<html>`, such as `scheme` as `data-scheme`, and the values each may have.
 #[derive(Deserialize, Serialize, Clone, Default)]
 #[serde(try_from = "BTreeMap<String, Vec<String>>")]
 pub struct Remembers(BTreeMap<String, Vec<String>>);
@@ -32,7 +31,6 @@ impl Remembers {
     pub fn attrs(&self, h: &HeaderMap) -> impl Iterator<Item = (&str, &str)> {
         self.0.iter().filter_map(|(name, values)| Some((&**name, &**values.iter().find(|v| *v == cookie(h, name))?)))
     }
-    /// Does the same in the browser, for a page that is kept and sent to everyone. It has to run before the page is painted.
     pub fn script(&self) -> Option<(String, String)> {
         if self.0.is_empty() {
             return None;

@@ -34,7 +34,6 @@ export const open = (el: HTMLElement, by?: HTMLElement) => {
 const returnFocus = (el: Element) => {
   let by = openers.get(el);
   for (let over; (over = by?.closest("[popover],dialog")) && !isOpen(over); ) by = openers.get(over);
-  // Safari does not focus a button that is clicked, so focus can be on something around it.
   if (by?.isConnected && (doc.activeElement ?? doc.body).contains(by)) (by as HTMLElement).focus();
 };
 const expand = (el: Element, on: boolean) => {

@@ -1,4 +1,3 @@
-//! A page drawn once from what is known, with the rest finished for each request.
 use crate::{
     expr::{Expr, Form, Vars},
     ir::{Ir, Plan},
@@ -20,7 +19,6 @@ pub(crate) enum Piece {
     Wait(Box<Ir>, Map<String, Value>),
 }
 
-/// It holds no reader and none of the values it waits for, so one copy serves everyone, from memory or from a store.
 #[derive(Serialize, Deserialize)]
 pub struct Kept {
     view: String,
@@ -49,7 +47,6 @@ fn paths<'e>(e: &'e Expr, f: &mut dyn FnMut(&'e [String])) {
         Expr::Str(_) | Expr::Int(_) | Expr::Bool(_) => {}
     }
 }
-/// Times print by the reader's own clock, so a page kept for everyone cannot hold one.
 fn timed(e: &Expr) -> bool {
     match e {
         Expr::Show(_, Form::Moment(_)) => true,
@@ -76,7 +73,6 @@ pub(crate) fn later(e: &Expr, v: &Vars<'_>) -> bool {
     paths(e, &mut |p| waits |= walk(p, v).0.is_some_and(|x| name(x).is_some()));
     waits
 }
-/// Whether this piece of a view cannot be drawn yet. What is inside it is asked in its turn.
 pub(crate) fn waits(n: &Ir, v: &Vars<'_>) -> bool {
     match n {
         Ir::Raw(_) | Ir::Text(_) => false,
@@ -148,7 +144,6 @@ fn needs<'e>(n: &'e Ir, bound: &mut Vec<&'e str>, out: &mut dyn FnMut(&'e [Strin
     }
     bound.truncate(at);
 }
-/// Puts a piece aside with the few values it reads, so nothing else has to be kept for it.
 pub(crate) fn set_aside(pieces: &mut Vec<Piece>, o: &mut String, n: &Ir, v: &Vars<'_>) {
     if !o.is_empty() {
         pieces.push(Piece::Html(std::mem::take(o)))
@@ -167,7 +162,6 @@ pub(crate) fn set_aside(pieces: &mut Vec<Piece>, o: &mut String, n: &Ir, v: &Var
     pieces.push(Piece::Wait(Box::new(n.clone()), scope));
 }
 
-/// Draws a page as far as it can be drawn without its `Later` values and without knowing who reads it.
 pub fn keep(p: &Plan, model: &Value, reader: &Reader, work: u64) -> Result<Kept, Stopped> {
     let mut v = Vars { names: model.as_object().into_iter().flatten().map(|(k, v)| (k.as_str(), v)).collect(), reader };
     let mut out = Out { markdown: p.markdown, name: &p.name, o: String::with_capacity(8 * 1024), left: work, kept: Some(vec![]) };
@@ -178,7 +172,6 @@ pub fn keep(p: &Plan, model: &Value, reader: &Reader, work: u64) -> Result<Kept,
 }
 
 impl Kept {
-    /// The names of the values this waits for, each once.
     pub fn names(&self) -> BTreeSet<&str> {
         fn each<'k>(v: &'k Value, out: &mut BTreeSet<&'k str>) {
             if let Some(n) = name(v) {
@@ -199,11 +192,9 @@ impl Kept {
         }
         out
     }
-    /// How many pieces are finished for each request.
     pub fn waiting(&self) -> usize {
         self.pieces.iter().filter(|p| matches!(p, Piece::Wait(..))).count()
     }
-    /// Finishes the page. A value nobody has is `null`, so a view that has something to say about that needs a value which says so.
     pub fn finish(&self, known: &HashMap<&str, Value>, reader: &Reader, work: u64) -> Result<String, Stopped> {
         let mut out = Out {
             markdown: self.markdown,

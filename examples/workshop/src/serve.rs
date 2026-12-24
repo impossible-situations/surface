@@ -42,7 +42,6 @@ pub fn one(b: &Bytes, n: &str) -> String {
     form_urlencoded::parse(b).find(|p| p.0 == n).map_or(String::new(), |p| p.1.trim().into())
 }
 
-/// A dialog and the notices are outside `main`, so they stay when it changes.
 fn whole(ask: &Ask, title: &str, main: View) -> ([(&'static str, View); 1], Document) {
     ([("main", main)], Document { title: title.into(), body: ask.view("outer", &Outer {}).to_string(), ..Default::default() })
 }
@@ -109,7 +108,6 @@ fn refused(ask: &Ask, e: &Job, panel: &str, refusal: &str) -> View {
         },
     )
 }
-/// Every way of posting the job's form begins by keeping what it holds.
 fn keep(e: &mut Job, b: &Bytes) {
     let got = posted(b);
     for d in data::definitions() {
@@ -274,7 +272,6 @@ async fn note(State(all): S, Path(id): Path<String>, ask: Ask, b: Bytes) -> Answ
 }
 const LARGE: usize = 5_000_000;
 const MANY: usize = 20_000_000;
-/// What was attached, or why it was refused. Nothing is kept unless every file is fine.
 async fn attached(mut sent: Upload) -> Result<Vec<Attached>, String> {
     let mut all = vec![];
     let why = loop {
@@ -338,7 +335,6 @@ async fn attach(State(all): S, Path(id): Path<String>, ask: Ask, sent: Upload) -
         Redirect::to(&format!("/jobs/{id}?panel=files")).into_response()
     })
 }
-/// Something that was uploaded is only ever saved, never opened as part of this site.
 async fn file(State(all): S, Path((id, file)): Path<(String, String)>) -> Answer {
     let mut all = all.lock().unwrap();
     let f = at(&mut all, &id)?.files.iter().find(|f| f.id == file).ok_or(LOST)?;

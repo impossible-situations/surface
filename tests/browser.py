@@ -1,4 +1,3 @@
-"""Browser checks. `python3 tests/browser.py` starts a server for each section and runs them side by side."""
 import json,os,random,re,subprocess,sys,time,urllib.error,urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -70,13 +69,11 @@ def forms(b,ctx,pg,errs):
     check('the posted form decodes to the typed draft',last['public'] and last['rules'][2]['claim']=='iss' and last['rules'][2]['kind']=='from_map' and len(last['rules'][2]['pairs'])==1 and last['rules'][1]['pairs'][0]['key']=='a',json.dumps(last))
     check('saving clears unsaved and shows a toast',pg.get_attribute('#client','data-unsaved')=='' and pg.locator('[data-toasts] output').count()==1, repr(pg.get_attribute('#client','data-unsaved')))
     check('the new row takes the server\'s id',pg.locator('.client_rule').nth(2).locator('input').first.get_attribute('name')=='rules[102].claim')
-    # network loss, idempotency
     pg.fill('input[name=name]','offline'); ctx.set_offline(True); pg.click('main button[type=submit]'); pg.wait_for_timeout(200)
     check('a lost request says so and keeps the form',pg.locator('[data-toasts]').inner_text().count('did not go through')==1 and pg.input_value('input[name=name]')=='offline' and pg.get_attribute('#client','data-state') is None)
     keys=[]; pg.on('request',lambda r: keys.append(r.headers.get('idempotency-key')) if r.method=='POST' else None)
     pg.click('main button[type=submit]'); pg.wait_for_timeout(100); ctx.set_offline(False); pg.click('main button[type=submit]'); pg.wait_for_timeout(300)
     check('a retry of the same body carries the same key',len(keys)==2 and keys[0]==keys[1] and keys[0],str(keys))
-    # an answer that a proxy or a crash put in place of the server's own
     saves=lambda: [l['key'] for l in json.loads(urllib.request.urlopen(f'{B}/log').read()) if 'client' in l and l['client']['name']=='once']
     pg.fill('input[name=name]','once')
     for status,of in ((502,None),(500,None),(503,'another')):
@@ -84,7 +81,6 @@ def forms(b,ctx,pg,errs):
         pg.click('main button[type=submit]'); pg.wait_for_timeout(400)
         check(f'a {status} in place of a saved answer is not sent again'+(' by another release' if of else ''),len(saves())==before+1 and pg.evaluate('window.__here')==1 and pg.input_value('input[name=name]')=='once',str(saves()))
     pg.click('main button[type=submit]'); pg.wait_for_timeout(300); check('and the next press carries the same key',len(set(saves()))==1 and saves()[0],str(saves()))
-    # nav
     pg.evaluate('window.__doc=1'); pg.click('nav a[href="/ship"]'); pg.wait_for_selector('#ship'); pg.wait_for_timeout(100)
     check('a link swaps main without a load',pg.evaluate('window.__doc===1') and pg.url.endswith('/ship') and pg.title()=='Ship' and pg.locator('#ship').count()==1,str((pg.evaluate('window.__doc'),pg.url,pg.title(),pg.locator('#ship').count(),pg.locator('dialog[data-leave]').evaluate('d=>d.open'),pg.get_attribute('main form','data-unsaved'))))
     front(pg); f=pg.locator('[data-builds] li').first; f.locator('button').nth(1).focus(); pg.keyboard.press('Enter'); pg.wait_for_timeout(50)
@@ -94,7 +90,6 @@ def forms(b,ctx,pg,errs):
     check('back returns to the last page, connected',pg.url.split('#')[0].endswith('/client') and pg.evaluate('window.__doc===1'),pg.url)
     n0=pg.locator('.client_rule').count(); pg.click('text=Add claim rule'); check('a swapped-in view is live',pg.locator('.client_rule').count()==n0+1)
     pg.click('button[type=reset]'); check('discard restores the saved state',pg.locator('.client_rule').count()==n0 and pg.get_attribute('#client','data-unsaved')=='')
-    # without moveBefore, as in Safari
     pg.evaluate('delete Element.prototype.moveBefore'); pg.click('nav a[href="/ship"]'); pg.wait_for_timeout(250)
     pg.locator('[data-builds] li').first.locator('button').nth(1).focus(); pg.locator('[data-builds] li').nth(1).locator('button').first.focus(); pg.keyboard.press('Enter'); pg.wait_for_timeout(50)
     check('without moveBefore, reordering still keeps focus',(pg.evaluate('document.activeElement.ariaLabel') or '').startswith('Move') and pg.evaluate('document.activeElement.ariaLabel').endswith('up'))
@@ -104,7 +99,6 @@ def rollout(b,ctx,pg,errs):
     pg.goto(f'{B}/ship'); pg.wait_for_timeout(400); pg.locator('[data-builds] li').first.locator('button').nth(1).click()
     late=b.new_context().new_page(); late.route('**/ship/draft*',lambda r: (late.wait_for_timeout(500),r.continue_())); late.goto(f'{B}/ship'); late.wait_for_timeout(400); late.locator('[data-builds] li').first.locator('button').nth(1).click(no_wait_after=True)
     stopped(late,'nav a[href="/rollout"]'); asked=lambda: late.locator('dialog[data-leave]').count()==1 and late.locator('dialog[data-leave]').evaluate('d=>d.open'); soon=asked(); late.wait_for_timeout(700); check('a new order counts as unsaved before its answer arrives, and the question stays',soon and asked(),str((soon,late.url))); late.close()
-    # rollout
     stopped(pg,'nav a[href="/rollout"]'); check('a new order counts as unsaved',pg.locator('dialog[data-leave]').evaluate('d=>d.open')); pg.click('button[value=leave]'); pg.wait_for_timeout(300)
     pg.locator('details').nth(1).locator('summary').click(); pg.locator('textarea').fill('Half a rea'); pg.locator('textarea').focus(); w=pg.locator('main p[role=status]').inner_text(); note=pg.locator('details p').nth(1).inner_text()
     pg.wait_for_timeout(2600)
@@ -121,15 +115,12 @@ def policy(b,ctx,pg,errs):
     pg.goto(f'{B}/rollout'); pg.wait_for_timeout(300); unit='main [role=combobox]'; pg.focus(unit); pg.wait_for_timeout(200)
     pg.keyboard.press('ArrowDown'); pg.keyboard.press('ArrowDown'); act=pg.evaluate('document.getElementById(document.activeElement.getAttribute("aria-activedescendant")).textContent')
     pg.keyboard.press('Enter'); check('a combobox opens, moves and picks from the keyboard',act=='gateway' and pg.input_value(unit)=='gateway' and not pg.evaluate('document.querySelector("#units").matches(":popover-open")'),act)
-    # early typing
     ctx2=b.new_context(); q=ctx2.new_page(); q.route('**/assets/live.*.js',lambda r:(time.sleep(.6),r.continue_())); q.goto(f'{B}/client',wait_until='commit'); q.wait_for_selector('.client_rule'); q.locator('.client_rule').first.locator('input').first.fill('sub'); q.wait_for_timeout(1300)
     check('what is typed before the module loads is kept and answered',q.locator('.client_rule').first.locator('[role=alert].field_error').count()==1 and q.locator('.client_rule').first.locator('input').first.input_value()=='sub')
-    # no script
     ctx3=b.new_context(java_script_enabled=False); q=ctx3.new_page(); q.goto(f'{B}/client'); q.fill('input[name=name]','taken'); q.click('main button[data-kind=primary]')
     check('with no script the form posts and the refusal renders',q.locator('main .alert_root').inner_text().startswith('That name') and q.locator('.client_rule').count()>=2)
     csp=[e for e in errs if 'Content Security' in e or 'Trusted' in e]
     check('no policy violation and no page error',not [e for e in errs if 'ERR_INTERNET' not in e and 'fetch' not in e and 'surface2' not in e and '422' not in e],str([e for e in errs if 'ERR_INTERNET' not in e and '422' not in e][:6]))
-    # styles and policy
     pg.goto(f'{B}/client'); pg.wait_for_timeout(300)
     check('the brand file overrides a token through its layer',pg.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent')").strip()=='oklch(0.44 0.07 158)')
     check('a utility outranks the component it sits on',pg.evaluate("getComputedStyle(document.querySelector('.client_rule')).display")=='grid')

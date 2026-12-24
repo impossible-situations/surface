@@ -4,7 +4,6 @@ type Extra = {
   ask?: (words: string, signal: AbortSignal) => Promise<unknown>;
   many?: boolean;
   chosen?: () => string[];
-  /** Hears how many match, after each change. An element marked `data-none` keeps an empty list open. */
   found?: (count: number) => void;
 };
 
@@ -94,7 +93,6 @@ export const listbox = (input: HTMLInputElement, list: HTMLElement, pick: (value
     filter();
   }, { signal });
   input.addEventListener("keydown", (event) => {
-    // Safari sends the Enter that ends a composition after isComposing clears; only 229 marks it.
     if (event.isComposing || event.keyCode === 229) return;
     const step = move[event.key];
     if (step) {
@@ -107,7 +105,6 @@ export const listbox = (input: HTMLInputElement, list: HTMLElement, pick: (value
     else if (event.key === "Enter" && !list.popover && !list.childElementCount) early = true;
     else if (event.key === "Escape" && list.popover && input.ariaExpanded === "true") open(false);
     else {
-      // Chrome drops focus to the page if the list closes while focus is leaving.
       if (event.key === "Tab" && list.popover) open(false);
       return;
     }

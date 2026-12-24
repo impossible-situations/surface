@@ -37,7 +37,6 @@ export const reorder = (list: HTMLElement, moved: (item: HTMLElement, at: number
     const before = was.filter((item) => item.isConnected);
     const focus = document.activeElement as HTMLElement;
     clearTimeout(timer);
-    // Moving an item takes the focus off it, and that must not count as leaving the list.
     was = undefined;
     list.append(...before);
     focus.focus();

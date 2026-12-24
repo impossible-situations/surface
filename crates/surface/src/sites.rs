@@ -7,7 +7,6 @@ use crate::{
 use axum::Router;
 use std::{path::PathBuf, sync::Arc};
 
-/// What an outer program puts around every page of a site, before the page's own markup.
 #[derive(Default)]
 pub struct Frame {
     pub head: String,
@@ -16,7 +15,6 @@ pub struct Frame {
 
 type MakeFrame = Box<dyn FnOnce(&[(&'static str, Surface)]) -> crate::Framing>;
 
-/// Several apps served as one, each with its own views, styles, scripts and releases. An address belongs to one of them.
 pub struct Sites {
     home: &'static str,
     all: Vec<(&'static str, App)>,
@@ -30,7 +28,6 @@ impl Sites {
         self.all.push((name, app));
         self
     }
-    /// Made once every site is ready, so it can draw with any of them.
     pub fn frame<F: Fn(&Ask) -> Frame + Send + Sync + 'static>(
         mut self,
         make: impl FnOnce(&[(&'static str, Surface)]) -> F + 'static,

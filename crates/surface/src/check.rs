@@ -30,7 +30,6 @@ pub fn modules(c: &Config) -> Vec<String> {
 pub fn check(c: &Config, p: &Places, pages: &[Page]) -> Result<Checked, Vec<Fault>> {
     these(c, files(c, p)?, pages)
 }
-/// The same app with only the symbols its views use in each sprite.
 pub fn lean(c: &Config, pages: &[Page], mut b: Checked) -> Result<Checked, Vec<Fault>> {
     let mut used: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for (file, name) in b.plans.iter().chain(&b.texts).flat_map(|p| &p.symbols) {
@@ -47,7 +46,6 @@ pub fn lean(c: &Config, pages: &[Page], mut b: Checked) -> Result<Checked, Vec<F
     }
     Ok(b)
 }
-/// The stylesheet as it would be without what only one view needs, by that view.
 pub fn without_each(b: &Checked) -> BTreeMap<String, String> {
     let set = Set::read(&b.files, &[]).expect("these files were read before");
     let all = |skip: usize| {
@@ -139,7 +137,6 @@ fn views(c: &Config, files: &Files, pages: &[Page]) -> Result<Views, Vec<Fault>>
     Ok((plans, texts, letters, css, notes, set.assets.clone()))
 }
 
-/// The styles a message carries with it. A mail program runs no script and fetches nothing the message leans on.
 fn letter(set: &Set, p: &Plan) -> Result<String, Fault> {
     let refuse = |text: String, help: &str| Fault::new(&p.file, Pos::START, "letter", text, Some(help.into()));
     if let Some(n) = p.islands.first() {
@@ -159,7 +156,6 @@ fn letter(set: &Set, p: &Plan) -> Result<String, Fault> {
         .map_err(|e| refuse(e, "a letter's styles use the app's tokens and plain values"))
 }
 
-/// Puts the names an app gave in place of the ones its views take from data.
 pub fn name(b: &mut Checked, given: Result<Fields, Vec<Fault>>) -> Result<(), Vec<Fault>> {
     let mut bad = vec![];
     for (view, names) in given? {
@@ -181,7 +177,6 @@ pub fn name(b: &mut Checked, given: Result<Fields, Vec<Fault>>) -> Result<(), Ve
     }
     if bad.is_empty() { Ok(()) } else { Err(bad) }
 }
-/// Forms with a field the app has not named, which a release cannot compare with the next.
 pub fn unnamed(b: &Checked) -> Vec<&str> {
     b.plans
         .iter()

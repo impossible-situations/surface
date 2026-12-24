@@ -51,14 +51,12 @@ pub enum Part {
     Each(Expr),
 }
 
-/// What a form sends, so a release can tell whether it still accepts a page from the last one.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Sends {
     pub action: String,
     pub fields: BTreeMap<String, bool>,
 }
 
-/// A view ready to draw. What is skipped is only wanted while an app is built.
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Plan {
     pub name: String,
@@ -95,7 +93,6 @@ pub struct Plan {
 }
 const ISLAND: &str = "data-island=\"";
 impl Plan {
-    /// Swaps the name of each script for its address, so a page names only the scripts that are on it.
     pub fn placed(mut self, at: &dyn Fn(&str) -> Option<String>) -> Plan {
         fn each(names: &str, at: &dyn Fn(&str) -> Option<String>) -> String {
             names.split(' ').map(|n| at(n).unwrap_or_else(|| n.into())).collect::<Vec<_>>().join(" ")

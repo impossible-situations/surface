@@ -28,7 +28,6 @@ model! {
     pub struct ChipLink { pub href: String, pub words: String }
     pub struct LedgerPage { pub me: String, pub totals: String, pub expected: Vec<String>, pub from: String, pub to: String, pub today: String, pub refusal: String, pub kinds: Vec<Choice>, pub narrowed: u32, pub chips: Vec<ChipLink>, pub entries: View, pub next: View }
     pub struct Entry { pub id: String, pub at: Moment, pub kind: String, pub words: String, pub sum: Money }
-    /// `after` is the last entry shown, and is empty at the end of the list. A list that has grown long goes on as a page of its own.
     pub struct Next { pub after: String, pub href: String, pub from: String }
     pub struct Sum { pub kind: String, pub count: u32, pub sum: Money }
     pub struct Totals { pub count: u32, pub sums: Vec<Sum>, pub all: Money }

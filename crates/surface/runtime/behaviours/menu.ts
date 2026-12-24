@@ -41,7 +41,6 @@ export const menu = (list: HTMLElement, signal: AbortSignal) => {
   };
   const show = (by: HTMLElement, from?: number, at?: At) => {
     if (isOpen(list)) close(list);
-    // The press that asked for it would close an automatic one as it is let go.
     if (at) list.popover = "manual";
     start = from;
     point = at;
@@ -74,7 +73,6 @@ export const menu = (list: HTMLElement, signal: AbortSignal) => {
       const by = event.pointerType === "touch" && event.isPrimary && asked(event.target);
       from = [event.clientX, event.clientY];
       clearTimeout(press);
-      // An iPhone never asks for a menu itself.
       if (by) press = setTimeout(() => show(by, 0, from), 500) as unknown as number;
     });
     hear(doc, "pointermove", ({ clientX, clientY }) => Math.hypot(clientX - from[0], clientY - from[1]) > 10 && clearTimeout(press));

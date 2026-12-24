@@ -57,7 +57,6 @@ impl<T: Send + Sync + 'static> Feed<T> {
         })
     }
 
-    /// Where the feed is. Read this before the data a page is drawn from, so nothing falls between the two.
     pub fn at(&self) -> String {
         self.name(self.past.lock().unwrap().0)
     }

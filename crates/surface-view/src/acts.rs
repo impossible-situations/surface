@@ -1,4 +1,3 @@
-/// Blanks what is inside comments, text and regular expressions, so what is left can be read by its brackets.
 fn bare(t: &str) -> Vec<char> {
     let c: Vec<char> = t.chars().collect();
     let (mut out, mut i, mut last) = (c.clone(), 0, ' ');
@@ -70,7 +69,6 @@ fn template(c: &[char], mut i: usize) -> usize {
     i + 1
 }
 
-/// Where each thing at the top of a bracket starts, and where the bracket ends.
 fn inside(c: &[char], open: usize) -> (Vec<usize>, usize) {
     let (mut deep, mut out) = (0, vec![]);
     for (i, x) in c.iter().enumerate().skip(open) {
@@ -96,7 +94,6 @@ fn word(c: &[char], i: usize) -> String {
     c[i..].iter().take_while(|x| x.is_alphanumeric() || matches!(x, '_' | '$')).collect()
 }
 
-/// The names an object is written with, or nothing when some of them come from elsewhere.
 fn names(whole: &[char], c: &[char], open: usize) -> Option<Vec<String>> {
     let (top, end) = inside(c, open);
     let (mut out, mut at) = (vec![], next(c, open + 1));
@@ -118,7 +115,6 @@ fn names(whole: &[char], c: &[char], open: usize) -> Option<Vec<String>> {
     Some(out)
 }
 
-/// The actions an island answers to: the names in the object that its function returns. `None` when they cannot be told from the script alone.
 pub(crate) fn of(script: &str) -> Option<Vec<String>> {
     let whole: Vec<char> = script.chars().collect();
     let c = bare(script);

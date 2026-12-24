@@ -1,4 +1,3 @@
-"""Checks for the workshop. `python3 examples/workshop/checks.py` runs them against `target/debug/workshop`."""
 import os,shutil,subprocess,sys,tempfile
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -8,11 +7,9 @@ PORT=int(os.environ.get('PORT',4833+PORTS)); B=f'http://127.0.0.1:{PORT}'; bad=[
 def check(n,c,d=''): said,failed=result(n,c,d); print(said,flush=True); failed and bad.append(n)
 
 def typed(q,at,words):
-    """Firefox sends no change event for what `fill` puts in a field."""
     q.fill(at,''); q.locator(at).press_sequentially(words)
 
 def answer(q):
-    """Fills in what a finished job needs."""
     q.check('[name="approval.agreed"]'); typed(q,'[name="approval.signed_by"]','Ida Example'); q.select_option('[name="treatment.conservator"]','bram'); q.check('[name="treatment.kind"][value=object]'); q.check('[name="treatment.photographed"]'); q.select_option('[name="treatment.reason"]','loan'); q.check('[name="treatment.matches"]')
     typed(q,'[name="treatment.pieces"]','3'); typed(q,'[name="treatment.loose"]','4'); q.check('[name="treatment.damage"][value=no]'); typed(q,'[name="treatment.plan.r1.task"]','Glue the funnel'); q.check('[name="treatment.told"][value=none]'); q.check('[name="treatment.declared"]')
 

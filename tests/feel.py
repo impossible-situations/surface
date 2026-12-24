@@ -1,4 +1,3 @@
-"""How soon a change shows, drawn in the browser and drawn by the server. `python3 tests/feel.py` slows the network as a phone does."""
 import os,statistics,subprocess,sys
 from pathlib import Path
 from playwright.sync_api import sync_playwright

@@ -1,4 +1,3 @@
-"""Takes the framework somewhere else. `python3 tests/portable.py` copies `crates/` on its own, starts an app there with `cargo surface new`, and uses it with nothing installed but Rust. Then it gives the app a script and takes a component from the kit."""
 import json,os,re,shutil,signal,subprocess,sys,tempfile,time
 from pathlib import Path
 from playwright.sync_api import sync_playwright

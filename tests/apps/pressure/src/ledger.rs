@@ -14,7 +14,6 @@ use surface::{Ask, At};
 const ALL: u32 = 1_000_000;
 const APART: i64 = 60;
 const STEP: usize = 100;
-/// After this many a list goes on as another page, so one page never grows without end.
 const MOST: usize = 2000;
 const KINDS: [(&str, &str); 4] = [("sale", "Sale"), ("refund", "Refund"), ("fee", "Fee"), ("payout", "Payout")];
 static LAST: LazyLock<i64> = LazyLock::new(|| Reader::now().0 / APART * APART);
@@ -24,7 +23,6 @@ struct Line {
     kind: usize,
     sum: i64,
 }
-/// Entries are worked out from their number, newest last, so a million of them take no room.
 fn line(id: u32) -> Line {
     let mix = id.wrapping_mul(2_654_435_761).rotate_left(13);
     let kind = [0, 0, 0, 0, 0, 0, 1, 2, 2, 3][mix as usize % 10];
@@ -88,7 +86,6 @@ fn entry(ask: &Ask, l: &Line) -> View {
         },
     )
 }
-/// `begin` is where the page the reader is on starts, if that is not the newest.
 fn next(ask: &Ask, w: &Want, begin: &str, shown: usize, last: Option<u32>) -> View {
     let Some(id) = last.filter(|id| w.below(id - 1).next().is_some()) else { return ask.view("next", &Next::default()) };
     let to = |more: &[(&'static str, String)], path: &str| {
@@ -176,7 +173,6 @@ pub async fn more(State(a): S, ask: Ask) -> Response {
         .send()
 }
 
-/// Adds up everything that is wanted, as a report over a large table would, and takes as long as one.
 pub async fn totals(State(a): S, ask: Ask) -> Response {
     let w = Want::new(&ask);
     let (wait, no) = {

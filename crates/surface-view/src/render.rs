@@ -4,7 +4,6 @@ use crate::{View, reader::Reader};
 use serde_json::Value;
 use std::borrow::Cow;
 
-/// A template that asks for more work than it is allowed.
 #[derive(Debug, PartialEq)]
 pub struct Stopped;
 
@@ -69,7 +68,6 @@ pub fn draw(p: &Plan, model: &Value, reader: &Reader) -> View {
     View(render(p, model, reader))
 }
 
-/// Renders with a fixed amount of work: one for each run of markup, value and row.
 pub fn within(p: &Plan, model: &Value, reader: &Reader, work: u64) -> Result<String, Stopped> {
     let mut v = Vars { names: model.as_object().into_iter().flatten().map(|(k, v)| (k.as_str(), v)).collect(), reader };
     let mut out = Out { markdown: p.markdown, name: &p.name, o: String::with_capacity(8 * 1024), left: work, kept: None };

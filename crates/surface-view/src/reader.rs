@@ -5,7 +5,6 @@ use jiff::{
     tz::{AmbiguousOffset, TimeZone},
 };
 
-/// Everything about the person reading that changes how a value looks. One is made for each request.
 #[derive(Clone, Debug)]
 pub struct Reader {
     pub language: String,
@@ -34,7 +33,6 @@ pub enum Unclear {
 }
 
 impl Reader {
-    /// `theirs` is the reader's own zone. Without a usable one the site's zone is used, and its name is printed.
     pub fn new(language: &str, site: &str, theirs: Option<&str>, now: Moment) -> Reader {
         let find = |n: &str| TimeZone::get(n).ok().map(|z| (z, n.to_string()));
         let own = theirs.and_then(find);
@@ -42,18 +40,15 @@ impl Reader {
         let (zone, zone_name) = own.or_else(|| find(site)).unwrap_or((TimeZone::UTC, "UTC".into()));
         Reader { language: language.into(), zone, zone_name, named, now }
     }
-    /// The same reader looking at somewhere with its own clock, such as a shop. `named` prints the zone with each time.
     pub fn later(&self, now: Moment) -> Reader {
         Reader { now, ..self.clone() }
     }
     pub fn at_place(&self, zone: &str, named: bool) -> Reader {
         Reader { named, ..Reader::new(&self.language, zone, Some(zone), self.now) }
     }
-    /// The date where the reader is, as a date field writes it.
     pub fn today(&self) -> String {
         jiff::Timestamp::from_second(self.now.0).unwrap_or_default().to_zoned_datetime(self.zone.clone()).date().to_string()
     }
-    /// When a day that a date field sent begins where the reader is, or with `end`, when the next one does.
     pub fn day(&self, d: &str, end: bool) -> Option<Moment> {
         let d = d.parse::<jiff::civil::Date>().ok()?;
         let d = if end { d.tomorrow().ok()? } else { d };
@@ -133,7 +128,6 @@ impl Reader {
         )
     }
 
-    /// Reads what a date-and-time field sent. Daylight saving skips some times and repeats others, and neither may be guessed.
     pub fn typed(at: &str, zone: &str) -> Result<Moment, Unclear> {
         let (Ok(d), Ok(z)) = (at.parse::<DateTime>(), TimeZone::get(zone)) else { return Err(Unclear::Unreadable) };
         let t = z.to_ambiguous_timestamp(d);

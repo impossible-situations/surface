@@ -137,7 +137,6 @@ pub struct StartPage {
     pub prompt: String,
 }
 
-/// `tests/start.py` does these steps, so the page cannot tell people to do something that does not work.
 #[derive(Deserialize)]
 struct Steps {
     install: String,
@@ -162,7 +161,6 @@ static STEPS: LazyLock<Steps> =
     LazyLock::new(|| serde_json::from_str(include_str!("../start.json")).unwrap_or_else(|e| panic!("start.json: {e}")));
 const SKILL: &str = include_str!("../../crates/cargo-surface/skill/SKILL.md");
 
-/// Written by `tests/weigh.py`.
 #[derive(Deserialize)]
 struct Measures {
     pages: Vec<Page>,
@@ -198,7 +196,6 @@ struct Told {
     held: Vec<String>,
     code: BTreeMap<String, Vec<String>>,
 }
-/// `file` names a script whose weight is the cost, so it cannot be out of step with the build that was weighed.
 #[derive(Deserialize)]
 struct Row {
     name: String,
@@ -208,7 +205,6 @@ struct Row {
     #[serde(default)]
     file: String,
 }
-/// A control in the kit, and what the same one adds to a page in two libraries. No `file` means that ours has no script.
 #[derive(Deserialize)]
 struct Control {
     name: String,
@@ -240,7 +236,6 @@ fn grouped(n: u32) -> String {
         .flat_map(|(i, b)| ((i > 0 && (s.len() - i).is_multiple_of(3)).then_some(',')).into_iter().chain([b as char]))
         .collect()
 }
-/// How much a script weighs, or nothing when it was not weighed.
 pub fn weight(name: &str) -> String {
     MEASURES.files.get(name).map_or(String::new(), |b| size(*b))
 }

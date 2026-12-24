@@ -1,6 +1,5 @@
 use surface_view::{Model, Ty, digest};
 
-/// A view and the type of its data. A shared page may be cached for everyone, so it cannot depend on who reads it.
 pub struct Page {
     pub name: &'static str,
     pub ty: Ty,
@@ -15,7 +14,6 @@ impl Page {
         self.shared = true;
         self
     }
-    /// A message to be sent, which a mail program shows. It has no script and brings its own styles.
     pub fn letter(mut self) -> Page {
         self.letter = true;
         self

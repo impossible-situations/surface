@@ -17,7 +17,6 @@ use tokio::{
 };
 
 pub type Topic = u64;
-/// Every copy of a server has to give a topic the same number, so this cannot be the standard library's own hash, which may change with the compiler.
 struct Fnv(u64);
 impl Hasher for Fnv {
     fn write(&mut self, b: &[u8]) {
@@ -38,26 +37,18 @@ pub fn topic(name: impl Display) -> Topic {
     hash(name.to_string())
 }
 
-/// What changed from one place in the order of changes to another.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Batch {
-    /// Which order this is. A new one means places in the old one say nothing.
     pub order: u64,
-    /// Every change before this place has been told.
     pub upto: u64,
-    /// Every change made before this was asked for has a place below this one, though some may still be on their way.
     pub head: u64,
-    /// The first place this source can still tell of.
     pub from: u64,
     pub topics: Vec<(String, u64)>,
 }
 pub type Told<'a> = Pin<Box<dyn Future<Output = Result<Batch, String>> + Send + 'a>>;
 
-/// Where changes made by other programs are heard.
 pub trait Source: Send + Sync + 'static {
-    /// The changes from `at` on. When there are none it waits for up to `wait` before saying so.
     fn next(&self, order: u64, at: u64, wait: Duration) -> Told<'_>;
-    /// This program has just made a change, so other programs should look.
     fn ring(&self) {}
     fn quiet(&self) -> Duration {
         Duration::from_secs(2)
@@ -91,7 +82,6 @@ struct Inner {
     now: watch::Sender<u64>,
 }
 
-/// The changes this server knows of, in order. It answers whether something read at one place is still right.
 #[derive(Clone)]
 pub struct Changes(Arc<Inner>);
 
@@ -118,19 +108,15 @@ impl Changes {
             now: watch::channel(0).0,
         }))
     }
-    /// For a program that is the only copy of itself and the only one that changes its data.
     pub fn alone() -> Changes {
         Changes::new(Kind::Alone, None)
     }
-    /// For a program with no way to hear of changes made elsewhere. Its reads are kept only for a time they name.
     pub fn unheard() -> Changes {
         Changes::new(Kind::Unheard, None)
     }
-    /// Hears of changes from a source that every copy of this program shares.
     pub fn from(source: impl Source) -> Changes {
         Changes::new(Kind::Told, Some(Arc::new(source)))
     }
-    /// Follows the source for as long as the program runs. A surface does this for the changes it is given.
     pub fn follow(&self) {
         let Some(source) = self.0.source.clone() else { return };
         if self.0.following.swap(true, Relaxed) {
@@ -153,7 +139,6 @@ impl Changes {
                 };
                 let next = tokio::select! {
                     b = timeout(source.quiet() * 2, source.next(order, at, wait)) => b.unwrap_or_else(|_| Err("no answer".into())),
-                    // What is being waited for began before the change that rang, so it cannot be relied on to have it.
                     _ = rung, if !wait.is_zero() => { wait = Duration::ZERO; continue }
                 };
                 wait = source.quiet();
@@ -195,7 +180,6 @@ impl Changes {
         }
     }
 
-    /// Something here has changed. What was read of it before now is out of date.
     pub(crate) fn mark(&self, topics: &[Topic]) {
         let mut k = self.0.known.lock().unwrap();
         let at = k.at;
@@ -209,7 +193,6 @@ impl Changes {
         drop(k);
         self.0.tick.send_modify(|n| *n += 1);
     }
-    /// The place by which every change made here so far has been told. It waits a moment for the source to say.
     pub(crate) async fn catch_up(&self) -> Place {
         let Some(s) = &self.0.source else { return self.place() };
         let began = self.0.known.lock().unwrap().begun;
@@ -220,7 +203,6 @@ impl Changes {
         let k = self.0.known.lock().unwrap();
         Place { order: k.order, at: if heard { k.head } else { u64::MAX } }
     }
-    /// Whether every change made before now is told within `most`, those held back by an older transaction included.
     pub(crate) async fn all_told(&self, most: Duration) -> bool {
         let told = async {
             let mut tick = self.watch();
@@ -243,7 +225,6 @@ impl Changes {
         let k = self.0.known.lock().unwrap();
         Place { order: k.order, at: k.at }
     }
-    /// Whether every change is heard here, so silence means nothing has changed.
     pub fn hears(&self) -> bool {
         match self.0.kind {
             Kind::Alone => true,
@@ -251,7 +232,6 @@ impl Changes {
             Kind::Told => self.0.known.lock().unwrap().heard.is_some_and(|h| h.elapsed() < self.0.trust),
         }
     }
-    /// Whether nothing told of here has touched these since they were read.
     pub fn untouched(&self, topics: &[Topic], since: Place) -> bool {
         let k = self.0.known.lock().unwrap();
         since.order == k.order && since.at >= k.floor && topics.iter().all(|t| k.last.get(t).is_none_or(|l| *l < since.at))
@@ -262,7 +242,6 @@ impl Changes {
 }
 
 impl Known {
-    /// Forgetting a change means nothing read before it can be vouched for.
     fn trim(&mut self) {
         if self.last.len() <= MOST {
             return;
@@ -274,7 +253,6 @@ impl Known {
     }
 }
 
-/// Changes kept in memory by the program that makes them, for others to follow. Give `after` to whoever asks, as JSON.
 pub struct Log {
     order: u64,
     most: usize,

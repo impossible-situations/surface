@@ -13,21 +13,18 @@ const fill = (url: string, by: Element) => {
       const html = await r.text();
       if (r.status === 401) apply(html);
       if (!r.ok) throw Error(`${url} answered ${r.status}`);
-      // Whoever asked may have been replaced by something that wants a different answer.
       if (![...one!.by].some((el) => el.isConnected && (el as HTMLElement).dataset.from === url)) return;
       apply(html, at);
       return html;
     });
     one = { answer, by: new Set() };
     asked.set(url, one);
-    // Leaving the page ends the request too, and is not a fault.
     void answer.catch((error) => setTimeout(reportError, 500, error)).finally(() => asked.delete(url));
   }
   one.by.add(by);
   return one.answer;
 };
 
-/** The page now shows what this address would have, so going back or loading again brings the same. */
 const arrived = (href: string) => {
   page.leaving = true;
   history.replaceState(history.state, "", href);

@@ -46,7 +46,6 @@ use tower_http::compression::{
     predicate::{NotForContentType, Predicate, SizeAbove},
 };
 
-/// What an address asks for. It is part of the address, so a cache can never hand one out as another.
 #[derive(Clone, Copy, PartialEq, Default)]
 pub(crate) enum Format {
     #[default]
@@ -56,7 +55,6 @@ pub(crate) enum Format {
 }
 const FORMAT: &str = "_format";
 impl Format {
-    /// Takes the format out of an address, so an app that builds links from its query cannot pass it on.
     fn split(uri: &Uri) -> (Format, Uri) {
         let mut f = Format::Page;
         let rest: Vec<&str> = uri
@@ -91,7 +89,6 @@ impl Format {
 }
 const BUILD: HeaderName = HeaderName::from_static("surface-build");
 const KIND: HeaderName = HeaderName::from_static("surface-kind");
-/// Elements to remember across every open page, at 16 bytes each.
 const REMEMBERED: usize = 2_000_000;
 
 pub(crate) struct Now {
@@ -133,7 +130,6 @@ struct Inner {
     remembers: Option<(String, String)>,
 }
 
-/// The running release, shared by every handler.
 #[derive(Clone)]
 pub struct Surface(Arc<Inner>);
 
@@ -169,7 +165,6 @@ impl Surface {
     ) -> Surface {
         let changes = settings.changes.unwrap_or_else(Changes::unheard);
         changes.follow();
-        // Making everything twice is for tests, so a release has no way to be asked for it.
         let proofs = (cfg!(feature = "tools") && std::env::var_os("SURFACE_PROVE").is_some()).then(Mutex::default);
         Surface(Arc::new(Inner {
             remembers: config.remembers.script(),
@@ -202,12 +197,10 @@ impl Surface {
         Ok(Surface::new(b.config, places, settings, Now::new(Release::read(&places.build)?, b.plans, b.texts, b.letters), None, window))
     }
 
-    /// An app's own pages, with what every page needs around them: this release's files, live pages, compression, security headers, and an `Ask` for each handler. It refuses a POST that did not come from this site's own pages, so an address that others post to goes outside it and has to know its caller some other way.
     pub fn around(&self, pages: Router) -> Router {
         assert!(self.0.routes.set(pages.clone()).is_ok(), "around() takes all of an app's pages at once");
         pages.merge(self.own()).layer(self.layer())
     }
-    /// Shows another of the app's pages to the same person, as if they had asked for it.
     pub(crate) fn visit<'a>(&'a self, ask: Ask) -> Pin<Box<dyn Future<Output = Response> + Send + 'a>> {
         Box::pin(async move {
             let Some(routes) = self.0.routes.get() else { return (StatusCode::INTERNAL_SERVER_ERROR, BARE).into_response() };
@@ -258,7 +251,6 @@ impl Surface {
             middleware::from_fn_with_state::<_, _, (State<Surface>, Request)>(self.clone(), guard),
         )
     }
-    /// `/healthz/alive`, and `/healthz/ready`, which answers 503 once the program has been asked to stop.
     pub fn health(&self) -> Router {
         let s = self.clone();
         let ready = async move || if s.draining() { StatusCode::SERVICE_UNAVAILABLE } else { StatusCode::OK };
@@ -310,18 +302,15 @@ impl Surface {
     pub fn files(&self) -> std::collections::BTreeMap<String, String> {
         self.now().release.files.clone()
     }
-    /// What a view written by someone else, and read while the app runs, may use.
     #[cfg(feature = "tools")]
     pub fn offer(&self) -> crate::theme::Offer {
         crate::theme::Offer { parts: self.0.parts.clone(), assets: self.files(), modules: crate::check::modules(&self.0.config) }
     }
-    /// These have just changed, for work that no request asked for. A handler says it with `ask.changed`.
     pub async fn changed(&self, topics: impl IntoIterator<Item = impl Display>) {
         let topics: Vec<u64> = topics.into_iter().map(topic).collect();
         self.reads().changes.mark(&topics);
         self.reads().changes.catch_up().await;
     }
-    /// A reader who is nobody in particular, for a page that is the same for everyone.
     pub fn anyone(&self) -> Reader {
         let r = &self.0.config.reader;
         Reader::new(&r.language, &r.zone, None, Reader::now())
@@ -337,7 +326,6 @@ pub fn cookie<'a>(h: &'a HeaderMap, name: &str) -> &'a str {
         .unwrap_or("")
 }
 
-/// Who is asking, and whether they have a page to patch.
 #[derive(Clone)]
 pub struct Ask {
     pub surface: Surface,
@@ -369,18 +357,15 @@ const BARE: &str = "this address is outside surface.around()";
 type Answer = Box<dyn FnOnce(&Ask) -> Response + Send>;
 #[derive(Clone)]
 struct Later(Arc<Mutex<Option<Answer>>>);
-/// An answer made once it is known who is asking. An error's `into_response` can use it to become a page, a patch or a sign-in.
 pub fn later(answer: impl FnOnce(&Ask) -> Response + Send + 'static) -> Response {
     let mut r = (StatusCode::INTERNAL_SERVER_ERROR, BARE).into_response();
     r.extensions_mut().insert(Later(Arc::new(Mutex::new(Some(Box::new(answer))))));
     r
 }
 
-/// The parts of a document that an app decides.
 #[derive(Default)]
 pub struct Document {
     pub title: String,
-    /** One of `kinds` in surface.json, for a page that needs less than the rest of the app. */
     pub kind: &'static str,
     pub sheet: Option<String>,
     pub shared: bool,
@@ -391,9 +376,7 @@ pub struct Document {
     pub canonical: String,
     pub live: bool,
     pub about: Option<serde_json::Value>,
-    /** Shows other pages of this site inside it. */
     pub frames: bool,
-    /** May be shown inside another page of this site, and leaves out what the outer program puts around a page. */
     pub framed: bool,
 }
 
@@ -437,27 +420,22 @@ impl Ask {
             ..self.clone()
         }
     }
-    /// Says who this is, so what is read for them is kept for nobody else. Without it, only what is the same for everyone is kept.
     pub fn known_as(mut self, who: impl Into<Arc<str>>) -> Ask {
         self.who = Some(who.into());
         self
     }
-    /// Something to be read. The name says what, and whatever it depends on. It is read each time unless it says how it stays right.
     pub fn read(&self, name: impl Display) -> Reading<'_> {
         Reading::new(self.surface.reads(), &self.own, self.who.as_deref(), self.mine(), name.to_string())
     }
     pub(crate) fn mine(&self) -> Option<Arc<Mine>> {
         self.mine.lock().unwrap().clone()
     }
-    /// The part being drawn is right until then, for something that changes by itself, such as an offer that ends.
     pub fn until(&self, when: surface_view::Moment) {
         until(when)
     }
-    /// Names the page from inside one of its parts, when the name comes from what the part read.
     pub fn titled(&self, title: &str) {
         titled(title)
     }
-    /// These have just changed. Say so once the change is saved, and before reading them again.
     pub async fn changed(&self, topics: impl IntoIterator<Item = impl Display>) {
         let topics: Vec<u64> = topics.into_iter().map(topic).collect();
         if topics.is_empty() {
@@ -486,7 +464,6 @@ impl Ask {
     pub fn reads(&self) -> bool {
         self.get
     }
-    /// Prints every time as the clock reads at a place, for a page about somewhere rather than about its reader.
     pub fn at_place(mut self, zone: &str) -> Ask {
         self.reader = self.reader.at_place(zone, false);
         self
@@ -500,7 +477,6 @@ impl Ask {
     pub fn cookie(&self, n: &str) -> &str {
         cookie(&self.headers, n)
     }
-    /// Names one attempt to change something, or is empty when there is no script. A page that cannot tell whether an attempt got through sends it again under the same name.
     pub fn attempt(&self) -> &str {
         self.headers.get("idempotency-key").and_then(|k| k.to_str().ok()).unwrap_or("")
     }
@@ -514,7 +490,6 @@ impl Ask {
     pub fn draw<T: Drawn>(&self, model: &T) -> View {
         self.view(T::VIEW, model)
     }
-    /// The version of a region that the page asking has on it.
     pub(crate) fn holds(&self, id: &str) -> Option<&str> {
         self.headers.get("surface-holds")?.to_str().ok()?.split(',').find_map(|h| h.strip_prefix(id)?.strip_prefix('='))
     }
@@ -526,7 +501,6 @@ impl Ask {
         self.format == Format::Markdown
             || self.headers.get(header::ACCEPT).is_some_and(|a| a.to_str().unwrap_or("").contains("text/markdown"))
     }
-    /// This page as markdown. A request that only asked in its headers is sent to the address that says so.
     pub fn markdown(&self, text: String) -> Response {
         if self.format == Format::Markdown {
             return ([(header::CONTENT_TYPE, "text/markdown; charset=utf-8"), (header::CACHE_CONTROL, "public, max-age=60")], text)
@@ -535,7 +509,6 @@ impl Ask {
         ([(header::CACHE_CONTROL, "no-store"), (header::VARY, "accept")], Redirect::temporary(&Format::Markdown.on(&self.path)))
             .into_response()
     }
-    /// One page, whole or as changes to the page that is open.
     pub fn page(&self, regions: &[(&str, View)], d: Document) -> Response {
         if self.patch {
             return regions
@@ -557,7 +530,6 @@ impl Ask {
             d,
         )
     }
-    /// `inside` is what the page is told it holds of the parts within these.
     pub(crate) fn whole(&self, regions: &[(&str, &held::Drawn<'_>)], inside: &str, mut d: Document) -> Response {
         let held: Vec<String> = if d.shared {
             vec![]
@@ -589,14 +561,12 @@ impl Ask {
     fn dev(&self) -> bool {
         self.surface.0.news.is_some()
     }
-    /// While an app is written, remembers how a page draws each element that has an `id`.
     fn remember(&self, html: &str) {
         let mut shown = self.surface.0.shown.lock().unwrap();
         for (id, is) in heads(html) {
             shown.insert((self.path.split('?').next().unwrap_or("").into(), id.into()), is);
         }
     }
-    /// Says when an answer draws an element unlike the page it is for, which shows as a jump when it arrives.
     fn compare(&self, id: &str, html: &str) {
         if !self.dev() {
             return;
@@ -613,7 +583,6 @@ impl Ask {
             )
         }
     }
-    /// What a page is told it holds of a region, and the region without what the page already has.
     pub(crate) fn fingerprint(&self, id: &str, v: &held::Drawn<'_>, had: Option<&str>) -> Option<(String, Option<Arc<str>>)> {
         let receipt = self.receipts.lock().unwrap().get(id).cloned().unwrap_or_default();
         let sent = self.surface.0.held.send(v, had.map(print), !receipt.is_empty())?;
@@ -621,7 +590,6 @@ impl Ask {
         self.sent.lock().unwrap().push((id.into(), is.clone()));
         Some((is, sent.short))
     }
-    /// The page again, with what was wrong. Someone with no script gets all of it.
     pub fn refuse(&self, regions: &[(&str, View)], d: Document) -> Response {
         if self.patch {
             return regions.iter().fold(self.answer(), |a, (id, v)| a.part(id, &held::Drawn::new(v.as_str()), "")).refused().send();
@@ -739,7 +707,6 @@ pub enum At<'a> {
     Before(&'a str),
 }
 
-/// Changes to a page that is already open.
 pub struct Patch<'a> {
     ask: &'a Ask,
     kind: &'static str,
@@ -763,7 +730,6 @@ impl Patch<'_> {
     pub fn title(self, t: &str) -> Self {
         self.add("title", "", &escape(t))
     }
-    /// Replaces an element. A page that says what it holds of it is sent only what differs.
     pub fn region(self, id: &str, html: &View) -> Self {
         self.ask.compare(id, html.as_str());
         self.part(id, &held::Drawn::new(html.as_str()), "")
@@ -801,19 +767,16 @@ impl Patch<'_> {
     pub fn gone(self, id: &str) -> Self {
         self.add("gone", id, "")
     }
-    /// Names the request this came from, so a page that guessed at it can let its guess go.
     pub fn by(self, key: &str) -> Self {
         if key.is_empty() { self } else { self.add("by", key, "") }
     }
     pub(crate) fn html(self) -> String {
         self.body
     }
-    /// For a page that is the same for everyone, whose answers a cache may keep.
     pub(crate) fn public(mut self) -> Self {
         self.shared = true;
         self
     }
-    /// The page this opens is kept up to date, which the page it is opened from may not be.
     pub(crate) fn follows(mut self) -> Self {
         let at = format!("{}{}", self.ask.surface.0.at, crate::live::AT);
         self.write(&format!("<template data-follow=\"{at}\"></template>"));
@@ -823,12 +786,10 @@ impl Patch<'_> {
         self.kind = kind;
         self
     }
-    /// This leaves out something the page holds, so it is right for that page alone.
     pub(crate) fn partly(mut self) -> Self {
         self.short.get_or_insert_with(|| self.body.clone());
         self
     }
-    /// Says this with the page the person is on, brought up to date with what they have just changed. Someone with no script goes to `otherwise`, and so does everyone when the page they were on has gone.
     pub async fn again(mut self, otherwise: &str) -> Response {
         let ask = self.ask;
         if !ask.patch {
@@ -845,7 +806,6 @@ impl Patch<'_> {
             return self.to(otherwise).send();
         }
         let Ok(b) = axum::body::to_bytes(r.into_body(), usize::MAX).await else { return self.to(otherwise).send() };
-        // What this fills may be inside what the page redraws, so the page goes first and this goes whole.
         self.body.insert_str(0, &String::from_utf8_lossy(&b));
         self.short = None;
         self.send()
@@ -867,7 +827,6 @@ impl Patch<'_> {
         self.plain = false;
         self.add("location", path, "")
     }
-    /// Opens a dialog that this answer has filled.
     pub fn open(mut self, id: &str) -> Self {
         self.plain = false;
         self.add("open", id, "")
@@ -876,7 +835,6 @@ impl Patch<'_> {
         self.status = StatusCode::UNPROCESSABLE_ENTITY;
         self
     }
-    /// Nobody is signed in any more. A page that asked for another page goes there in full; anything else shows this and stays as it is.
     pub fn signed_out(mut self) -> Self {
         self.status = StatusCode::UNAUTHORIZED;
         self
@@ -891,7 +849,6 @@ impl Patch<'_> {
     }
     fn sent(self) -> Response {
         let id = self.ask.build();
-        // A shortened answer means nothing to a page that holds something else, so no cache may keep one.
         let head = [
             (header::CONTENT_TYPE, "text/html; charset=utf-8".to_string()),
             (
@@ -919,7 +876,6 @@ impl Patch<'_> {
     }
 }
 
-/// Each element with an `id`, and what it looks like from outside: its tag, classes and role.
 fn heads(html: &str) -> Vec<(&str, String)> {
     let of = |tag: &'_ str, n: &str| -> Option<String> {
         tag.split_once(&format!(" {n}=\"")).and_then(|x| x.1.split_once('"')).map(|x| format!("{n}=\"{}\"", x.0))
@@ -947,7 +903,6 @@ pub fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;")
 }
 
-/// Reads a form into its model. A field that was not sent keeps the model's own default.
 pub fn take<T: Model + DeserializeOwned>(b: &Bytes) -> Result<T, StatusCode> {
     let Ty::Struct(s) = T::ty() else { return Err(StatusCode::INTERNAL_SERVER_ERROR) };
     serde_json::from_value(form::decode(&s, &form_urlencoded::parse(b).into_owned().collect::<Vec<_>>()))
@@ -970,7 +925,6 @@ impl Surface {
     fn public(&self, h: &HeaderMap) -> bool {
         self.0.hosts.iter().any(|n| n == host(h))
     }
-    /// Sources name a folder on this host, so the policy follows whichever known name the browser used.
     fn origin(&self, h: &HeaderMap) -> String {
         let at = host(h);
         if self.public(h) {
@@ -996,7 +950,6 @@ fn safe(m: &Method) -> bool {
     matches!(*m, Method::GET | Method::HEAD)
 }
 
-/// The cookie that says what a person has just changed, and how long a copy of the server might take to hear of it.
 fn mine(s: &Surface) -> String {
     format!("surface-mine{}", s.0.at.replace('/', "-"))
 }
@@ -1064,11 +1017,9 @@ async fn guard(State(s): State<Surface>, mut r: Request, next: Next) -> Response
 
 const FOREVER: &str = "public, max-age=31536000, immutable";
 
-/// One address for the files of every surface here, so a file that two of them share is fetched once.
 pub(crate) fn files(of: Vec<Surface>) -> Router {
     Router::new().route("/assets/{f}", get(asset)).with_state(Arc::from(of))
 }
-/// This release's files come from the image, and older ones from the store. A name never changes meaning, so a hit is kept for good and a miss is not kept at all.
 async fn asset(State(all): State<Arc<[Surface]>>, Path(f): Path<String>, h: HeaderMap) -> Response {
     let miss = |c: StatusCode| (c, [(header::CACHE_CONTROL, "no-store")]).into_response();
     let Some(end) = f.rsplit('.').next().filter(|_| !f.contains(['/', '\\']) && !f.starts_with('.')) else {

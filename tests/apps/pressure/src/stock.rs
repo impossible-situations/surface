@@ -1,4 +1,3 @@
-//! Stock that several people take from at once, kept here or in a database that several copies of this program share.
 use crate::{
     models::*,
     people::{called, may, me},
@@ -70,7 +69,6 @@ pub enum Stock {
 pub fn url() -> Option<String> {
     std::env::var("STOCK_DATABASE").ok()
 }
-/// With a database, any copy of this program may be the one that changes it.
 pub fn changes() -> Changes {
     url().map_or_else(Changes::alone, |u| Changes::from(Postgres::new(&u, NoTls).unwrap_or_else(|e| panic!("STOCK_DATABASE: {e}"))))
 }
@@ -89,7 +87,6 @@ impl Stock {
         c.get_or_try_init(|| async {
             let (c, on) = tokio_postgres::connect(url, NoTls).await?;
             tokio::spawn(on);
-            // Copies start together, and two that make a table at once would both fail.
             c.batch_execute(&format!("begin; select pg_advisory_xact_lock(4404); {SCHEMA} {TABLES} insert into goods select n, {FULL} from generate_series(0, {}) n on conflict do nothing; commit", NAMES.len() - 1)).await?;
             Ok::<_, tokio_postgres::Error>(c)
         }).await.map(Some).map_err(down)
@@ -218,7 +215,6 @@ pub async fn page(State(a): S, ask: Ask) -> Result<Response, Failed> {
 pub async fn change(State(a): S, ask: Ask, Path((id, act)): Path<(usize, String)>) -> Result<Response, Failed> {
     let ask = known(ask);
     a.stock.change(me(&ask), id, act == "return").await?;
-    // For the test that a change nobody announces is caught.
     if cfg!(debug_assertions) && std::env::var_os("STOCK_QUIET").is_some() {
         return Ok(ask.answer().again("/stock").await);
     }

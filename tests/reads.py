@@ -1,4 +1,3 @@
-"""How much work each step of a session takes, and whether an answer is ever wrong. `python3 tests/reads.py`"""
 import atexit,http.client,os,queue,random,re,socket,subprocess,sys,tempfile,threading,time,traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -7,7 +6,6 @@ from engine import PORTS as OFF,result
 ROOT=Path(__file__).resolve().parent.parent; BIN=Path(os.environ.get('BIN',ROOT/'target/debug'))
 
 class Server:
-    """One copy of a program, and what it said."""
     def __init__(self,app,port,**env):
         with socket.socket() as s:
             if s.connect_ex(('127.0.0.1',port))==0: raise OSError(f'something is already on port {port}')
@@ -21,7 +19,6 @@ class Server:
     def stop(self): self.run.kill(); self.run.wait()
 
 class Tab:
-    """A page as a browser holds it, less the drawing."""
     def __init__(self,at,cookies=None): self.at=at if isinstance(at,list) else [at]; self.turn=0; self.held={}; self.here='/'; self.cookies=cookies if cookies is not None else {}; self.lines={}
     def ask(self,method,path,body=None,patch=True,to=None):
         s=self.at[to if to is not None else self.turn%len(self.at)]; self.turn+=1
@@ -55,13 +52,11 @@ class Live:
         except (OSError,ValueError): pass
         self.said.put(None)
     def next(self,wait=5):
-        """The next thing said, or nothing in that long."""
         try: return self.said.get(timeout=wait)
         except queue.Empty: return ''
 
 PG=os.environ.get('STOCK_DATABASE','postgres://postgres:surface@127.0.0.1:55432/postgres')
 def sql(text,wait=True):
-    """Something the app does not know of, asked of the database directly."""
     c=['docker','exec','-i',os.environ.get('PG_CONTAINER','surface-try-pg'),'psql','-qtAU','postgres','-c',text]
     return subprocess.run(c,capture_output=True,text=True,check=True).stdout.strip() if wait else subprocess.Popen(c)
 def shelf(d): return {int(k):int(n) for k,n in re.findall(r'data-key="(\d+)"[^>]*><span[^>]*>[^<]*</span> <strong[^>]*>(\d+)<',part(d,'goods'))}

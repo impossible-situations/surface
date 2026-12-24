@@ -1,7 +1,3 @@
-"""Cuts a variable font down to the letters and weights a page uses, and says what a fallback needs to take up the same room.
-
-`uv run --with fonttools --with brotli tools/cut-font.py <font> <name> <folder> wght=400:600 opsz=14 ROND=50`
-writes <name>.woff2 for most pages in English, <name>-more.woff2 for other Latin letters and symbols, and prints the faces.css that joins them."""
 import subprocess,sys
 from pathlib import Path
 from fontTools import subset
@@ -10,7 +6,6 @@ from fontTools.varLib import instancer
 
 FIRST='U+20-7E,U+A0,U+A3,U+A9,U+B7,U+D7,U+2013,U+2014,U+2018,U+2019,U+201C,U+201D,U+2022,U+2026,U+20AC,U+2318'
 MORE='U+A1-A2,U+A4-A8,U+AA-B6,U+B8-D6,U+D8-17F,U+192,U+218-21B,U+2BB-2BC,U+2C6-2C7,U+2D8-2DD,U+1E80-1E85,U+1E9E,U+1EA0-1EF9,U+2010-2012,U+2015,U+201A,U+201E,U+2020-2021,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A6,U+20A9,U+20AB,U+20B9,U+2122,U+2190-2193,U+2212,U+2215,U+21E7,U+23CE,U+2303,U+2325'
-# Ligatures that turn typed characters into others are left out, because a field has to show what was typed.
 KEEP=['kern','mark','mkmk','ccmp','locl','tnum']
 def points(text): return [n for part in text.split(',') for a,_,b in [part[2:].partition('-')] for n in range(int(a,16),int(b or a,16)+1)]
 

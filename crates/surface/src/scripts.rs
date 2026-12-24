@@ -8,13 +8,11 @@ use std::{
 use surface_view::digest;
 
 const TARGET: &str = "--target=chrome123,firefox128,safari17.5";
-/// Modules that hold no state, so whatever imports one carries its own copy. Any other is fetched once and shared.
 const COPIED: [&str; 2] = ["island", "toast"];
 const BUILT: &str = "built.json";
 
 pub type Code = BTreeMap<String, String>;
 
-/// A script that travels already built, and is used only while everything it was built from is unchanged.
 #[derive(Serialize, Deserialize)]
 struct Ready {
     from: BTreeMap<String, String>,
@@ -69,7 +67,6 @@ impl Shelf<'_> {
     }
 }
 
-/// Every script a build needs. esbuild runs only for the ones that did not come ready.
 pub fn make(c: &Config, p: &Places, want: &Wanted, work: &Path) -> Result<Code, String> {
     let own = c.behaviours.as_ref().map(|b| p.at(b));
     let shelf = Shelf { libraries: &p.libraries, own: own.clone(), shared: c.modules.wanted.iter().map(String::as_str).collect() };
@@ -221,7 +218,6 @@ fn explained(said: &str) -> String {
     format!("{}{help}", said.trim())
 }
 
-/// Builds what the framework and these libraries ship ready, and says which files that changes. With `write` false they are left as they are.
 #[doc(hidden)]
 pub fn prebuild(libraries: &[Library], write: bool) -> Result<Vec<PathBuf>, String> {
     let work = std::env::temp_dir().join(format!("surface-prebuild-{}", std::process::id()));
@@ -307,7 +303,6 @@ fn built(libraries: &[Library], work: &Path) -> Result<Vec<(PathBuf, Built)>, St
     Ok(all)
 }
 
-/// Lets an editor and `tsc` read `@surface/…` in an app's own scripts, whose `tsconfig.json` extends this.
 pub fn types(c: &Config, p: &Places) -> Result<(), String> {
     let real = |f: PathBuf| std::fs::canonicalize(&f).unwrap_or(f).join("*").display().to_string();
     let dirs: Vec<String> = [Some(core()), Some(Path::new(FRAMEWORK).join("runtime/behaviours")), c.behaviours.as_ref().map(|b| p.at(b))]

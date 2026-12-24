@@ -1,6 +1,5 @@
 import { along, chord, mirrored } from "@surface/keys";
 
-/** Moves a bar between two panes. Its size is `aria-valuenow`, the first pane's share of both in hundredths. */
 export const splitter = (bar: HTMLElement, set: (size: number) => void, signal: AbortSignal) => {
   const number = (name: string) => +bar.getAttribute(`aria-value${name}`)!;
   const [min, max, start] = [number("min"), number("max"), number("now")];

@@ -37,10 +37,8 @@ pub struct File {
 #[derive(Default)]
 pub struct Files(pub BTreeMap<String, File>);
 
-/// The version of the view language this reads. A theme names the one it was written in, so an older theme can still be read as it was meant.
 pub const LANGUAGE: u64 = 1;
 
-/// The typefaces, which a later source replaces whole.
 pub const FACES: &str = "faces.css";
 pub const LAYERED: [&str; 3] = ["reset.css", "tokens.css", "base.css"];
 
@@ -80,7 +78,6 @@ impl Files {
         }
         if bad.is_empty() { Ok(out) } else { Err(bad) }
     }
-    /// Files that never were on disk, such as a theme read from a database.
     pub fn given(all: impl IntoIterator<Item = (String, String)>) -> Files {
         Files(all.into_iter().map(|(n, t)| (n.clone(), File { path: n.into(), bytes: t.into_bytes(), over: None })).collect())
     }
@@ -113,7 +110,6 @@ impl Files {
     pub fn text(&self, n: &str) -> String {
         self.0.get(n).map(|f| String::from_utf8_lossy(&f.bytes).into_owned()).unwrap_or_default()
     }
-    /// Faults carry a file's name. This gives each its path, so a terminal or an agent can open it.
     pub fn locate(&self, faults: Vec<Fault>) -> Vec<Fault> {
         faults.into_iter().map(|f| Fault { file: self.0.get(&f.file).map_or(f.file.clone(), |p| near_here(&p.path)), ..f }).collect()
     }
@@ -126,7 +122,6 @@ fn near_here(p: &std::path::Path) -> String {
         .unwrap_or_else(|| p.display().to_string())
 }
 
-/// The sprite with only the symbols that `used` names.
 pub fn trimmed(sprite: &str, used: &std::collections::BTreeSet<String>) -> String {
     let Some(start) = sprite.find("<symbol") else { return sprite.into() };
     let kept: Vec<&str> = sprite
@@ -139,7 +134,6 @@ pub fn trimmed(sprite: &str, used: &std::collections::BTreeSet<String>) -> Strin
     format!("{}{}</svg>", sprite[..start].trim_end(), kept.iter().map(|s| format!("<symbol id=\"{s}</symbol>")).collect::<String>())
 }
 
-/// One sprite from two. A symbol in `over` replaces the one with its id.
 fn symbols(under: &str, over: &str) -> String {
     let id = |s: &str| s.split_once("id=\"").and_then(|x| x.1.split_once('"')).map(|x| x.0.to_string());
     let taken: Vec<_> = over.split("<symbol").skip(1).filter_map(id).collect();
@@ -160,7 +154,6 @@ pub fn digest(b: &[u8]) -> String {
     use sha2::Digest;
     sha2::Sha256::digest(b).iter().take(6).map(|x| format!("{x:02x}")).collect()
 }
-/// `core.js` becomes `core.0a1b2c3d4e5f.js`, so a name never means two things.
 pub fn hashed(name: &str, b: &[u8]) -> String {
     let (stem, end) = name.rsplit_once('.').unwrap_or((name, ""));
     format!("{stem}.{}.{end}", digest(b))
@@ -217,7 +210,6 @@ impl Ty {
             Ty::Struct(s) => s.blank.clone(),
         }
     }
-    /// Types written as data, for a theme that no Rust code knows about.
     pub fn read(name: &str, v: &Value) -> Result<Ty, String> {
         Ok(match v {
             Value::String(s) => match s.as_str() {
@@ -241,7 +233,6 @@ impl Ty {
             _ => return Err(format!("`{name}` needs a type")),
         })
     }
-    /// The first field of a value read from outside that does not have its type, as a path.
     pub fn missing(&self, v: &Value) -> Option<String> {
         if self.holds(v) {
             return None;
@@ -268,7 +259,6 @@ impl Ty {
             _ => Some(String::new()),
         }
     }
-    /// Whether a value read from outside has this type.
     pub fn holds(&self, v: &Value) -> bool {
         kept::name(v).is_some()
             || match self {
@@ -284,7 +274,6 @@ impl Ty {
     }
 }
 
-/// A choice whose names are not written as Rust would write them, such as the icons an app picks from: `names! { pub enum Icon { Box = "box", Building2 = "building-2" } }`. The first is the default.
 #[macro_export]
 macro_rules! names {
     ($vis:vis enum $all:ident { $first:ident = $named:literal $(, $one:ident = $name:literal)* $(,)? }) => {
@@ -323,7 +312,6 @@ impl<T: Model> Model for Vec<T> {
     }
 }
 
-/// Seconds since 1970 in UTC.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
 #[serde(transparent)]
 pub struct Moment(pub i64);
@@ -333,7 +321,6 @@ impl Model for Moment {
     }
 }
 
-/// Reads and writes a `Moment` as APIs send it, such as `2026-01-31T09:30:00Z`: `#[serde(with = "view::iso")]`.
 pub mod iso {
     use super::Moment;
     use serde::{Deserialize, Deserializer, Serializer, de::Error};
@@ -348,7 +335,6 @@ pub mod iso {
     }
 }
 
-/// `minor` counts the currency's smallest unit, such as cents.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Money {
     pub minor: i64,
@@ -365,7 +351,6 @@ impl Model for Money {
     }
 }
 
-/// What is wrong with a form, by the name of the field. A form cannot send one.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(transparent)]
 pub struct Wrong(pub BTreeMap<String, String>);
@@ -383,7 +368,6 @@ impl Wrong {
     }
 }
 
-/// A value that is not known when a page is kept, and the name to ask for it by. A view prints it as it would print the value.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Later<T> {
     Now(T),
@@ -413,7 +397,6 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Later<T> {
     }
 }
 
-/// A view that is already drawn, to put inside another. Only the renderer can make one, so it is printed as it is.
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
 #[serde(transparent)]
 pub struct View(pub(crate) String);
@@ -428,7 +411,6 @@ impl View {
     }
 }
 impl View {
-    /// Takes back what a renderer drew, for a framework that kept it.
     #[doc(hidden)]
     pub fn kept(html: &str) -> View {
         View(html.into())

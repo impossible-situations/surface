@@ -2,7 +2,6 @@ export type Flaw = { rule: "covered" | "cut" | "wide" | "small" | "outside"; wha
 
 const CONTROLS = 'a[href],button,input:not([type="hidden"]),select,textarea,summary,[tabindex="0"]';
 const OVER = ":popover-open,dialog[open]";
-/** The least WCAG 2.2 asks of a target, in CSS pixels. */
 const LEAST = 24;
 
 const called = (el: Element) => {
@@ -11,7 +10,6 @@ const called = (el: Element) => {
 };
 const seen = (el: Element) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && el.getBoundingClientRect().width > 0;
 
-/** Centres an element in each box that scrolls around it. The browser's own way would also scroll a page that frames this one. */
 const bring = (win: Window & typeof globalThis, el: Element) => {
   for (let at = el.parentElement; at; at = at.parentElement) {
     const root = at === win.document.documentElement;
@@ -45,13 +43,11 @@ export const layout = (win: Window & typeof globalThis, within: ParentNode = win
   const say = (rule: Flaw["rule"], el: Element, why: string) => flaws.push({ rule, what: called(el), why });
   const targets = [...within.querySelectorAll<HTMLElement>(CONTROLS)].filter((el) => seen(el) && !el.closest("[inert]"));
   const boxes = new Map(targets.map((el) => [el, (el.closest("label") ?? el).getBoundingClientRect()]));
-  /** WCAG 2.2 lets a target be smaller when a circle of the full size around its middle meets no other. */
   const crowded = (el: Element, { left, right, top, bottom }: DOMRect) => {
     const [x, y] = [(left + right) / 2, (top + bottom) / 2];
     return [...boxes].some(([other, b]) => other !== el && !el.contains(other) && !other.contains(el) && Math.hypot(Math.max(b.left - x, 0, x - b.right), Math.max(b.top - y, 0, y - b.bottom)) < LEAST / 2);
   };
 
-  /** Two ranges on one line take a press on their thumbs alone, so the middle of one says nothing. */
   const byThumb = (el: Element) => el.matches("input[type=range]") && win.getComputedStyle(el).pointerEvents === "none";
 
   for (const el of targets) {

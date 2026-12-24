@@ -1,4 +1,3 @@
-//! Hears of changes from a table that is written in the same transaction as the change itself.
 use futures_util::{future::poll_fn, pin_mut};
 use std::{
     sync::{
@@ -17,10 +16,8 @@ use tokio_postgres::{
     tls::{MakeTlsConnect, TlsConnect},
 };
 
-/// What an app's own migrations have to run. A change is announced with `select surface_changed('site/12', 'site/12/members')`.
 pub const SCHEMA: &str = include_str!("schema.sql");
 
-/// A transaction that has not finished may still announce a change with a place below ones already seen, so nothing is told past the oldest of those.
 const NEXT: &str = "with now as materialized (select pg_current_snapshot() s)
 select o.born, pg_snapshot_xmin(s)::text, pg_snapshot_xmax(s)::text, o.floor::text, c.at::text, c.topic, exists (select from surface_changes w where w.at >= pg_snapshot_xmin(s))
 from now cross join surface_order o left join surface_changes c on o.born = $1 and c.at >= $2::text::xid8 and c.at < pg_snapshot_xmin(s)";
@@ -31,7 +28,6 @@ struct Line {
     next: tokio_postgres::Statement,
 }
 
-/// Needs a connection of its own that is not through a transaction pooler, because it listens on it.
 pub struct Postgres<T = NoTls> {
     config: Config,
     tls: T,
@@ -93,7 +89,6 @@ impl<T: MakeTlsConnect<Socket, Stream: Send, TlsConnect: Send + TlsConnect<Socke
         let l = self.line().await?;
         let until = Instant::now() + wait;
         loop {
-            // Notifying takes a lock that every commit in the database waits for, so it is never part of the transaction that made the change.
             if self.ringing.swap(false, Relaxed) {
                 l.client.execute("select pg_notify('surface_changes', '')", &[]).await?;
             }
@@ -107,9 +102,7 @@ impl<T: MakeTlsConnect<Socket, Stream: Send, TlsConnect: Send + TlsConnect<Socke
         }
     }
 }
-/// How soon to look again for a change that is waiting on an older transaction.
 const SOON: Duration = Duration::from_millis(20);
-/// Changes that come together are read together.
 const GATHER: Duration = Duration::from_millis(2);
 
 impl<T: MakeTlsConnect<Socket, Stream: Send, TlsConnect: Send + TlsConnect<Socket, Future: Send>> + Clone + Send + Sync + 'static> Source

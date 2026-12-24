@@ -29,7 +29,6 @@ legend { margin-block-end: var(--space-2); }
   opacity: 0.45;
   cursor: default;
 }
-/* Safari on iPhone zooms the page when a field with text under 16px takes focus. */
 @media (pointer: coarse) {
   input, select, textarea { font-size: var(--text-touch); }
 }

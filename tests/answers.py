@@ -1,18 +1,15 @@
-"""Changes the workshop's form at random and checks after each answer that the page is what a fresh one would be. `python3 tests/answers.py [turns] [seed]`."""
 import os,random,shutil,subprocess,sys,tempfile
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 from engine import PORTS,launch
 ROOT=Path(__file__).resolve().parent.parent; PORT=4530+PORTS+int(os.environ.get('LANE','0'))
 
-# What a page shows, without what scripts and people may change on it.
 TELL='''()=>{const own=['data-state','aria-busy','inert','open','data-filled','aria-expanded','data-version','value','checked','selected'];
 const tell=el=>{if(el.nodeType===3)return el.data;if(el.nodeType!==1)return '';if(el.id==='tool-menu')return 'menu';const at=[...el.attributes].filter(a=>!own.includes(a.name)).map(a=>a.name+'='+a.value).sort().join(' ');
 const v=el.matches('input[type=checkbox],input[type=radio]')?el.checked:el.matches('input,select,textarea')?el.value:'';return '<'+el.localName+' '+at+' v='+v+'>'+(el.localName==='textarea'?'':[...el.childNodes].map(tell).join(''))};return tell(document.querySelector('main'))}'''
 def differs(a,b):
     if a==b: return ''
     i=next((i for i,(x,y) in enumerate(zip(a,b)) if x!=y),min(len(a),len(b))); return f'has   …{a[max(0,i-120):i+80]}\n   wants …{b[max(0,i-120):i+80]}'
-# One change to the form, made as a person's would be, and what it was.
 TURN='''([pick,word])=>{const f=document.querySelector('#job'),all=[...f.querySelectorAll('input:not([type=hidden]),select,textarea,button[formaction*="/draft"]')].filter(x=>!x.disabled&&!x.closest('fieldset[disabled]'));const el=all[Math.floor(pick*all.length)];const say=()=>el.dispatchEvent(new Event('change',{bubbles:true}));
 if(el.localName==='button')el.click();else if(el.type==='checkbox'||el.type==='radio'){el.checked=el.type==='radio'||!el.checked;say()}else if(el.localName==='select'){el.selectedIndex=Math.floor(word*el.options.length);say()}else{el.value=el.type==='number'?String(Math.floor(word*140)-20):el.type==='date'?'2026-0'+(1+Math.floor(word*9))+'-11':word<.15?'':'words '+Math.floor(word*1e4);say()}return (el.name||'')+' '+el.localName}'''
 IDLE="()=>!document.querySelector('[aria-busy=true],form[data-state=pending]')"

@@ -31,7 +31,6 @@ struct Frame<'a> {
     make: Box<dyn Fn(&Pieces) -> View + Send + Sync + 'a>,
 }
 
-/// The parts inside a frame, drawn.
 pub struct Pieces(HashMap<&'static str, Arc<Drawn<'static>>>);
 impl Pieces {
     pub fn of(&self, id: &str) -> View {
@@ -39,7 +38,6 @@ impl Pieces {
     }
 }
 
-/// A page as parts, each made only if what the person has of it is no longer right.
 pub struct Show<'a, E> {
     ask: &'a Ask,
     document: Document,
@@ -48,7 +46,6 @@ pub struct Show<'a, E> {
     refused: bool,
 }
 
-/// What a page says about a part it holds: which drawing it is, and what has to be unchanged for that to be right.
 pub(crate) struct Receipt {
     inputs: u64,
     since: Place,
@@ -91,13 +88,11 @@ enum Made {
 }
 
 impl Ask {
-    /// Shows a page as parts. A part that would come out as the person already has it is neither read for nor drawn.
     pub fn show<E>(&self, document: Document) -> Show<'_, E> {
         Show { ask: self, document, parts: vec![], frames: vec![], refused: false }
     }
 }
 impl<'a, E: Send + 'a> Show<'a, E> {
-    /// A part that depends on the whole address and on what it reads through `ask.read`.
     pub fn part<F: Future<Output = Result<View, E>> + Send + 'a>(
         mut self,
         id: &'static str,
@@ -110,7 +105,6 @@ impl<'a, E: Send + 'a> Show<'a, E> {
         }
         self
     }
-    /// A part that depends on these and on what it reads, so it stays when only the address changes.
     pub fn part_of<F: Future<Output = Result<View, E>> + Send + 'a>(
         mut self,
         id: &'static str,
@@ -129,7 +123,6 @@ impl<'a, E: Send + 'a> Show<'a, E> {
         });
         self
     }
-    /// What stands around the parts added after it, each of which can then change without the others. It depends on these and on nothing it reads.
     pub fn frame(mut self, id: &'static str, inputs: impl Hash, make: impl Fn(&Pieces) -> View + Send + Sync + 'a) -> Self {
         let a = self.ask;
         self.frames.push(Frame {
@@ -140,7 +133,6 @@ impl<'a, E: Send + 'a> Show<'a, E> {
         });
         self
     }
-    /// The last part is the same for everyone who asks for it with the same inputs, so it is drawn once for all of them.
     pub fn shared(mut self) -> Self {
         let r = &self.ask.reader;
         if let Some(p) = self.parts.last_mut() {
@@ -149,12 +141,10 @@ impl<'a, E: Send + 'a> Show<'a, E> {
         }
         self
     }
-    /// The page keeps itself up to date while it is open.
     pub fn live(mut self) -> Self {
         self.document.live = true;
         self
     }
-    /// The page again, with what was wrong with a form on it.
     pub fn refused(mut self) -> Self {
         self.refused = true;
         self
@@ -186,7 +176,6 @@ impl<'a, E: Send + 'a> Show<'a, E> {
                 document.title.clone_from(t);
                 named = true
             }
-            // What a refused form shows is right for this answer and no other.
             if !document.shared && !(p.main && !ask.reads()) {
                 ask.receipts.lock().unwrap().insert(p.id.into(), r.text());
             }
@@ -250,7 +239,6 @@ impl<'a, E: Send + 'a> Show<'a, E> {
 }
 
 impl<'a, E: Send + 'a> Part<'a, E> {
-    /// `whole` is for an answer that has to have this in it, whatever the page holds.
     async fn run(&self, ask: &Ask, whole: bool) -> Result<Made, E> {
         let reads = ask.surface.reads();
         let fixed = !(self.main && !ask.reads());
@@ -288,7 +276,6 @@ impl<'a, E: Send + 'a> Part<'a, E> {
                     used.names.join(", ")
                 )
             } else if !used.loose {
-                // What it prints of the time is allowed to be this old.
                 let told = Used { until: Some(used.until.unwrap_or(u64::MAX).min(clock() + 60_000)), ..used.clone() };
                 reads.store(key, Arc::new(Kept(v.clone(), used.clone())), told, since, v.html.len());
             }
@@ -297,7 +284,6 @@ impl<'a, E: Send + 'a> Part<'a, E> {
     }
 }
 
-/// Makes every part again from nothing, and says which would have been wrong.
 async fn prove<'a, E: Send + 'a>(
     ask: &Ask,
     parts: &[Part<'a, E>],
@@ -325,7 +311,6 @@ async fn prove<'a, E: Send + 'a>(
         if plain(now.as_str()) == shown {
             continue;
         }
-        // Another program's change may be on its way here, which is late but not lost.
         let changes = &ask.surface.reads().changes;
         if !changes.all_told(Duration::from_secs(5)).await {
             eprintln!("{} on {} could not be proved, because the changes behind it were not heard in time.", p.id, ask.address());
@@ -344,7 +329,6 @@ async fn prove<'a, E: Send + 'a>(
         );
     }
 }
-/// A part without what the clock changes by itself.
 fn plain(html: &str) -> String {
     let mut pieces = html.split("<time");
     pieces.next().into_iter().map(String::from).chain(pieces.map(|p| p.split_once("</time>").map_or(p, |x| x.1).to_string())).collect()

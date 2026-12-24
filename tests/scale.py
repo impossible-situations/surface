@@ -1,4 +1,3 @@
-"""Measures the release build under load: `python3 tests/scale.py` takes about a minute, after `cargo build --release -p pressure -p workshop`. Name a part to measure it alone."""
 import asyncio,os,re,shutil,socket,statistics,subprocess,sys,tempfile,threading,time,urllib.request
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -19,7 +18,6 @@ class Server:
     def rss(s): return int(s.ps('rss'))/1000
 
 def answers():
-    """One changed answer on the workshop form, sent whole and sent short."""
     print('\none changed answer on the workshop form, median of 12')
     with Server('workshop',4641) as s, sync_playwright() as p:
         b=p.chromium.launch(channel='chrome')
@@ -34,7 +32,6 @@ def answers():
         b.close()
 
 async def ask(port,path,enc,many,secs,more={}):
-    """How long each answer took, for `many` connections that each ask again as soon as they are answered."""
     req=f'GET {path} HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\naccept-encoding: {enc}\r\n{"".join(f"{k}: {v}{chr(13)}{chr(10)}" for k,v in more.items())}\r\n'.encode(); took=[]; size=[0]; end=time.time()+secs
     async def one():
         r,w=await asyncio.open_connection('127.0.0.1',port,limit=2**22)
@@ -68,7 +65,6 @@ def pages():
         for enc in ('','br'): load(s,'/jobs/j1',enc)
 
 def lists():
-    """What a long list costs the browser, with rows off the screen left undrawn and with every row drawn."""
     print('\na long list on a processor 4x slower')
     with Server('pressure',4644) as s, sync_playwright() as p:
         b=p.chromium.launch(channel='chrome',args=['--enable-precise-memory-info'])
@@ -109,7 +105,6 @@ def uploads():
 def holding(s,path,who='ada'):
     r=urllib.request.urlopen(urllib.request.Request(s.B+path,headers={'cookie':f'name={who}'})); return re.search(r'data-holds="([^"]*)"',r.read().decode())[1]
 async def watching(port,many,n0,until):
-    """How long after each change `many` open pages were told of it. A change is made at each whole fifth of a second."""
     late=[]; size=[0,0]; ready=asyncio.Semaphore(25)
     async def one(n):
         async with ready: r,w=await asyncio.open_connection('127.0.0.1',port,limit=2**20); w.write(f'GET /stock HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\ncookie: name=p{n0+n}\r\n\r\n'.encode()); head=await r.readuntil(b'\r\n\r\n'); page=await r.readexactly(int(re.search(rb'content-length: (\d+)',head)[1])); holds=re.search(r'data-holds="([^"]*)"',page.decode())[1]; w.write(f'GET /surface/live?{urlencode(dict(of="/stock",holds=holds))} HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\naccept-encoding: gzip\r\nsec-fetch-site: same-origin\r\ncookie: name=p{n0+n}\r\n\r\n'.encode()); await r.readuntil(b'\r\n\r\n')
@@ -125,7 +120,6 @@ def watched(a): return asyncio.run(watching(*a))
 def take(s,who,n): urllib.request.build_opener(urllib.request.HTTPCookieProcessor()).open(urllib.request.Request(f'{s.B}/stock/{n%12}/{"return" if n//12%2 else "take"}?_format=patch',b'',{'cookie':f'name={who}','sec-fetch-site':'same-origin'})).read()
 
 def work():
-    """A page of parts: asked for whole, asked for again by someone who holds it, and kept open."""
     print('\na page of four parts, 32 people asking as fast as they are answered')
     with Server('pressure',4646) as s:
         load(s,'/stock','br'); h={'cookie':'name=ada','sec-fetch-site':'same-origin','surface-holds':holding(s,'/stock')}; load(s,'/stock?_format=patch','br',more=h)

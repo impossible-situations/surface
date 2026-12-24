@@ -1,4 +1,3 @@
-"""Weighs the first page of each section, for the measures page. `python3 tests/weigh.py` needs a release build of `site`."""
 import json,os,subprocess,sys,tempfile,urllib.request
 from pathlib import Path
 from playwright.sync_api import sync_playwright

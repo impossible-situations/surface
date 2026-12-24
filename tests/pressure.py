@@ -1,4 +1,3 @@
-"""Puts the pages in tests/apps/pressure under strain. `python3 tests/pressure.py` runs every section side by side; name one to run it alone."""
 import json,os,random,re,signal,subprocess,sys,time,urllib.error,urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -15,7 +14,6 @@ def start(port,server=SERVER):
     return s
 
 class Desk:
-    """One server, and people looking at it."""
     def __init__(s,b,port): s.b,s.port,s.B=b,port,f'http://127.0.0.1:{port}'; s.errs=[]
     def person(s,who='ada',**k):
         c=s.b.new_context(viewport={'width':1280,'height':900},**k); c.add_cookies([{'name':n,'value':v,'url':s.B} for n,v in dict(name=who,may={'bo':'read','cy':'costs'}.get(who,'edit')).items() if who]); q=c.new_page(); q.set_default_timeout(5000)

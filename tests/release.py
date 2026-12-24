@@ -1,4 +1,3 @@
-"""Release checks. `python3 tests/release.py` publishes one release, leaves pages open, puts the next one in its place and carries on."""
 import json,os,shutil,signal,subprocess,sys,tempfile,time,urllib.request,urllib.error
 from pathlib import Path
 from playwright.sync_api import sync_playwright

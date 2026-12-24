@@ -7,7 +7,6 @@ use surface_view::{
     render::{self, Stopped},
 };
 
-/// What an app gives a theme to use: its components, the files it serves and the browser modules it has.
 #[derive(Clone, Default)]
 pub struct Offer {
     pub parts: Vec<PathBuf>,
@@ -23,7 +22,6 @@ pub struct Theme {
     ty: Ty,
 }
 
-/// More than any real page needs, and little enough to answer in a few milliseconds.
 const WORK: u64 = 100_000;
 
 impl Theme {
@@ -110,7 +108,6 @@ impl Theme {
         let html = html.placed(&|n| assets.get(&format!("{n}.js")).map(|f| format!("/assets/{f}")));
         Ok(Theme { html, text, css, id, ty })
     }
-    /// Reads every theme in a folder again, as before a release that changes the parts they are given.
     pub fn all(offer: &Offer, dir: &str, page: &str) -> Result<(usize, Vec<Vec<Fault>>), String> {
         let mut dirs: Vec<PathBuf> =
             std::fs::read_dir(dir).map_err(|e| format!("{dir}: {e}"))?.flatten().map(|f| f.path()).filter(|p| p.is_dir()).collect();
@@ -126,7 +123,6 @@ impl Theme {
             .collect();
         Ok((dirs.len() - bad.len(), bad))
     }
-    /// The page drawn as far as it can be without the values its data only names, to be kept for everyone.
     pub fn keep(&self, data: &serde_json::Value, reader: &Reader) -> Result<Kept, Stopped> {
         kept::keep(&self.html, data, reader, WORK)
     }
@@ -136,7 +132,6 @@ impl Theme {
     pub fn page(&self, data: &serde_json::Value, reader: &Reader) -> Result<String, Stopped> {
         render::within(&self.html, data, reader, WORK)
     }
-    /// The same, to put inside another view.
     pub fn view(&self, data: &serde_json::Value, reader: &Reader) -> Result<View, Stopped> {
         self.page(data, reader).map(|html| View::kept(&html))
     }
@@ -145,7 +140,6 @@ impl Theme {
     }
 }
 
-/// Stands in for wherever themes are kept.
 pub fn folder(dir: &str) -> Result<Vec<(String, String)>, String> {
     let mut out: Vec<(String, String)> = std::fs::read_dir(dir)
         .map_err(|e| format!("{dir}: {e}"))?

@@ -1,4 +1,3 @@
-//! What each site shows and how, kept apart from the sites themselves.
 use serde::Deserialize;
 use std::sync::LazyLock;
 
@@ -12,7 +11,6 @@ pub struct Note {
 #[derive(Deserialize)]
 pub struct Stop {
     pub path: String,
-    /** An address for a stop whose path is not one. */
     #[serde(default)]
     pub href: String,
     pub name: String,
@@ -47,7 +45,6 @@ impl Stop {
 pub fn site(name: &str) -> Option<&'static Tour> {
     TOURS.iter().find(|t| t.site == name)
 }
-/// The stop whose path is the longest start of this one. `*` stands for one step of a path.
 pub fn stop(path: &str) -> Option<(&'static Tour, &'static Stop)> {
     let steps = |p: &str| p.split('/').filter(|s| !s.is_empty()).map(String::from).collect::<Vec<_>>();
     let at = steps(path);

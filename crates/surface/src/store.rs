@@ -7,9 +7,7 @@ use std::{
 
 pub type Soon<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
 
-/// Where files of older releases are kept. An app gives its own to use a bucket.
 pub trait Store: Send + Sync {
-    /// `None` means the store does not have it. An error means the store could not say.
     fn get<'a>(&'a self, key: &'a str) -> Soon<'a, Option<Vec<u8>>>;
     fn put<'a>(&'a self, key: &'a str, bytes: &'a [u8]) -> Soon<'a, ()>;
 }

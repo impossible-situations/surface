@@ -1,4 +1,3 @@
-"""Attaches files to a job and signs its approval form. `python3 tests/uploads.py`."""
 import os,shutil,subprocess,sys,tempfile
 from pathlib import Path
 from playwright.sync_api import sync_playwright

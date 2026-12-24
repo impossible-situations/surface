@@ -1,6 +1,5 @@
 const size = (bytes: number) => (bytes < 1e6 ? `${Math.ceil(bytes / 1e3)} kB` : `${(bytes / 1e6).toFixed(1).replace(/\.0$/, "")} MB`);
 
-/** Says which file is larger than its field takes, before any of it is sent. */
 export const fits = (form: HTMLFormElement) => {
   for (const field of form.querySelectorAll<HTMLInputElement>('input[type="file"][data-most]')) {
     const most = Number(field.dataset.most);
@@ -11,7 +10,6 @@ export const fits = (form: HTMLFormElement) => {
   return form.reportValidity();
 };
 
-/** Posts a form as `fetch` would, and shows how much has gone in any `<progress data-sent>` it holds, which `fetch` cannot tell. */
 export const post = (form: HTMLFormElement) => (to: URL, { body, headers }: RequestInit) =>
   new Promise<Response>((done, fail) => {
     const bars = [...form.querySelectorAll<HTMLProgressElement>("progress[data-sent]")];

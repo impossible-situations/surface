@@ -6,7 +6,6 @@ island("show-word", (_, parts, signal) => {
     input.type = on ? "text" : "password";
     parts.show.ariaPressed = String(on);
   };
-  // A password manager only offers to keep what is sent from a password field.
   input.form?.addEventListener("submit", () => show(false), { signal, capture: true });
   return {
     show() {

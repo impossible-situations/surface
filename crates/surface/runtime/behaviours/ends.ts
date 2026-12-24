@@ -5,7 +5,6 @@ export const ends = (host: HTMLElement, inputs: HTMLInputElement[], draw: (value
   const [min, max] = [+low.min || 0, +low.max || 100];
   const show = () => {
     draw(inputs.map((input) => input.valueAsNumber));
-    // At the far end the two lie on top of each other, and only the low one can move.
     host.toggleAttribute("data-far", low.valueAsNumber > (min + max) / 2);
   };
   const keep = (input: HTMLInputElement) => {

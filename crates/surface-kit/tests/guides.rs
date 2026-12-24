@@ -68,7 +68,6 @@ fn every_example_draws() {
     }
 }
 
-/// People edit these on a public page, where a panic is a lost answer and a stack that runs out is a lost server.
 #[test]
 fn nothing_half_typed_can_stop_the_server() {
     let nest = |open: &str, close: &str, n: usize| format!("{}x{}", open.repeat(n), close.repeat(n));
@@ -99,7 +98,6 @@ fn nothing_half_typed_can_stop_the_server() {
     thread::scope(|s| {
         for some in odd.chunks(each) {
             let (given, offer) = (&given, offer());
-            // As much room as a server's own threads have.
             thread::Builder::new()
                 .stack_size(2 << 20)
                 .spawn_scoped(s, move || {

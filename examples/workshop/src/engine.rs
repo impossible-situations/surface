@@ -3,7 +3,6 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use surface::view::{Fault, Pos, near};
 
-/// Every answer by its full name, such as `treatment.plan.r1.task`. A repeated section lists its rows under `treatment.plan`.
 pub type Answers = BTreeMap<String, Vec<String>>;
 
 #[derive(Deserialize)]
@@ -99,7 +98,6 @@ pub struct Definition {
     alerts: Vec<Alert>,
 }
 
-/// What a definition can ask the app for by name.
 pub trait World {
     fn options(&self, source: &str) -> Vec<(String, String)>;
     fn work(&self, by: &str, from: &str, and: &str) -> String;
@@ -125,7 +123,6 @@ impl When {
 }
 
 impl Definition {
-    /// Reads a definition and proves that everything it names is there.
     pub fn read(file: &str, text: &str, world: &dyn World) -> Result<Definition, Vec<Fault>> {
         let fault = |pos, words: String, help| Fault::new(file, pos, "form", words, help);
         let d: Definition =
@@ -216,7 +213,6 @@ impl Definition {
         }
         if bad.is_empty() { Ok(d) } else { Err(bad) }
     }
-    /// Every name an open page can send, and with it each choice, so taking one away is noticed too.
     pub fn names(&self) -> Vec<String> {
         let mut out = BTreeSet::new();
         for s in &self.sections {
@@ -239,7 +235,6 @@ impl Definition {
             a.entry(name(self, s, row, f)).or_insert_with(|| vec![if f.default == "$today" { world.today() } else { f.default.clone() }]);
         }
     }
-    /// The answers a new form begins with.
     pub fn begin(&self, a: &mut Answers, world: &dyn World) {
         for s in &self.sections {
             match &s.repeat {
@@ -310,7 +305,6 @@ impl Form<'_> {
         self.def.alerts.iter().filter(|a| self.holds(&a.when))
     }
 
-    /// Takes what was posted for every question that was on the page. A question that was not there keeps its answer.
     pub fn read(&self, posted: &Answers) -> Answers {
         let mut a = self.answers.clone();
         for s in self.def.sections.iter().filter(|s| self.shown(&s.when)) {

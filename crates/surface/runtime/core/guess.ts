@@ -62,7 +62,6 @@ guesses.off = (html) => {
 };
 guesses.on = () => shown.forEach(play);
 
-/** While a choice is on its way, what it shows is the person's own and no answer changes it. */
 const held = new WeakMap<HTMLFormElement, number>();
 const latest = new WeakMap<HTMLFormElement, Guess>();
 const released = (form: HTMLFormElement, saved: boolean) => {
@@ -96,7 +95,6 @@ const sent = async (to: string, body: BodyInit, key: string) => {
 };
 
 export const guess = async (form: HTMLFormElement, by: HTMLElement | null) => {
-  // What is still moving shows the buttons of where it came from, so a second press has to wait for its answer.
   if (form.dataset.guess !== "change" && form.closest('[data-state="pending"]')) return;
   const data = new FormData(form, by);
   const to = by?.hasAttribute("formaction") ? (by as HTMLButtonElement).formAction : form.action;

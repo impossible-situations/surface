@@ -1,4 +1,3 @@
-"""The kit's behaviours: keys, focus and what a screen reader is told. `python3 tests/kit.py` runs every section side by side, `python3 tests/kit.py menus` one of them."""
 import os,re,subprocess,sys,tempfile,time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path

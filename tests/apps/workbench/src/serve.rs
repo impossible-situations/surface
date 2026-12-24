@@ -50,7 +50,6 @@ fn theme(ask: &Ask) -> Result<Arc<Theme>, Response> {
         .map_err(|f| (StatusCode::UNPROCESSABLE_ENTITY, f.iter().map(|x| format!("{x}\n")).collect::<String>()).into_response())?;
     Ok(kept.insert((own, Arc::new(made))).1.clone())
 }
-/// A page for everyone: no cookies are read, so one copy can be cached, as HTML or as markdown.
 async fn shop(Path(id): Path<String>, ask: Ask) -> Result<Response, Response> {
     let (theme, reader) = (theme(&ask)?, ask.surface.anyone());
     let all: Vec<Value> =
@@ -77,7 +76,6 @@ async fn shop(Path(id): Path<String>, ask: Ask) -> Result<Response, Response> {
         ..Default::default()
     }))
 }
-/// The address holds a hash of the styles, so a browser can keep them for good.
 fn brand(name: &str) -> (String, String) {
     let b = BRANDS.iter().find(|b| b.0 == name).unwrap_or(&BRANDS[0]);
     let css = format!("@layer brand{{:root{{--accent:{};--hue:{}}}}}", b.1, b.2);
@@ -130,7 +128,6 @@ impl Demo {
             },
         )
     }
-    /// A refusal has to reach someone with no script, so it is a whole page for them.
     fn refuse(&self, ask: &Ask, path: &str, title: &str, main: surface::view::View) -> Response {
         if ask.patch {
             return ask.answer().region("main", &main).refused().send();
@@ -178,7 +175,6 @@ impl Demo {
             },
         )
     }
-    /// `ship` is drawn here after every change, and `ship-live` is drawn by its own script in the browser.
     fn ship(&self, ask: &Ask, view: &str, s: &Ship) -> surface::view::View {
         let zone = if s.zone.is_empty() { ask.reader.zone_name.clone() } else { s.zone.clone() };
         ask.view(
@@ -235,7 +231,6 @@ impl Demo {
     }
 }
 
-/// The path a form was posted from, for an answer that shows the same place again.
 fn from(ask: &Ask) -> String {
     ask.headers
         .get(header::REFERER)
@@ -294,7 +289,6 @@ async fn save_ship(State(a): S, ask: Ask, b: Bytes) -> Answer {
     Ok(if ask.patch { ask.answer().toast(&said).to("/rollout").send() } else { Redirect::to("/rollout").into_response() })
 }
 
-/// One change to a ship that is not sent yet. The form carries all of it, so nothing is kept here.
 async fn draft_ship(State(a): S, ask: Ask, b: Bytes) -> Answer {
     let mut s: Ship = take(&b)?;
     let kept = a.ship.lock().unwrap().clone();

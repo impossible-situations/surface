@@ -1,4 +1,3 @@
-"""Measures the pages in tests/apps/pressure, one thing at a time. `python3 tests/strain.py` takes about two minutes, after `cargo build --release -p pressure`. Name a part to measure it alone."""
 import asyncio,json,re,statistics,subprocess,sys,time
 from concurrent.futures import ThreadPoolExecutor
 from pressure import ROOT,Desk,start
@@ -6,7 +5,6 @@ from playwright.sync_api import sync_playwright
 PORT=4620; BUILT=ROOT/'target/release/pressure'
 med=lambda x: statistics.median(x)
 
-# The same table by hand: the least work a browser can do for each change.
 HAND='''()=>{const main=document.querySelector('.page_body');main.innerHTML='<table class="table_table"><tbody></tbody></table>';const body=main.querySelector('tbody');const one=document.createElement('template');
 one.innerHTML='<tr class="row_root"><td class="row_cell"><input type="checkbox"></td><td class="row_cell"></td><td class="row_main"></td><td class="row_cell"><button class="button_root" data-kind="icon">x</button></td></tr>';let n=0;
 const add=k=>{const f=document.createDocumentFragment();for(let i=0;i<k;i++){const r=one.content.firstChild.cloneNode(true);r.children[1].textContent=++n;r.children[2].textContent='row '+n;f.append(r)}body.append(f)};add(1000);
@@ -42,7 +40,6 @@ def memory(d,slow):
     a=heap(); d.chaos(others=500); q.wait_for_timeout(10000); d.chaos(); q.wait_for_timeout(300); b=heap(); print(f'\nafter 40,000 price changes: memory {a[0]:.1f} to {b[0]:.1f} MB, nodes {a[1]} to {b[1]}')
 
 async def watch(port,path,n,secs,others,d,enc):
-    """How a server copes with many people on one page: each reader notes when it hears of a change."""
     req=f'GET {path} HTTP/1.1\r\nhost: 127.0.0.1:{port}\r\ncookie: name=ada\r\naccept-encoding: {enc}\r\n\r\n'.encode(); size=[0]; beats=[0]; cons=[]
     async def one():
         r,w=await asyncio.open_connection('127.0.0.1',port,limit=2**20); w.write(req); cons.append(w)

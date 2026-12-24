@@ -2,7 +2,6 @@ export type Limits = { min: number; max: number; step: number };
 
 export const places = (n: number | string) => String(n).split(".")[1]?.length ?? 0;
 
-/** The number that text says, written plainly. Nothing when it is not one, or could be two: `1,000` is one or a thousand where parts of one are allowed. */
 export const read = (text: string, parts: number) => {
   const plain = text
     .normalize("NFKC")
@@ -21,7 +20,6 @@ export const read = (text: string, parts: number) => {
 
 export const next = (now: string, by: number, { min, max, step }: Limits) => {
   const from = Number.isFinite(min) ? min : 0;
-  // A sum of tenths is a hair off, and would count as one step more or less.
   const steps = (n: number) => +((n - from) / step).toFixed(6);
   const at = steps(Number(now));
   const to = now ? (by > 0 ? Math.floor(at) : Math.ceil(at)) + by : steps(0);

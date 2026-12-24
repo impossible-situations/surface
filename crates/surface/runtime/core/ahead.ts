@@ -1,4 +1,3 @@
-/** Asks for a page as soon as someone is about to open it: after a short rest over a link, or at once when it is pressed. */
 let resting = 0;
 const go = ({ target, type }: Event) => {
   clearTimeout(resting);

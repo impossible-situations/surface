@@ -24,10 +24,8 @@ use tokio::{
 pub(crate) const AT: &str = "/surface/live";
 const QUIET: Duration = Duration::from_secs(20);
 const LASTS: Duration = Duration::from_secs(600);
-/// A page is redrawn no more often than this, however much changes.
 const GAP: Duration = Duration::from_millis(200);
 
-/// A gzip stream that can put its compressor down between messages, because each one takes hundreds of kilobytes.
 #[derive(Default)]
 pub(crate) struct Pack {
     on: bool,
@@ -83,7 +81,6 @@ impl Drop for Live {
     }
 }
 
-/// Everything that changes on an open page, whoever changed it. The page is asked for again as its reader would ask, and only the parts that are no longer right are made.
 pub(crate) async fn live(ask: Ask) -> Response {
     let asked = |n: &str| {
         form_urlencoded::parse(ask.address().split_once('?').map_or("", |x| x.1).as_bytes())
@@ -126,7 +123,6 @@ impl Live {
     fn receipts(&self) -> impl Iterator<Item = (&String, Receipt)> {
         self.holds.iter().filter_map(|(id, h)| Some((id, Receipt::read(h)?)))
     }
-    /// The parts that are no longer right. While changes are not being heard, only time says so.
     fn stale(&self) -> HashSet<String> {
         let hears = self.ask.surface.reads().changes.hears();
         self.receipts().filter(|(_, r)| (hears || r.used.until.is_some()) && !r.stands(&self.ask)).map(|(id, _)| id.clone()).collect()

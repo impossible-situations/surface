@@ -55,11 +55,9 @@ use std::{
 use store::Store;
 use surface_view::Fault;
 
-/// The names of fields that a view takes from data, by the view that draws them. `*` stands for a part that differs from one to the next.
 pub type Fields = BTreeMap<&'static str, Vec<String>>;
 pub type ReadForms = fn() -> Result<Fields, Vec<Fault>>;
 
-/// What an app decides about itself. `home` holds `surface.json`, and every path in it is read from there.
 #[derive(Clone)]
 pub struct Settings {
     pub(crate) home: &'static str,
@@ -92,27 +90,22 @@ impl Settings {
             libraries: vec![],
         }
     }
-    /// The names people reach this by over HTTPS. A page asked for by any other name loads no style or script, unless it is this machine's own.
     pub fn hosts(mut self, names: impl IntoIterator<Item = impl Into<String>>) -> Settings {
         self.hosts = names.into_iter().map(Into::into).filter(|n| !n.is_empty()).collect();
         self
     }
-    /// Where files of older releases are kept, in place of a folder beside the build.
     pub fn store(mut self, s: impl Store + 'static) -> Settings {
         self.store = Some(Arc::new(s));
         self
     }
-    /// How this program hears of changes. Without it, a read is kept only for a time it names.
     pub fn changes(mut self, c: Changes) -> Settings {
         self.changes = Some(c);
         self
     }
-    /// How many bytes of reads and drawn parts to keep.
     pub fn shelf(mut self, bytes: usize) -> Settings {
         self.shelf = bytes;
         self
     }
-    /// A secret that every copy of this program has, so each knows what the others have sent.
     pub fn key(mut self, k: impl Into<Vec<u8>>) -> Settings {
         self.key = Some(k.into());
         self
@@ -121,29 +114,24 @@ impl Settings {
     pub(crate) fn named(&self) -> String {
         self.at.strip_prefix('/').map_or(String::new(), |n| format!("{n:<12}"))
     }
-    /// Where this surface's own addresses start, such as `/shelf`, for one that shares its host with others.
     pub fn at(mut self, at: impl Into<String>) -> Settings {
         self.at = at.into();
         self
     }
-    /// Other sites that a form may end up at, such as the one that signs people in. A browser refuses a form that is redirected anywhere else.
     pub fn leads_to(mut self, sites: impl IntoIterator<Item = impl Into<String>>) -> Settings {
         self.leads.extend(sites.into_iter().map(Into::into));
         self
     }
-    /// Views that another crate brings. `surface.json` names one as `@kit`, or a folder in it as `@kit/theme`.
     pub fn library(mut self, l: Library) -> Settings {
         self.libraries.push(l);
         self
     }
-    /// Forms that are held as data. `check` runs this and prints its faults, and a release keeps the names so the next one can tell what open pages send.
     pub fn forms(mut self, read: ReadForms) -> Settings {
         self.forms = Some(read);
         self
     }
 }
 
-/// Views, styles and scripts that a crate brings with it, by the folder they are in.
 #[derive(Clone, Copy)]
 pub struct Library {
     pub name: &'static str,
@@ -171,12 +159,10 @@ impl App {
             outside: None,
         }
     }
-    /// What this app answers only when it has the host to itself, such as `/`.
     pub fn alone(mut self, routes: axum::Router) -> App {
         self.alone = Some(routes);
         self
     }
-    /// What stands outside the surface's own rules, such as an address that another service posts to.
     pub fn outside(mut self, routes: axum::Router) -> App {
         self.outside = Some(routes);
         self
@@ -225,7 +211,6 @@ pub struct Config {
     pub styles: Vec<String>,
     #[serde(default)]
     pub remembers: remembers::Remembers,
-    /// Whether each component's example is a view of this app.
     #[serde(default)]
     pub examples: bool,
 }
@@ -239,7 +224,6 @@ pub struct Layout {
 pub struct Modules {
     pub always: Vec<String>,
     pub wanted: Vec<String>,
-    /// What is always there on one kind of page, in place of `always`.
     pub kinds: BTreeMap<String, Vec<String>>,
 }
 impl Default for Modules {
@@ -248,7 +232,6 @@ impl Default for Modules {
         Modules { always: all(&ALWAYS), wanted: all(&WANTED), kinds: BTreeMap::new() }
     }
 }
-/// What every page has, and what it fetches when it is wanted, unless `surface.json` says otherwise.
 const ALWAYS: [&str; 6] = ["links", "forms", "shortcuts", "commands", "zone", "ahead"];
 const WANTED: [&str; 14] =
     ["patch", "keep", "live", "unsaved", "filter", "refresh", "overlay", "later", "draft", "guess", "stream", "fill", "follow", "upload"];
@@ -259,11 +242,9 @@ pub struct ReaderConfig {
     pub follow: bool,
 }
 
-/// Holds the framework's own browser code, which travels with this crate.
 #[cfg(feature = "tools")]
 pub(crate) const FRAMEWORK: &str = env!("CARGO_MANIFEST_DIR");
 
-/// Where sources, output and older releases live. Each can be moved so two releases run from one checkout.
 #[derive(Clone)]
 pub struct Places {
     pub source: PathBuf,
@@ -286,7 +267,6 @@ impl Places {
         self.libraries = l;
         self
     }
-    /// Where a path in `surface.json` leads.
     pub fn at(&self, path: &Path) -> PathBuf {
         let held = path
             .to_str()

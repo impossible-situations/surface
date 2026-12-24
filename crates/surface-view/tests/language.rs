@@ -71,7 +71,6 @@ fn html(src: &str) -> String {
     assert_eq!(in_two(&plan, &model, &reader), out, "{src} draws differently when it is finished later");
     out
 }
-/// Keeps the page with every value still to come and for nobody in particular, then finishes it for this reader.
 fn in_two(plan: &Plan, model: &serde_json::Value, reader: &Reader) -> String {
     let fields = model.as_object().unwrap();
     let named = fields.keys().map(|k| (k.clone(), json!({LATER: k}))).collect::<serde_json::Map<_, _>>().into();

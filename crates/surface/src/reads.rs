@@ -19,7 +19,6 @@ pub(crate) fn clock() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
 }
 
-/// What a part read while it was drawn.
 #[derive(Clone, Default, Debug, PartialEq)]
 pub(crate) struct Used {
     pub topics: BTreeSet<Topic>,
@@ -52,7 +51,6 @@ pub(crate) async fn noted<T>(f: impl Future<Output = T>) -> (T, Used) {
     })
     .await
 }
-/// Runs something with every read made again, and nothing kept from it.
 pub(crate) async fn anew<T>(f: impl Future<Output = T>) -> T {
     ANEW.scope((), f).await
 }
@@ -80,7 +78,6 @@ struct Shelf {
     weight: usize,
 }
 
-/// How many reads were made and how many were saved, for a health page or a test.
 #[derive(Default)]
 pub struct Counts {
     pub made: AtomicU64,
@@ -91,7 +88,6 @@ pub struct Counts {
     pub watching: AtomicU64,
 }
 impl Counts {
-    /// What one answer took, for the timings a browser shows beside it.
     pub(crate) fn said(&self) -> String {
         [("made", &self.made), ("rounds", &self.rounds), ("kept", &self.reused), ("drawn", &self.drawn), ("left", &self.left)]
             .map(|(n, c)| format!("{n};desc={}", c.load(Relaxed)))
@@ -107,7 +103,6 @@ pub(crate) struct Reads {
     pub counts: Counts,
 }
 
-/// What one person has just changed. It travels with them, so a copy of the server that has not heard yet does not show them the page as it was.
 #[derive(Clone, Default, Debug, PartialEq)]
 pub(crate) struct Mine {
     pub order: u64,
@@ -162,19 +157,16 @@ pub(crate) fn code(mut n: u64) -> String {
     String::from_utf8(s).expect("ascii")
 }
 
-/// How far two servers' clocks may be apart.
 const SKEW: u64 = 2_000;
 
 impl Reads {
     pub(crate) fn new(changes: Changes, most: usize) -> Reads {
         Reads { by: [RandomState::new(), RandomState::new()], shelf: Mutex::default(), most, changes, counts: Counts::default() }
     }
-    /// Keyed by a secret, because part of a name can be chosen by whoever is asking.
     pub(crate) fn key(&self, x: impl Hash) -> u128 {
         (self.by[0].hash_one(&x) as u128) << 64 | self.by[1].hash_one(&x) as u128
     }
 
-    /// Whether something read here or elsewhere can be shown to this person now.
     pub(crate) fn stands(&self, used: &Used, since: Place, born: Option<u64>, mine: Option<&Mine>) -> bool {
         if used.loose || used.until.is_some_and(|u| u <= clock()) {
             return false;
@@ -206,7 +198,6 @@ impl Reads {
             s.weight = 0
         }
     }
-    /// Finds something still right, or makes room for it. Everyone who asks at once waits for the one making it.
     fn claim(&self, key: u128, used: &Used, weight: usize, mine: Option<&Mine>) -> Arc<Kept> {
         if let Some(k) = self.find(key)
             && self.stands(&k.used, k.since, Some(k.born), mine)
@@ -217,7 +208,6 @@ impl Reads {
         self.keep(key, k.clone());
         k
     }
-    /// Something already made, with what it used.
     pub(crate) fn made<T: Send + Sync + 'static>(&self, key: u128, mine: Option<&Mine>) -> Option<(Arc<T>, Used, Place)> {
         let k = self.find(key).filter(|k| self.stands(&k.used, k.since, Some(k.born), mine))?;
         Some((k.cell.get()?.clone().downcast().ok()?, k.used.clone(), k.since))
@@ -227,7 +217,6 @@ impl Reads {
     }
 }
 
-/// What one request has read, so two parts that want the same thing get the same answer.
 #[derive(Default)]
 pub(crate) struct Own {
     cells: Mutex<HashMap<u128, Arc<OnceCell<Value>>>>,
@@ -238,11 +227,9 @@ impl Own {
     pub(crate) fn anew(&self) -> Own {
         Own { tally: self.tally.clone(), ..Default::default() }
     }
-    /// What was read outside any part. Any part may have been given it.
     pub(crate) fn apart(&self) -> Used {
         self.apart.lock().unwrap().clone()
     }
-    /// What was read before a change made here is not what a read after it should get.
     pub(crate) fn forget(&self) {
         self.cells.lock().unwrap().clear()
     }
@@ -253,7 +240,6 @@ impl Own {
     }
 }
 
-/// A read being described. It is made each time unless it says how it stays right.
 pub struct Reading<'a> {
     pub(crate) reads: &'a Reads,
     pub(crate) own: &'a Own,
@@ -277,25 +263,21 @@ impl<'a> Reading<'a> {
             weight: 4096,
         }
     }
-    /// Right until this topic changes. Where changes are not heard, `kept` says how long to trust it.
     pub fn told(mut self, name: impl Display) -> Self {
         self.used.topics.insert(topic(name));
         self.used.loose = false;
         self
     }
-    /// Right for this long, or until one of its topics changes.
     pub fn kept(mut self, long: Duration) -> Self {
         self.used.until = Some(clock() + long.as_millis() as u64);
         self.used.loose = false;
         self
     }
-    /// The same for everyone. Without this it is kept for the one person asking.
     pub fn shared(mut self) -> Self {
         self.shared = true;
         self.used.personal = false;
         self
     }
-    /// About how many bytes it takes to keep.
     pub fn weighs(mut self, bytes: usize) -> Self {
         self.weight = bytes;
         self
@@ -308,7 +290,6 @@ impl<'a> Reading<'a> {
         if self.reads.changes.hears() && !self.used.topics.is_empty() {
             self.used.until = None
         }
-        // Nobody was named, so there is no one to keep it for.
         let known = self.shared || self.who.is_some();
         if !known {
             self.used.loose = true
@@ -327,7 +308,6 @@ impl<'a> Reading<'a> {
         let made = || async {
             self.reads.counts.made.fetch_add(1, Relaxed);
             self.own.tally.made.fetch_add(1, Relaxed);
-            // A read that begins once another has ended waited for it, whether or not it had to.
             let round = self.own.tally.rounds.load(Relaxed) + 1;
             let v = fetch().await;
             self.own.tally.rounds.fetch_max(round, Relaxed);
@@ -362,7 +342,6 @@ impl<'a> Reading<'a> {
         Ok(typed(v))
     }
 }
-/// Such a read is made every time, and a page that follows its topic is never told.
 fn unnamed(name: &str) {
     static SAID: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
     if SAID.lock().unwrap().insert(name.into()) {

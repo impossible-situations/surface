@@ -1,4 +1,3 @@
-//! The kit, a page for each component. Everything a page says is read from the guide beside the component.
 use crate::{home::weight, words};
 use axum::{
     Router,
@@ -71,7 +70,6 @@ fn groups(here: &str) -> Vec<Group> {
         })
         .collect()
 }
-/// The page about a component that is named in code, as `<Dialog>` or `<Dialog.Title>`.
 fn link(code: &str) -> String {
     let tag = code.strip_prefix('<').and_then(|t| t.split(['>', ' ']).next()).unwrap_or_default();
     ALL.iter().find(|g| g.parts.iter().any(|p| p.name == tag)).map_or(String::new(), |g| format!("/kit/{}", g.stem))
@@ -106,7 +104,6 @@ fn tried(ask: &Ask, source: &str) -> Tried {
     }
 }
 
-/// An example that was checked as the site was built, so only what a visitor writes is checked while they wait.
 fn ready(ask: &Ask, name: &str) -> Tried {
     Tried { shown: ask.view(name, &Given::default()), ..Tried::default() }
 }
@@ -274,7 +271,6 @@ pub fn app() -> App {
         page::<Said>("try-arrived"),
         page::<Given>("mixed-example"),
     ];
-    // A page's name has to last as long as the program, and these are read once as it starts.
     views.extend(ALL.iter().map(|g| page::<Given>(format!("{}-example", g.stem).leak())));
     App::new(concat!(env!("CARGO_MANIFEST_DIR"), "/kit"), 4400, views, |_| Router::new().merge(pages()).merge(tries()))
         .library(KIT)

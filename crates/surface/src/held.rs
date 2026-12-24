@@ -7,13 +7,11 @@ use std::{
 };
 use surface_view::ir::VOID;
 
-/// The fingerprint of each keyed element in a region that was sent, by where the element is.
 pub(crate) struct Outline {
     whole: u64,
     marks: Vec<(u64, u64)>,
 }
 
-/// A drawn part. Working out its fingerprint, or what has changed since one other, is done once however many people are sent it.
 pub(crate) struct Drawn<'a> {
     pub html: Cow<'a, str>,
     outline: OnceLock<Option<Arc<Outline>>>,
@@ -25,7 +23,6 @@ impl<'a> Drawn<'a> {
     }
 }
 
-/// A secret first, so nobody can choose what two things have the same fingerprint.
 pub(crate) struct Keyed(u64);
 impl BuildHasher for Keyed {
     type Hasher = DefaultHasher;
@@ -43,7 +40,6 @@ struct Kept {
     marks: usize,
 }
 
-/// What open pages hold, so an answer can leave out what has not changed. Forgetting any of it only makes the next answer whole.
 pub(crate) struct Held {
     by: Keyed,
     kept: Mutex<Kept>,
@@ -83,7 +79,6 @@ impl Name {
 }
 
 impl Held {
-    /// `most` is how many elements to remember, at 16 bytes each.
     pub(crate) fn new(most: usize, key: Option<&[u8]>) -> Held {
         Held {
             by: Keyed(key.map_or_else(
@@ -101,8 +96,6 @@ impl Held {
         }
     }
 
-    /// Remembers a region, and shortens it for a page that holds `had`. A region that changes by other means is always sent whole.
-    /// `small` asks for a fingerprint of one too short to be worth shortening.
     pub(crate) fn send(&self, d: &Drawn<'_>, had: Option<&str>, small: bool) -> Option<Sent> {
         let html = &*d.html;
         if html.len() < SMALL {

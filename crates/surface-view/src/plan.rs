@@ -81,7 +81,6 @@ struct Comp<'a> {
 }
 
 const TOLD: &[&str] = &["aria-label", "aria-description", "aria-valuetext", "title", "placeholder", "alt", "label"];
-/// From "optional tags" in the HTML standard.
 const ENDS_A_PARAGRAPH: &[&str] = &[
     "address",
     "article",
@@ -285,7 +284,6 @@ impl<'a> Comp<'a> {
     fn fault(&mut self, pos: Pos, code: &'static str, (text, help): (String, Option<String>)) {
         self.faults.push(Fault { file: self.file.clone(), pos, text, help, code })
     }
-    /// A value passed to a component is at fault where it was passed, not where the component reads it.
     fn blame(&mut self, pos: Pos, code: &'static str, what: (String, Option<String>)) {
         let (file, pos) = self.used.last().cloned().unwrap_or((self.file.clone(), pos));
         let was = std::mem::replace(&mut self.file, file);
@@ -295,7 +293,6 @@ impl<'a> Comp<'a> {
     fn unnamed(&mut self, pos: Pos, what: (String, Option<String>)) {
         self.reported(pos, "a11y", what)
     }
-    /// What a component's own markup gets wrong because of where a page put it is at fault in the page.
     fn reported(&mut self, pos: Pos, code: &'static str, what: (String, Option<String>)) {
         let page = self.p.file.clone();
         let own = if self.file == page { None } else { self.used.iter().rposition(|u| u.0 == page) };
@@ -357,7 +354,6 @@ impl<'a> Comp<'a> {
         }
     }
 
-    /// Replaces a component's names with what they stand for where it is used.
     fn sub(&mut self, e: Expr, a: &Args, pos: Pos) -> Option<Expr> {
         let Some(map) = &a.map else { return Some(e) };
         let mut bad: Option<(String, Option<String>)> = None;
@@ -448,7 +444,6 @@ impl<'a> Comp<'a> {
         self.typed(e, pos, env)
     }
 
-    /// Reads text with `{…}` in it. The type of each value decides how it is written for a reader or a machine.
     fn value(&mut self, s: &str, pos: Pos, env: &Env, a: &Args, mode: Mode) -> Option<(Expr, Ty, bool)> {
         let mut segs = vec![];
         let mut rest = s;
@@ -1401,7 +1396,6 @@ impl<'a> Comp<'a> {
         }
     }
 
-    /// A link has to start with something the author wrote, or have its scheme checked as it renders.
     fn link(&mut self, x: Expr, live: bool, pos: Pos, env: &Env) -> Option<Expr> {
         let first = match &x {
             Expr::Str(s) => Some(s.clone()),
@@ -1491,7 +1485,6 @@ impl<'a> Comp<'a> {
     }
 }
 
-/// `form` names a form elsewhere on the page, and `inside` is the one around it.
 enum Sent {
     Form { id: Option<String>, to: Vec<String>, files: bool },
     Field { form: Option<String>, inside: Option<usize>, name: String, must: bool, file: bool },
@@ -1559,7 +1552,6 @@ fn near_act(f: &str, acts: &[String]) -> Option<String> {
     }))
 }
 
-/// Everything an expression can print, when its type or its source says so.
 fn values(e: &Expr, env: &Env) -> Option<Vec<String>> {
     match e {
         Expr::Str(s) => Some(vec![s.clone()]),
@@ -1573,7 +1565,6 @@ fn values(e: &Expr, env: &Env) -> Option<Vec<String>> {
     }
 }
 
-/// What an expression prints, with `*` for whatever the data decides.
 fn pattern(e: &Expr) -> String {
     match strip(e) {
         Expr::Str(s) => s.clone(),
@@ -1655,7 +1646,6 @@ fn posts(ns: &[Node], row: &str) -> bool {
                 || posts(&e.kids, row))
     })
 }
-/// Which parts the author wrote, looking through components of their own.
 fn present(ns: &[Node], root: &str, set: &Set, out: &mut Vec<String>, depth: usize) {
     for n in ns {
         let Node::El(e) = n else { continue };
@@ -1688,7 +1678,6 @@ fn named(t: &Tag) -> bool {
         || t.kids.iter().any(any)
 }
 
-/// A page in two formats has to look at the same states in both.
 pub fn agree(html: &Plan, text: &Plan) -> Vec<Fault> {
     let one = |a: &Plan, b: &Plan| {
         a.asks

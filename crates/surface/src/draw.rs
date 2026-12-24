@@ -4,7 +4,6 @@ use serde_json::{Value, json};
 use std::io::{self, BufRead, Write};
 use surface_view::{Moment, reader::Reader, render};
 
-/// One line of what another program asks for. What it leaves out is as `surface.json` has it.
 #[derive(Deserialize)]
 struct Wanted {
     view: String,
@@ -14,7 +13,6 @@ struct Wanted {
     now: Option<i64>,
 }
 
-/// Draws views for a program in any language: a line of JSON in, a line of JSON out, in the same order.
 pub(crate) fn serve(places: &Places, pages: &[Page]) -> Result<(), String> {
     let b = Compiled::read(&places.build)?;
     b.fits(pages)?;

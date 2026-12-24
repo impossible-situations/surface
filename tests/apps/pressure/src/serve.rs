@@ -107,7 +107,6 @@ impl App {
     pub fn page(&self, ask: &Ask, path: &str, title: &str, main: View) -> Response {
         self.described(ask, path, title, "", main)
     }
-    /// `about` is what a search shows under the title.
     fn described(&self, ask: &Ask, path: &str, title: &str, about: &str, main: View) -> Response {
         let shared = path.starts_with("/sale");
         let side = self.sidebar(ask, path);
@@ -163,7 +162,6 @@ impl App {
             ),
         ))
     }
-    /// Whoever asks is counted at once, so their name does not arrive after the page and push it down.
     fn here(&self, ask: &Ask, w: &World) -> String {
         let all: std::collections::BTreeSet<&str> = w.here.iter().filter(|x| *x.1 > 0).map(|x| x.0.as_str()).chain([me(ask)]).collect();
         let names: Vec<String> = all.into_iter().map(|x| if x == me(ask) { format!("{} (you)", called(x)) } else { called(x) }).collect();

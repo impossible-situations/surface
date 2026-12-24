@@ -1,4 +1,3 @@
-"""Follows the getting started page. `python3 tests/start.py` makes the app, does each step from `site/start.json`, and uses what comes out."""
 import json,os,re,shutil,subprocess,sys,tempfile
 from pathlib import Path
 from playwright.sync_api import sync_playwright

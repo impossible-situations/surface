@@ -7,7 +7,6 @@ use crate::{
 use std::{collections::BTreeMap, path::PathBuf};
 use surface_view::{hashed, script};
 
-/// Browser modules share one set of names, whoever wrote them.
 struct Entries {
     taken: BTreeMap<String, PathBuf>,
     want: Wanted,
@@ -40,7 +39,6 @@ fn brotli(bytes: &[u8]) -> Vec<u8> {
     .expect("memory takes what is written to it");
     out
 }
-/// In a debug build this is slow enough to be worth every core.
 fn each<T: Sync, R: Send>(all: &[T], make: impl Fn(&T) -> R + Sync) -> Vec<R> {
     let next = std::sync::atomic::AtomicUsize::new(0);
     let work = || {
@@ -62,15 +60,12 @@ fn each<T: Sync, R: Send>(all: &[T], make: impl Fn(&T) -> R + Sync) -> Vec<R> {
     out.into_iter().map(|x| x.1).collect()
 }
 
-/// `own` is what the stylesheet carries for one view alone, compressed.
 pub(crate) struct Sizes {
     files: BTreeMap<String, (usize, usize)>,
     own: BTreeMap<String, usize>,
 }
-/// The budget for `own`.
 const OWN: &str = "one view's styles";
 
-/// Writes hashed files and the release that names them. `scripts` false skips the bundler's work on types only.
 pub(crate) fn build(c: &Config, p: &Places, b: &Checked, dev: bool) -> Result<(Release, Sizes), String> {
     let io = |e: std::io::Error| e.to_string();
     let (work, out) = (p.build.join("modules"), p.build.join("assets"));

@@ -1,4 +1,3 @@
-//! Who is looking. Each browser is given a name the first time it asks for something, and keeps it.
 use axum::{
     extract::Request,
     http::{HeaderValue, header},
@@ -28,7 +27,6 @@ fn fits(id: &str) -> bool {
     (1..=32).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-/// Empty on a page that is the same for everyone.
 pub fn me(ask: &Ask) -> &str {
     Some(ask.cookie("name")).filter(|n| fits(n)).unwrap_or("")
 }
@@ -46,7 +44,6 @@ pub fn called(id: &str) -> String {
 }
 
 pub async fn named(mut r: Request, next: Next) -> Response {
-    // One copy of a shared page is kept for everyone, and a name sent with it would be everyone's.
     let shared = r.uri().path().starts_with("/sale");
     let Some(mut ask) = r.extensions().get::<Ask>().cloned().filter(|a| !shared && me(a).is_empty()) else { return next.run(r).await };
     let name = invent();

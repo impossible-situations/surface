@@ -20,5 +20,4 @@ impl Default for Given {
         }
     }
 }
-/// The same, as `schema.json` has it, for an example that is read while the program runs.
 pub const SCHEMA: &str = r#"{"when":"moment","cost":"money","places":["text"]}"#;

@@ -7,7 +7,6 @@ use std::{
 };
 
 const FROM: &str = env!("CARGO_PKG_REPOSITORY");
-/// The program leaves with this when its Rust has changed and it has to be compiled again.
 const AGAIN: i32 = 75;
 const SKILL: &str = include_str!("../skill/SKILL.md");
 const KIT: &str = include_str!("../skill/kit/SKILL.md");
@@ -168,7 +167,6 @@ fn rust(dirs: &[PathBuf]) -> Times {
     }
     out
 }
-/// The folders of every package that is on this machine to be changed.
 fn mine() -> Vec<PathBuf> {
     let o = Command::new(std::env::var_os("CARGO").unwrap_or("cargo".into()))
         .args(["metadata", "--no-deps", "--format-version", "1"])

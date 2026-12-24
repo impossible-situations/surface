@@ -11,7 +11,6 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && rustup target add "$(uname -m)-unknown-linux-musl"
 ENV CC_aarch64_unknown_linux_musl=musl-gcc CC_x86_64_unknown_linux_musl=musl-gcc
-# mimalloc-sys builds without CMake, so its no_thp feature leaves huge pages on; this sets the default CMake would.
 ENV CFLAGS_aarch64_unknown_linux_musl=-DMI_DEFAULT_ALLOW_THP=0 CFLAGS_x86_64_unknown_linux_musl=-DMI_DEFAULT_ALLOW_THP=0
 WORKDIR /src
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \

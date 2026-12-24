@@ -1,4 +1,3 @@
-//! Turns the markdown that guides and skills are written in into something a view can draw.
 use serde::{Deserialize, Serialize};
 use surface::Model;
 
@@ -21,7 +20,6 @@ pub struct Block {
     pub words: Vec<Span>,
     pub points: Vec<Point>,
     pub steps: Vec<Point>,
-    /// The file a listing belongs in, which follows the language on its first line.
     pub name: String,
     pub code: String,
 }
@@ -31,7 +29,6 @@ pub struct Prose {
     pub blocks: Vec<Block>,
 }
 
-/// `link` answers with the page for something named in code, or with nothing.
 pub fn read(text: &str, link: &dyn Fn(&str) -> String) -> Prose {
     let mut blocks: Vec<Block> = vec![];
     let mut lines = text.lines();

@@ -18,7 +18,6 @@ use std::{io, time::Instant};
 use surface_view::{parts, plan::Set};
 use tokio::net::TcpListener;
 
-/// Does what the command line asks. `serve` and `dev` give back a surface to serve. Anything else is done once this returns `None`, and a fault ends the program.
 pub async fn start(settings: Settings, pages: Vec<Page>) -> Option<Surface> {
     let act = std::env::args().nth(1).unwrap_or("check".into());
     go(settings, pages, &act).await.unwrap_or_else(|e| {

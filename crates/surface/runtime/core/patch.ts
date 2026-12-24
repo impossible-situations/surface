@@ -3,7 +3,6 @@ import { toast } from "./toast.ts";
 
 export { toast };
 
-/** When each answer still on its way, or only just here, was asked for. */
 const asking = new Set<number>();
 export const request = (url: string, init: RequestInit = {}, by: (to: URL, init: RequestInit) => Promise<Response> = fetch) => {
   const to = new URL(url, location.href);
@@ -14,7 +13,6 @@ export const request = (url: string, init: RequestInit = {}, by: (to: URL, init:
   return by(to, init).finally(() => setTimeout(() => asking.delete(at), 6000));
 };
 const doc = document;
-/** Which version of each region this page has, so an answer can leave out what is already here. */
 const listed = (holds = "") => holds.split(",").filter(Boolean).map((one) => one.split("=") as [string, string]);
 const held = new Map(listed(doc.documentElement.dataset.holds));
 export const holding = (): Record<string, string> => (held.size ? { "surface-holds": [...held].map((one) => one.join("=")).join() } : {});
@@ -22,13 +20,10 @@ const touched = (el: Element) => {
   for (const [id, is] of held) {
     const region = doc.getElementById(id);
     if (!region || el.contains(region)) held.delete(id);
-    // What it depends on has not changed, but it is no longer the drawing it was.
     else if (region.contains(el)) is.includes("~") ? held.set(id, "0" + is.slice(is.indexOf("~"))) : held.delete(id);
   }
 };
-/** The part of what a page holds that says which drawing it is. The rest is the server's own note of what it depends on. */
 const drawing = (held?: string) => held?.split("~")[0];
-/** An answer left out something this page turned out not to have. */
 let lost = false;
 const nav = (self as any).navigation;
 const rules = { createHTML: (html: string) => html };
@@ -50,7 +45,6 @@ const same = (a: Node, b: Node) =>
 let anew = false;
 const older = (a: Element, b: Element) => !anew && +(a as HTMLElement).dataset.version! < +(b as HTMLElement).dataset.version!;
 
-/** Puts what an answer left out back into it, from the drawing it was left out of. */
 const whole = (was: Element, to: Element) => {
   for (const gap of to.querySelectorAll("[data-same]")) {
     const kept = [...was.querySelectorAll("[id],[data-key]")].find((el) => same(el, gap));
@@ -82,16 +76,13 @@ const ticks = (el: any) => el.type === "checkbox" || el.type === "radio";
 export const edited = (el: any): boolean =>
   el.localName === "select" ? el.selectedIndex !== first(el) : ticks(el) ? el.checked !== el.defaultChecked : "defaultValue" in el && el.value !== el.defaultValue;
 const starts = (el: any) => (el.localName === "select" ? el.options[first(el)]?.value : ticks(el) ? el.defaultChecked : el.defaultValue);
-/** What the server last said a field holds, for a field that has since been sent with something else in it. */
 const drawn = new WeakMap<Element, unknown>();
-/** What was sent becomes the field's default, so an answer may change it unless it has been changed again since. */
 export const settle = (el: any, was: any) => {
   if (!drawn.has(el)) drawn.set(el, starts(el));
   reset(el, was);
 };
 const reset = (el: any, was: any) => {
   if (el.localName === "select") {
-    // Until someone has picked an option, making it the default also picks it.
     const chosen = [...el.selectedOptions];
     for (const option of el.options) option.defaultSelected = option.value === was;
     for (const option of chosen) option.selected = true;
@@ -187,7 +178,6 @@ const children = (from: Element, to: ParentNode) => {
   }
 };
 
-/** Addresses asked for already, by the control that opens them. The next change to the page empties it. */
 export const fetched = new Map<string, { answer: Promise<string>; html?: string }>();
 
 const early = new Map<string, { at: number; answer: Promise<Response> }>();
@@ -195,7 +185,6 @@ const elsewhere = new Set<string>();
 export const guesses = { off: (_html: string) => {}, on: () => {} };
 
 const heard: [at: number, html: string][] = [];
-/** Shows something the server sent unasked, and keeps it for answers that were drawn before it happened. */
 export const hear = (html: string) => {
   const first = Math.min(...asking);
   while (heard.length && heard[0]![0] < first) heard.shift();
@@ -215,7 +204,6 @@ export const apply = (html: string, asked = Infinity) => {
   for (const part of box.content.children as HTMLCollectionOf<HTMLTemplateElement>) {
     const { region, words: text, into, at, move, gone, toast: tone, location: path, title, open, follow, is, was, holds: inside } = part.dataset;
     const words = part.content.textContent!;
-    // Safari lets a style attribute through the page's policy when it comes by way of a template.
     for (const el of part.content.querySelectorAll("[style]")) el.removeAttribute("style");
     if (region) {
       const target = doc.getElementById(region);
@@ -304,7 +292,6 @@ const taken = (url: string) => {
 
 const from = (answer: Response) => answer.headers.get("surface-build");
 export const outdated = (answer: Response) => from(answer) !== doc.documentElement.dataset.build;
-/** A failure that this release did not write. The work may have been done before it, so it MUST NOT be sent again without its key. */
 export const failed = (answer: Response) => !answer.ok && (!from(answer) || (answer.status >= 500 && outdated(answer)));
 const leave = (url: string) => {
   page.leaving = true;
@@ -316,7 +303,6 @@ const show = async (answer: Response, turn: boolean, asked: number) => {
   if (answer.status === 304) return 304;
   const html = await answer.text();
   fetched.clear();
-  // The browser drops presses on whatever a transition is drawing, so only a part that comes or goes gets one.
   if (turn && doc.startViewTransition && !calm.matches && !doc.querySelector("[data-moves]") === html.includes("data-moves")) {
     turning?.skipTransition();
     turning = doc.startViewTransition(() => apply(html, asked));
@@ -326,14 +312,12 @@ const show = async (answer: Response, turn: boolean, asked: number) => {
   return answer.status;
 };
 
-/** The browser moves focus to the page after a visit, unless focus moves while the visit is under way. */
 const keepFocus = (el: HTMLElement) => {
   const at = doc.activeElement as HTMLElement;
   if (!el.contains(at)) return;
   at.blur();
   at.focus({ preventScroll: true });
 };
-/** `over` is what was open when the visit began. Anything opened since is for the page to come. */
 export const visit = async (url: string, signal: AbortSignal, quiet: boolean, over: Iterable<any>) => {
   if (!quiet)
     for (const el of over) {
@@ -351,7 +335,6 @@ export const visit = async (url: string, signal: AbortSignal, quiet: boolean, ov
   tag = answer.headers.get("etag");
   return status;
 };
-/** `whole` is for a page that has lost its place, so nothing it holds is worth keeping over the answer. */
 export const refresh = async (whole = false) => {
   try {
     const asked = performance.now();
@@ -374,12 +357,10 @@ export const refresh = async (whole = false) => {
 let pressed = false;
 doc.addEventListener("pointerdown", () => (pressed = true), { capture: true, passive: true });
 for (const type of ["pointerup", "pointercancel"]) doc.addEventListener(type, () => (pressed = false), { capture: true, passive: true });
-/** An answer shown while a button is held down could move the button away before it is let go. */
 export const released = async () => {
   while (pressed) await new Promise((done) => setTimeout(done, 16));
 };
 
-/** The draft a form is waiting on. */
 export const busy = new WeakMap<HTMLFormElement, Promise<unknown>>();
 const attempts = new WeakMap<HTMLFormElement, [string, string]>();
 export const send = async (form: HTMLFormElement, by: HTMLElement | null) => {
@@ -406,7 +387,6 @@ export const send = async (form: HTMLFormElement, by: HTMLElement | null) => {
     const answer = await request(to, { method: "POST", body: files ? data : new URLSearchParams(sent), headers: { ...holding(), "idempotency-key": key } }, files?.post(form));
     if (failed(answer)) throw Error(`${answer.status}`);
     if (outdated(answer)) {
-      // This page is from an older release. A saved form moves on; a refused one is posted again without a script, so the new page shows what was typed.
       if (answer.ok) return await leave(/data-location="([^"]+)"/.exec(await answer.text())?.[1] ?? location.href);
       form.inert = false;
       form.dataset.native = "";

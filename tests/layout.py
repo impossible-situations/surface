@@ -1,4 +1,3 @@
-"""Layout checks. `python3 tests/layout.py` runs the dev server's own layout page, then breaks a layout to see it caught. `python3 tests/layout.py pressure` looks at one app."""
 import json,os,shutil,subprocess,sys,tempfile,time
 from pathlib import Path
 from playwright.sync_api import sync_playwright

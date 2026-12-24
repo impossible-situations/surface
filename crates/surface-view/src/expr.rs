@@ -57,7 +57,6 @@ fn op<'d, D: serde::Deserializer<'d>>(d: D) -> Result<&'static str, D::Error> {
     OPS.into_iter().find(|o| *o == s).ok_or_else(|| serde::de::Error::custom(format!("`{s}` is not an operator")))
 }
 
-/// Every step over an expression calls itself, so this is also as deep as one can be.
 const LONG: usize = 200;
 
 fn lex(s: &str) -> R<Vec<Tok>> {
@@ -392,7 +391,6 @@ pub fn subst(e: &Expr, f: &mut dyn FnMut(&[String]) -> Option<Expr>) -> Expr {
     }
 }
 
-/// Settles whatever the source alone decides, so a component's unused branches never reach the page.
 pub fn fold(e: Expr) -> Expr {
     let f = |x: Box<Expr>| fold(*x);
     match e {
@@ -626,14 +624,12 @@ pub fn eval<'a>(e: &'a Expr, v: &Vars<'a>) -> V<'a> {
     }
 }
 
-/// As `encodeURIComponent` does, so a value cannot change the address it is put in.
 pub fn encoded(s: &str) -> String {
     s.bytes()
         .map(|b| if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
         .collect()
 }
 
-/// A link may only use a scheme that opens a page or starts a message. White space is dropped first, as browsers do.
 pub fn safe(s: &str) -> bool {
     let s: String = s.chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect::<String>().to_lowercase();
     s.split_once(':').is_none_or(|(scheme, _)| scheme.contains(['/', '?', '#']) || ["http", "https", "mailto", "tel"].contains(&scheme))

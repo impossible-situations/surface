@@ -1,6 +1,5 @@
 import { edited } from "@surface/patch";
 
-/** What was typed on a page that a new release is about to replace, for the same page once it is back. */
 type Typed = { name: string; at: number; value: string; on?: boolean };
 type Form = { form: string; fields: Typed[] };
 const KEY = "surface-keep";

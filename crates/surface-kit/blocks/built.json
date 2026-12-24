@@ -2,7 +2,7 @@
   "command-palette": {
     "from": {
       "blocks:finder/command-palette.ts": "35df3b2b5ad5",
-      "surface:runtime/behaviours/listbox.ts": "3267ffb283a1",
+      "surface:runtime/behaviours/listbox.ts": "be441818ba38",
       "surface:runtime/core/island.ts": "a394675e009c"
     },
     "needs": [],

@@ -1,4 +1,3 @@
-"""Checks for the site and the examples served as one. `python3 tests/site.py` opens every page the tour explains and uses the overview."""
 import json,os,re,subprocess,sys,tempfile
 from pathlib import Path
 from playwright.sync_api import sync_playwright

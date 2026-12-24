@@ -16,7 +16,6 @@ export const mount = (el: HTMLElement) => {
     source = undefined;
   };
   const open = () => {
-    // Without HTTP/2 a browser allows a site six connections, which a page of frames would use up.
     if (self !== top || source || document.hidden || !el.isConnected || !el.dataset.stream) return;
     const url = new URL(el.dataset.stream!, location.href);
     if (last) url.searchParams.set("at", last);

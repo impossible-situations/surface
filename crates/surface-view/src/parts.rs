@@ -82,7 +82,6 @@ pub fn kebab(s: &str) -> String {
     o
 }
 
-/// Reads the parts a file declares. A file with none is a page.
 pub fn read(file: &str, stem: &str, nodes: &[Node], out: &mut BTreeMap<String, Rc<Def>>, bad: &mut Vec<Fault>) -> bool {
     let parts: Vec<&El> = nodes
         .iter()
@@ -195,7 +194,6 @@ pub fn read(file: &str, stem: &str, nodes: &[Node], out: &mut BTreeMap<String, R
     true
 }
 
-/// What there is to compose: read this before writing markup.
 pub fn list(defs: &BTreeMap<String, Rc<Def>>, files: &Files) -> String {
     let mut o = String::new();
     for d in defs.values() {
@@ -348,7 +346,6 @@ const EVERY: &[&str] = &[
     "style",
 ];
 
-/// The attributes HTML and this framework define for a tag. Anything else is a typing mistake.
 pub fn takes(tag: &str) -> Vec<&'static str> {
     let own: &[&str] = match tag {
         "template" => &["into", "at", "move", "gone", "region"],

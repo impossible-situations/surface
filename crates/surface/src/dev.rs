@@ -40,7 +40,6 @@ fn times(dirs: &[PathBuf], ends: &[&str]) -> Times {
     }
     out
 }
-/// What was compiled into this program.
 fn rust() -> Times {
     let mut out = Times::new();
     let made = std::env::current_exe().ok().and_then(|p| std::fs::read_to_string(p.with_extension("d")).ok()).unwrap_or_default();
@@ -63,7 +62,6 @@ fn attempt(name: &str, among: bool, pages: &[Page], p: &Places, forms: Option<Re
     Ok(Now::new(r, b.plans, b.texts, b.letters))
 }
 
-/// Its files go in a folder of their own, so it can run beside a server of the last build.
 pub(crate) fn run(settings: Settings, pages: Vec<Page>, mut p: Places) -> Result<Surface, String> {
     p.build.push("dev");
     let watched: Vec<PathBuf> =
@@ -123,7 +121,6 @@ pub(crate) fn run(settings: Settings, pages: Vec<Page>, mut p: Places) -> Result
     Ok(s)
 }
 
-/// `cargo surface dev` compiles and starts this program again when it leaves with 75.
 fn restart(code: &Times) {
     if rust() != *code {
         println!("Rust changed, compiling");

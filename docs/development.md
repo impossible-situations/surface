@@ -17,6 +17,8 @@ The suites use the Chrome that is installed. `BROWSER=webkit` and `BROWSER=firef
 - The framework names nothing in the kit, the blocks or an example. `tests/portable.py` checks this.
 - `cargo run -p site -- check` reads every view here. Run it after changing a view, a style or a token.
 - After changing the runtime or a script in the kit, run `cargo run -p prebuild` and commit `built.json`.
+- Raise the number for the shape of a build whenever a program could misread a `views.json` made before the change.
+- Keep the text in a field at 16px or more on a touch screen, because Safari on iPhone zooms the page when a smaller one takes focus.
 - Example content is invented. Use no real company, product or person.
 - Comments and tests follow [comments.md](comments.md), and prose follows [writing.md](writing.md).
 - A release of a dependency is taken once it is two days old. `.cargo/config.toml` holds this, so `cargo update` passes over newer ones.
@@ -51,7 +53,7 @@ Before a change is done, run `tests/browser.py`, `tests/release.py`, `tests/dev.
 docker run -d --rm --name surface-try-pg -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:55432:5432 postgres:17-alpine
 ```
 
-`tests/strain.py`, `tests/feel.py` and `tests/scale.py` measure and pass no judgement. `tests/weigh.py` writes the figures for the measures page.
+`tests/strain.py`, `tests/feel.py` and `tests/scale.py` measure and pass no judgement. The first and last need `cargo build --release -p pressure -p workshop`, and `tests/weigh.py` needs a release build of `site`. `tests/weigh.py` writes the figures for the measures page.
 
 ## An example
 
@@ -68,7 +70,7 @@ docker run --rm --read-only -p 8080:8080 surface-workshop
 ```
 
 - `workshop` is built without the checker, as a deployed app is. `site` keeps it, because the editor on its kit pages checks what is typed.
-- Both allocate with mimalloc. The programs use it only when built for musl, whose own allocator slows down when many threads use it at once.
+- Both allocate with mimalloc. The programs use it only when built for musl, whose own allocator slows down when many threads use it at once. The `CFLAGS` in the `Dockerfile` turn off huge pages, which mimalloc's own CMake build does by default and its Rust crate does not.
 - Views, styles and scripts are built inside the image, from the same commit as the program.
 
 ## A release

@@ -1,12 +1,9 @@
 const doc = document;
 
 type Module = { mount?: (el: any) => void };
-/** Markup as the server last sent it, for elements a script has changed since. */
 export const served = new WeakMap<Element, Element>();
-/** How to give a live view new data. Present once its script is running. */
 export const views = new WeakMap<Element, (state: string) => void>();
 export const openers = new WeakMap<Element, Element>();
-/** `guess` is set once its module is here, so a form can be read in the same moment it is sent. */
 export const page = { leaving: false, holds: (_event: any) => false, guess: undefined as undefined | ((form: HTMLFormElement, by: HTMLElement | null) => Promise<void>) };
 
 const waking = new WeakMap<Element, Promise<unknown>>();

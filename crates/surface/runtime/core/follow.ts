@@ -1,6 +1,5 @@
 import { hear, holding, refresh, released } from "@surface/patch";
 
-/** Keeps the open page up to date. What the page holds goes with each connection, so a message that never arrives is made good by the next one. */
 export const mount = (el: HTMLElement) => {
   let source: EventSource | undefined;
   let of = "";
@@ -23,7 +22,6 @@ export const mount = (el: HTMLElement) => {
   const open = () => {
     due = "";
     const holds = holding()["surface-holds"];
-    // Without HTTP/2 a browser allows a site six connections, which a page of frames would use up.
     if (self !== top || source || document.hidden || over === here() || !holds?.includes("~")) return;
     over = "";
     of = here();

@@ -36,7 +36,6 @@ impl Window {
     }
 }
 
-/// Serves until SIGTERM or Ctrl-C. It then says it is not ready and closes each connection after its answer, so a balancer sends people elsewhere. Once that window ends, streams end and what is under way has until the deadline.
 pub async fn serve(s: &Surface, on: TcpListener, all: Router) -> io::Result<()> {
     together(std::slice::from_ref(s), on, all).await
 }

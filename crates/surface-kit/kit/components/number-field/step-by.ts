@@ -11,7 +11,6 @@ island("step-by", (host, parts, signal) => {
   const { min, max, step, odd } = input.dataset;
   const limits = { min: min ? +min : -Infinity, max: max ? +max : Infinity, step: +step! };
   const parted = Math.max(places(step!), places(min ?? ""));
-  // A number input that is never shown says what is wrong in the browser's own words.
   const judge = Object.assign(document.createElement("input"), { type: "number", min, max, step });
   const check = () => {
     const now = read(input.value, parted);

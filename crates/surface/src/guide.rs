@@ -14,7 +14,6 @@ pub struct Guide {
     pub when: String,
     pub text: String,
     pub example: String,
-    /// Its example is a whole page, such as a sidebar.
     pub fills: bool,
     pub parts: Vec<Part>,
     pub scripts: Vec<String>,
@@ -99,7 +98,6 @@ fn part(d: &Def) -> Part {
 }
 
 impl Guide {
-    /// Whether this is the one that someone names, as `Dialog`, `dialog` or `Dialog.Title`.
     pub fn is(&self, name: &str) -> bool {
         self.stem == kebab(name.split('.').next().unwrap_or(name)) || self.parts.iter().any(|p| p.name == name)
     }

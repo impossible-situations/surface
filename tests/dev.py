@@ -1,4 +1,3 @@
-"""Dev loop checks. `python3 tests/dev.py` edits a copy of the demo while a page is open on it."""
 import os,shutil,subprocess,sys,tempfile,time
 from pathlib import Path
 from playwright.sync_api import Error,sync_playwright

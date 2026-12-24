@@ -13,14 +13,12 @@ use surface_view::{
     ir::{Plan, Sends},
 };
 
-/// Everything a running server and the next release need to know about this one.
 #[derive(Serialize, Deserialize, Clone, Default)]
 pub struct Release {
     pub id: String,
     pub files: BTreeMap<String, String>,
     pub imports: BTreeMap<String, String>,
     pub forms: Vec<Sends>,
-    /** The typeface most text is in, which a page asks for before its stylesheet has named it. */
     #[serde(default)]
     pub face: Option<String>,
 }
@@ -46,7 +44,6 @@ impl Release {
             .map_err(|e| format!("{}: {e}. Run `build` first", at.display()))
             .and_then(|b| serde_json::from_slice(&b).map_err(|e| format!("{}: {e}", at.display())))
     }
-    /// The same action can be posted from several places, with different fields.
     fn accepts(&self) -> BTreeMap<&str, (BTreeSet<&str>, BTreeSet<&str>)> {
         let mut o: BTreeMap<&str, (BTreeSet<&str>, BTreeSet<&str>)> = BTreeMap::new();
         for f in &self.forms {
@@ -59,7 +56,6 @@ impl Release {
     }
 }
 
-/// The form of `views.json`. MUST change whenever a program could misread one made before.
 const MADE: u32 = 1;
 
 #[derive(Serialize, Deserialize)]
@@ -104,7 +100,6 @@ impl Compiled {
             serde_json::from_slice(&b).map_err(|e| format!("{}: {e}", at.display()))
         })
     }
-    /// Views are compiled for the types they were given, so a program with others cannot use them.
     pub fn fits(&self, pages: &[Page]) -> Result<(), String> {
         let bad: Vec<_> = pages.iter().filter(|p| self.types.get(p.name) != Some(&p.mark())).map(|p| p.name).collect();
         if bad.is_empty() {
@@ -115,7 +110,6 @@ impl Compiled {
     }
 }
 
-/// What a page from `old` could still send that `new` no longer takes.
 pub fn breaks(old: &Release, new: &Release, accepted: &[String]) -> Vec<String> {
     let now = new.accepts();
     let mut out = vec![];
@@ -131,7 +125,6 @@ pub fn breaks(old: &Release, new: &Release, accepted: &[String]) -> Vec<String> 
     out
 }
 
-/// A program that has just started may not reach the network yet, and publishing can afford to wait for it.
 async fn patient<'a, T>(ask: impl Fn() -> Soon<'a, T>) -> Result<T, String> {
     for wait in [250, 500, 1000, 2000] {
         if let Ok(x) = ask().await {

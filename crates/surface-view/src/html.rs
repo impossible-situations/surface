@@ -13,8 +13,6 @@ pub struct El {
     pub kids: Rc<Vec<Node>>,
     pub pos: Pos,
 }
-/// `from` is set on an attribute that a component hands on, and names the scope it was written in.
-/// `outside` marks a class list that may only arrange the component, not restyle it.
 #[derive(Clone)]
 pub struct At {
     pub name: String,
@@ -36,7 +34,6 @@ impl El {
 use crate::ir::VOID;
 const DECLARES: &[&str] = &["param", "let"];
 
-/// Reading a view calls itself for each level, so one that went on for ever would take the server with it.
 const DEEP: usize = 60;
 
 struct Src<'a> {
@@ -48,7 +45,6 @@ struct Src<'a> {
 }
 type R<T> = Result<T, (Pos, String)>;
 
-/// `raw` keeps white space as written, which markdown depends on.
 pub fn parse(t: &str, raw: bool) -> R<Vec<Node>> {
     let mut p = Src { s: t.as_bytes(), t, i: 0, raw, depth: 0 };
     let n = p.nodes(None)?;
@@ -127,7 +123,6 @@ impl Src<'_> {
             }
         }
     }
-    /// Text with each `&amp;` and the like as the character it stands for.
     fn said(&self, text: &str, from: usize) -> R<String> {
         if self.raw || !text.contains('&') {
             return Ok(text.into());
@@ -175,7 +170,6 @@ impl Src<'_> {
             self.i += 1
         }
     }
-    /// In markdown a line break is content, unless a tag had the line to itself.
     fn line(&mut self, tag: usize) {
         if self.raw && self.t[self.i..].starts_with('\n') && self.t[..tag].rsplit('\n').next().unwrap_or("").trim().is_empty() {
             self.i += 1
