@@ -86,7 +86,7 @@ Give it a folder of its own, such as `app/ui/stages/`. The file has the componen
 
 - Start from the HTML element that does the most, such as `<details>`, `<dialog>`, `popover` or a radio button.
 - Say in `about` what the part is for. `parts` and the checker print it.
-- A `<param>` with no `default` is required. List the choices with `values="plain good bad"`, or give a type with `takes="number"`, `bool`, `moment`, `money` or `list`.
+- A `<param>` with no `default` is required. List the choices with `values="plain good bad"`, or give a type with `takes="number"`, `bool`, `moment`, `money`, `list` or `view`.
 - `<children />` is where the content goes. A part reads its parent's parameters as `{Stages.now}`.
 - `required` and `once` on a part are checked where the component is used.
 - Put a state in an attribute and style the attribute. A class name is fixed text, and belongs to its own file.
@@ -112,7 +112,7 @@ island("count-words", (host, parts, signal) => ({
 }));
 ```
 
-- Take the hard parts from the framework: `@surface/roving` for arrow keys, `@surface/listbox` for a list under a field, `@surface/hover`, `@surface/reorder`, `@surface/splitter`, `@surface/tree`, `@surface/typeahead` and `@surface/say` for screen readers.
+- Take the hard parts from the framework, such as `@surface/roving` for arrow keys, `@surface/listbox` for a list under a field, `@surface/menu`, `@surface/hover`, `@surface/reorder`, `@surface/splitter`, `@surface/tree`, `@surface/typeahead` and `@surface/say` for screen readers.
 - Pass `signal` to every listener.
 - Open a dialog with `open` from `@surface/overlay`, never with `showModal`.
 - List the keys in `data-keys="Arrow|Home"`, so one pressed before the script loads is replayed.

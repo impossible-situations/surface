@@ -16,11 +16,7 @@ a {
   color: var(--link);
   text-underline-offset: 0.2em;
 }
-small, summary, dt, figcaption {
-  color: var(--quiet);
-  font-size: var(--text-small);
-}
-kbd {
+small, summary, dt, figcaption, kbd {
   color: var(--quiet);
   font-size: var(--text-small);
 }
