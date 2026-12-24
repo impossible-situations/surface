@@ -1,11 +1,9 @@
-use serde::{Deserialize, Serialize};
-use surface::Model;
-use surface::view::{Moment, Money};
+use surface::{
+    choice, model,
+    view::{Moment, Money},
+};
 
 surface::view::names! { pub enum Icon { Layers = "layers", Rocket = "rocket", Activity = "activity", ShieldAlert = "shield-alert", KeyRound = "key-round", Blocks = "blocks", Box = "box" } }
-
-macro_rules! model { ($($i:item)*) => { $( #[derive(Model, Serialize, Deserialize, Clone, Debug, Default, PartialEq)] #[serde(default)] $i )* } }
-macro_rules! choice { ($($i:item)*) => { $( #[derive(Model, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)] #[serde(rename_all = "snake_case")] $i )* } }
 
 choice! {
     pub enum Source { #[default] Const, From, FromMap }

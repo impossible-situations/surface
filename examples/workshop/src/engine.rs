@@ -330,7 +330,7 @@ impl Form<'_> {
             Type::Sign if v.len() > 20_000 || !v.bytes().all(|b| b.is_ascii_digit() || b" -Mlh".contains(&b)) => {
                 "This signature could not be read. Clear it and sign again.".into()
             }
-            Type::Date if !("1900"..="2100").contains(&v) => "Enter a date.".into(),
+            Type::Date if !v.parse::<jiff::civil::Date>().is_ok_and(|d| (1900..=2100).contains(&d.year())) => "Enter a date.".into(),
             _ => String::new(),
         }
     }

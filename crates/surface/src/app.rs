@@ -50,11 +50,11 @@ impl Settings {
         self.changes = Some(c);
         self
     }
-    pub fn shelf(mut self, bytes: usize) -> Settings {
+    pub fn cache_bytes(mut self, bytes: usize) -> Settings {
         self.shelf = bytes;
         self
     }
-    pub fn key(mut self, k: impl Into<Vec<u8>>) -> Settings {
+    pub fn outline_key(mut self, k: impl Into<Vec<u8>>) -> Settings {
         self.key = Some(k.into());
         self
     }
@@ -62,11 +62,11 @@ impl Settings {
     pub(crate) fn named(&self) -> String {
         self.at.strip_prefix('/').map_or(String::new(), |n| format!("{n:<12}"))
     }
-    pub fn at(mut self, at: impl Into<String>) -> Settings {
+    pub fn mount_path(mut self, at: impl Into<String>) -> Settings {
         self.at = at.into();
         self
     }
-    pub fn leads_to(mut self, sites: impl IntoIterator<Item = impl Into<String>>) -> Settings {
+    pub fn form_action_origins(mut self, sites: impl IntoIterator<Item = impl Into<String>>) -> Settings {
         self.leads.extend(sites.into_iter().map(Into::into));
         self
     }
@@ -112,6 +112,26 @@ impl App {
         self.settings = change(self.settings);
         self
     }
+    pub fn hosts(mut self, names: impl IntoIterator<Item = impl Into<String>>) -> App {
+        self.settings = self.settings.hosts(names);
+        self
+    }
+    pub fn store(mut self, s: impl Store + 'static) -> App {
+        self.settings = self.settings.store(s);
+        self
+    }
+    pub fn cache_bytes(mut self, bytes: usize) -> App {
+        self.settings = self.settings.cache_bytes(bytes);
+        self
+    }
+    pub fn mount_path(mut self, at: impl Into<String>) -> App {
+        self.settings = self.settings.mount_path(at);
+        self
+    }
+    pub fn form_action_origins(mut self, sites: impl IntoIterator<Item = impl Into<String>>) -> App {
+        self.settings = self.settings.form_action_origins(sites);
+        self
+    }
     pub fn forms(mut self, read: ReadForms) -> App {
         self.settings = self.settings.forms(read);
         self
@@ -124,8 +144,8 @@ impl App {
         self.settings = self.settings.library(l);
         self
     }
-    pub fn key(mut self, k: impl Into<Vec<u8>>) -> App {
-        self.settings = self.settings.key(k);
+    pub fn outline_key(mut self, k: impl Into<Vec<u8>>) -> App {
+        self.settings = self.settings.outline_key(k);
         self
     }
 }

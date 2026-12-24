@@ -1,7 +1,6 @@
-use crate::{
-    Fault, Shape, Ty,
-    expr::{Act, Expr},
-};
+#[cfg(feature = "check")]
+use crate::expr::Act;
+use crate::{Fault, Ty, expr::Expr};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const VOID: &[&str] = &["input", "br", "hr", "img", "link", "meta", "wbr", "source", "col"];
@@ -42,11 +41,12 @@ pub enum Kind {
     Choice,
 }
 
+#[cfg(feature = "check")]
 pub enum Part {
     Text(Expr),
     Attr(String, Expr),
     Bind(Expr, Kind),
-    On(String, Box<Act>, Option<Shape>),
+    On(String, Box<Act>, Option<serde_json::Value>),
     When(Expr),
     Each(Expr),
 }
@@ -64,6 +64,7 @@ pub struct Plan {
     pub markdown: bool,
     #[serde(skip)]
     pub file: String,
+    #[cfg(feature = "check")]
     #[serde(skip)]
     pub parts: Vec<(Part, Vec<String>)>,
     #[serde(skip)]

@@ -20,9 +20,9 @@ fn one(n: Ir, out: &mut Vec<Ir>) {
         }
         Ir::Group(None, None, k) => k.into_iter().for_each(|n| one(n, out)),
         Ir::Group(w, e, k) => out.push(Ir::Group(w, e, join(k))),
-        Ir::El(t) if t.root.is_some() => out.push(Ir::El(t)),
         Ir::El(mut t)
-            if t.bind.is_some()
+            if t.root.is_some()
+                || t.bind.is_some()
                 || !t.parts.is_empty()
                 || t.live_text.is_some()
                 || t.when.as_ref().is_some_and(|w| w.1.is_some())

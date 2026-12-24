@@ -23,7 +23,11 @@ async fn news(State(s): State<Surface>, Query(q): Query<HashMap<String, String>>
     let seen: u64 = q.get("seen").and_then(|s| s.parse().ok()).unwrap_or(0);
     tokio::select! { _ = tokio::time::timeout(Duration::from_secs(20), n.wait_for(|n| n.at != seen)) => {}, _ = s.stopped() => {} }
     let n = n.borrow().clone();
-    serde_json::json!({"at": n.at, "full": n.full, "css": n.css, "faults": n.faults}).to_string().into_response()
+    (
+        [(header::CONTENT_TYPE, "application/json"), (header::CACHE_CONTROL, "no-store")],
+        serde_json::json!({"at": n.at, "full": n.full, "css": n.css, "faults": n.faults}).to_string(),
+    )
+        .into_response()
 }
 
 async fn sheet(State(s): State<Surface>) -> Response {

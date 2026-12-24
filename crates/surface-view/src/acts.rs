@@ -48,15 +48,28 @@ fn template(c: &[char], mut i: usize) -> usize {
                 let mut deep = 0;
                 i += 1;
                 while i < c.len() {
-                    match c[i] {
-                        '{' => deep += 1,
-                        '}' => {
+                    match (c[i], c.get(i + 1)) {
+                        ('/', Some('/')) => i = c[i..].iter().position(|x| *x == '\n').map_or(c.len(), |n| i + n),
+                        ('/', Some('*')) => {
+                            i = (i + 2..c.len()).find(|n| c[*n] == '*' && c.get(n + 1) == Some(&'/')).map_or(c.len(), |n| n + 1)
+                        }
+                        (q @ ('"' | '\''), _) => {
+                            i += 1;
+                            while i < c.len() && c[i] != q {
+                                if c[i] == '\\' {
+                                    i += 1;
+                                }
+                                i += 1;
+                            }
+                        }
+                        ('{', _) => deep += 1,
+                        ('}', _) => {
                             deep -= 1;
                             if deep == 0 {
                                 break;
                             }
                         }
-                        '`' => i = template(c, i + 1) - 1,
+                        ('`', _) => i = template(c, i + 1).saturating_sub(1),
                         _ => {}
                     }
                     i += 1;
@@ -99,12 +112,13 @@ fn names(whole: &[char], c: &[char], open: usize) -> Option<Vec<String>> {
     let (mut out, mut at) = (vec![], next(c, open + 1));
     while at < end {
         let mut name = word(c, at);
-        if name == "async" && !matches!(c[next(c, at + 5)], '(' | ':' | ',' | '}') {
+        if name == "async" && !matches!(c.get(next(c, at + 5)), Some('(' | ':' | ',' | '}') | None) {
             at = next(c, at + 5);
             name = word(c, at)
         }
-        if c[at] == '"' {
-            name = whole[at + 1..].iter().take_while(|x| !matches!(x, '"' | '\'')).collect()
+        if c.get(at) == Some(&'"') {
+            let delim = whole.get(at).copied().unwrap_or('"');
+            name = whole[at + 1..].iter().take_while(|x| **x != delim).collect()
         }
         if name.is_empty() {
             return None;
@@ -125,15 +139,18 @@ pub(crate) fn of(script: &str) -> Option<Vec<String>> {
     match c.get(body)? {
         '(' => {
             let at = next(&c, body + 1);
-            if c[at] == '{' { names(&whole, &c, at) } else { None }
+            if c.get(at) == Some(&'{') { names(&whole, &c, at) } else { None }
         }
         '{' => {
             let (top, _) = inside(&c, body);
-            let starts = top.iter().filter(|i| word(&c, **i) == "return" && !c[**i - 1].is_alphanumeric()).map(|i| next(&c, i + 6));
+            let starts = top
+                .iter()
+                .filter(|i| word(&c, **i) == "return" && **i > 0 && !(c[**i - 1].is_alphanumeric() || matches!(c[**i - 1], '_' | '$')))
+                .map(|i| next(&c, i + 6));
             let all = starts
-                .map(|at| match c[at] {
-                    '{' => names(&whole, &c, at),
-                    ';' => Some(vec![]),
+                .map(|at| match c.get(at) {
+                    Some('{') => names(&whole, &c, at),
+                    Some(';') => Some(vec![]),
                     _ => None,
                 })
                 .collect::<Option<Vec<_>>>()?;

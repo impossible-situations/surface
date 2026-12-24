@@ -1,5 +1,5 @@
 use crate::{
-    changes::{Place, hash},
+    changes::{Cursor, hash},
     held::Drawn,
     http::{Ask, Document, print},
     reads::{Used, anew, clock, code, noted},
@@ -19,7 +19,9 @@ use surface_view::View;
 type Make<'a, E> = Box<dyn Fn() -> Pin<Box<dyn Future<Output = Result<View, E>> + Send + 'a>> + Send + Sync + 'a>;
 struct Part<'a, E> {
     id: &'static str,
+    seq: usize,
     inputs: u64,
+    shared_inputs: u64,
     shared: bool,
     main: bool,
     within: Option<usize>,
@@ -27,8 +29,8 @@ struct Part<'a, E> {
 }
 struct Frame<'a> {
     id: &'static str,
+    seq: usize,
     inputs: u64,
-    after: usize,
     make: Box<dyn Fn(&Pieces) -> View + Send + Sync + 'a>,
 }
 
@@ -49,7 +51,7 @@ pub struct Show<'a, E> {
 
 pub(crate) struct Receipt {
     inputs: u64,
-    since: Place,
+    since: Cursor,
     pub used: Used,
 }
 const RECEIPT_HOLDS: usize = 48;
@@ -60,8 +62,16 @@ impl Receipt {
         let topics = p.get(5)?.split('.').filter(|t| !t.is_empty()).map(|t| u64::from_str_radix(t, 36).ok()).collect::<Option<_>>()?;
         Some(Receipt {
             inputs: n(0)?,
-            since: Place { order: n(1)?, at: n(2)? },
-            used: Used { topics, until: n(3).filter(|u| *u > 0), heard: n(4)? > 0, ..Default::default() },
+            since: Cursor { order: n(1)?, at: n(2)? },
+            used: Used {
+                until: match n(3)? {
+                    0 => None,
+                    u => Some(u),
+                },
+                heard: n(4)? > 0,
+                topics,
+                ..Default::default()
+            },
         })
     }
     fn text(&self) -> String {
@@ -114,10 +124,14 @@ impl<'a, E: Send + 'a> Show<'a, E> {
         make: impl Fn() -> F + Send + Sync + 'a,
     ) -> Self {
         let a = self.ask;
-        let inputs = hash((id, inputs, a.build(), &a.who, &a.reader.language, &a.reader.zone_name));
+        let seq = self.parts.len() + self.frames.len();
+        let shared_inputs = hash((id, &inputs, a.build(), &a.reader.language, &a.reader.zone_name));
+        let inputs = hash((shared_inputs, &a.who));
         self.parts.push(Part {
             id,
+            seq,
             inputs,
+            shared_inputs,
             shared: false,
             main: false,
             within: self.frames.len().checked_sub(1),
@@ -127,19 +141,19 @@ impl<'a, E: Send + 'a> Show<'a, E> {
     }
     pub fn frame(mut self, id: &'static str, inputs: impl Hash, make: impl Fn(&Pieces) -> View + Send + Sync + 'a) -> Self {
         let a = self.ask;
+        let seq = self.parts.len() + self.frames.len();
         self.frames.push(Frame {
             id,
+            seq,
             inputs: hash(("frame", id, inputs, a.build(), &a.who, &a.reader.language, &a.reader.zone_name)),
-            after: self.parts.len(),
             make: Box::new(make),
         });
         self
     }
     pub fn shared(mut self) -> Self {
-        let r = &self.ask.reader;
         if let Some(p) = self.parts.last_mut() {
             p.shared = true;
-            p.inputs = hash((p.id, self.ask.address(), self.ask.build(), &r.language, &r.zone_name))
+            p.inputs = p.shared_inputs;
         }
         self
     }
@@ -154,6 +168,9 @@ impl<'a, E: Send + 'a> Show<'a, E> {
 
     pub async fn send(self) -> Result<Response, E> {
         let Show { ask, mut document, parts, frames, refused } = self;
+        if refused {
+            document.shared = false;
+        }
         let stands: Vec<bool> = frames
             .iter()
             .map(|f| {
@@ -176,18 +193,20 @@ impl<'a, E: Send + 'a> Show<'a, E> {
                 document.title.clone_from(t);
                 named = true
             }
-            if !document.shared && !(p.main && !ask.reads()) {
+            if !document.shared && !(p.main && !ask.is_safe()) {
                 ask.receipts.lock().unwrap().insert(p.id.into(), r.text());
             }
-            regions.push((p.id, v));
+            regions.push((p.seq, p.id, v));
         }
-        if ask.surface.proofs().is_some() && !document.shared && ask.reads() {
-            prove(ask, &parts, &regions, &since).await
+        if ask.surface.proofs().is_some() && !document.shared && ask.is_safe() {
+            let snap: Vec<_> = regions.iter().map(|(_, id, v)| (*id, v.clone())).collect();
+            prove(ask, &parts, &snap, &since).await
         }
         let mut out: Vec<(&str, Arc<Drawn<'_>>, String)> = vec![];
         for (n, f) in frames.iter().enumerate().rev().filter(|f| !stands[f.0]) {
-            let inside: Vec<_> = regions.iter().filter(|r| parts.iter().any(|p| p.id == r.0 && p.within == Some(n))).cloned().collect();
-            regions.retain(|r| !inside.iter().any(|i| i.0 == r.0));
+            let inside: Vec<_> =
+                regions.iter().filter(|r| parts.iter().any(|p| p.id == r.1 && p.within == Some(n))).map(|r| (r.1, r.2.clone())).collect();
+            regions.retain(|r| !inside.iter().any(|i| i.0 == r.1));
             let holds = if document.shared {
                 String::new()
             } else {
@@ -197,33 +216,32 @@ impl<'a, E: Send + 'a> Show<'a, E> {
             if !document.shared {
                 ask.receipts.lock().unwrap().insert(
                     f.id.into(),
-                    Receipt { inputs: f.inputs, since: ask.surface.reads().changes.place(), used: Used::default() }.text(),
+                    Receipt { inputs: f.inputs, since: ask.surface.reads().changes.cursor(), used: Used::default() }.text(),
                 );
             }
             named = true;
-            let at =
-                regions.iter().position(|r| parts.iter().position(|p| p.id == r.0).is_some_and(|i| i >= f.after)).unwrap_or(regions.len());
+            let at = regions.iter().position(|r| r.0 > f.seq).unwrap_or(regions.len());
             out.push((f.id, v, holds));
-            regions.insert(at, (f.id, out.last().expect("just put there").1.clone()));
+            regions.insert(at, (f.seq, f.id, out.last().expect("just put there").1.clone()));
         }
         let mut r = if ask.patch {
             let mut a = ask.answer().of(document.kind).shared(document.shared);
             if named {
                 a = a.title(&document.title)
             }
-            for (id, v) in &regions {
+            for (_, id, v) in &regions {
                 a = a.part(id, v, out.iter().find(|o| o.0 == *id).map_or("", |o| &o.2))
             }
             if left {
                 a = a.partly()
             }
-            if document.live && ask.reads() && !regions.is_empty() {
+            if document.live && !document.shared && ask.is_safe() && !regions.is_empty() {
                 a = a.follows()
             }
             a.send()
         } else {
             ask.whole(
-                regions.iter().map(|(id, v)| (*id, &**v)),
+                regions.iter().map(|(_, id, v)| (*id, &**v)),
                 &out.iter().map(|o| &*o.2).filter(|h| !h.is_empty()).collect::<Vec<_>>().join(","),
                 document,
             )
@@ -238,7 +256,7 @@ impl<'a, E: Send + 'a> Show<'a, E> {
 impl<'a, E: Send + 'a> Part<'a, E> {
     async fn run(&self, ask: &Ask, whole: bool) -> Result<Made, E> {
         let reads = ask.surface.reads();
-        let fixed = !(self.main && !ask.reads());
+        let fixed = !(self.main && !ask.is_safe());
         if ask.only.as_ref().is_some_and(|o| !o.contains(self.id)) {
             return Ok(Made::Left);
         }
@@ -260,7 +278,7 @@ impl<'a, E: Send + 'a> Part<'a, E> {
         {
             return Ok(Made::View(k.0.clone(), Receipt { inputs: self.inputs, since, used: k.1.clone() }));
         }
-        let since = reads.changes.place();
+        let since = reads.changes.cursor();
         let (v, used) = noted((self.make)()).await;
         reads.counts.drawn.fetch_add(1, Relaxed);
         ask.own.tally.drawn.fetch_add(1, Relaxed);
@@ -285,7 +303,7 @@ async fn prove<'a, E: Send + 'a>(
     ask: &Ask,
     parts: &[Part<'a, E>],
     sent: &[(&'static str, Arc<Drawn<'static>>)],
-    since: &HashMap<&str, Place>,
+    since: &HashMap<&str, Cursor>,
 ) {
     let Some(proofs) = ask.surface.proofs() else { return };
     for p in parts.iter().filter(|p| ask.only.as_ref().is_none_or(|o| o.contains(p.id))) {
@@ -293,8 +311,8 @@ async fn prove<'a, E: Send + 'a>(
         let shown = match drawn {
             Some(s) => {
                 let html = plain(&s.1.html);
-                if let Some(is) = ask.fingerprint(p.id, &s.1, None) {
-                    proofs.lock().unwrap().insert(print(&is.0).into(), html.clone());
+                if let Some(is) = ask.peek_fingerprint(p.id, &s.1) {
+                    proofs.lock().unwrap().insert(print(&is).into(), html.clone());
                 }
                 html
             }
@@ -313,8 +331,7 @@ async fn prove<'a, E: Send + 'a>(
             eprintln!("{} on {} could not be proved, because the changes behind it were not heard in time.", p.id, ask.address());
             continue;
         }
-        let topics: Vec<u64> = used.topics.iter().copied().collect();
-        if !changes.untouched(&topics, before) {
+        if !changes.untouched(used.topics.iter().copied(), before) {
             continue;
         }
         eprintln!(

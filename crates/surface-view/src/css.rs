@@ -74,7 +74,7 @@ enum Bit<'a> {
 
 fn scan<'a>(src: &'a str, f: &mut dyn FnMut(Bit<'a>)) {
     let b = src.as_bytes();
-    let (mut a, mut i, mut round) = (0, 0, 0);
+    let (mut a, mut i, mut round) = (0, 0, 0usize);
     let trim = |a: usize, i: usize| {
         let t = &src[a..i];
         (a + t.len() - t.trim_start().len(), t.trim())
@@ -95,7 +95,7 @@ fn scan<'a>(src: &'a str, f: &mut dyn FnMut(Bit<'a>)) {
                 }
             }
             b'(' => round += 1,
-            b')' => round -= 1,
+            b')' => round = round.saturating_sub(1),
             b'{' => {
                 let (p, t) = trim(a, i);
                 f(Bit::Open(p, t));
@@ -260,24 +260,41 @@ impl Styles {
                 }
                 Bit::Open(a, t) => {
                     if !t.starts_with('@') {
-                        for (i, _) in t.match_indices('.').filter(|x| !(t.contains("::view-transition") && t[..x.0].ends_with('*'))) {
+                        let in_bracket = |idx: usize| {
+                            let (mut depth, mut q) = (0usize, None);
+                            for b in t.as_bytes()[..idx].iter().copied() {
+                                match q {
+                                    Some(c) if b == c => q = None,
+                                    Some(_) => {}
+                                    None if b == b'"' || b == b'\'' => q = Some(b),
+                                    None if b == b'[' => depth += 1,
+                                    None if b == b']' => depth = depth.saturating_sub(1),
+                                    _ => {}
+                                }
+                            }
+                            depth > 0
+                        };
+                        for (i, _) in t
+                            .match_indices('.')
+                            .filter(|x| !in_bracket(x.0) && !(t.contains("::view-transition") && t[..x.0].ends_with('*')))
+                        {
                             let w = word(&t[i + 1..]);
                             if !w.is_empty() && !w.as_bytes()[0].is_ascii_digit() {
                                 classes.entry(w.into()).or_insert(Class { pos: Pos::at(src, a + i), base: vec![] });
                             }
                         }
-                        for (i, _) in t.match_indices('#') {
+                        for (i, _) in t.match_indices('#').filter(|x| !in_bracket(x.0)) {
                             fault(a + i, "an id selector outranks every class".into(), Some("give the element a class".into()))
                         }
                         for (i, _) in t.match_indices("[data-") {
                             let n = word(&t[i + 1..]);
                             if let Some(v) = t[i + 1 + n.len()..].strip_prefix('=') {
-                                states.push((n.into(), word(v.trim_start_matches('"')).into(), Pos::at(src, a + i)))
+                                states.push((n.into(), word(v.trim_start_matches(['"', '\''])).into(), Pos::at(src, a + i)))
                             }
                         }
                         if open.is_empty()
                             && let Some(c) = t.strip_prefix('.').filter(|c| word(c) == *c)
-                            && !classes[c].base.is_empty()
+                            && classes.get(c).is_some_and(|k| !k.base.is_empty())
                         {
                             fault(a, format!("`.{c}` is written twice"), Some("put both rules in one".into()))
                         }

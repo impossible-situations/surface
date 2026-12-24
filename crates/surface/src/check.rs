@@ -11,6 +11,7 @@ pub struct Checked {
     pub texts: Vec<Plan>,
     pub letters: BTreeMap<String, String>,
     pub css: String,
+    pub(crate) styles: surface_view::css::Styles,
     pub notes: Vec<Fault>,
     pub files: Files,
     pub assets: BTreeMap<String, String>,
@@ -25,20 +26,44 @@ pub fn files(c: &Config, p: &Places) -> Result<Files, Vec<Fault>> {
     Ok(all)
 }
 pub fn modules(c: &Config) -> Vec<String> {
-    c.modules.always.iter().chain(&c.modules.wanted).cloned().collect()
+    c.modules
+        .always
+        .iter()
+        .chain(&c.modules.wanted)
+        .chain(c.modules.kinds.values().flatten())
+        .cloned()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
 }
 
 pub fn check(c: &Config, p: &Places, pages: &[Page]) -> Result<Checked, Vec<Fault>> {
     these(c, files(c, p)?, pages)
 }
 pub fn lean(c: &Config, pages: &[Page], mut b: Checked) -> Result<Checked, Vec<Fault>> {
+    if !c.themes.is_empty() {
+        return Ok(b);
+    }
     let mut used: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (n, f) in &b.files.0 {
+        if n.ends_with(".svg") && String::from_utf8_lossy(&f.bytes).contains("<symbol") {
+            used.entry(n.clone()).or_default();
+        }
+    }
     for (file, name) in b.plans.iter().chain(&b.texts).flat_map(|p| &p.symbols) {
         used.entry(file.clone()).or_default().insert(name.clone());
     }
+    let mut changed = false;
     for (n, names) in &used {
         let f = b.files.0.get_mut(n).expect("a plan names files that were read");
-        f.bytes = surface_view::trimmed(&String::from_utf8_lossy(&f.bytes), names).into_bytes()
+        let next = surface_view::trimmed(&String::from_utf8_lossy(&f.bytes), names).into_bytes();
+        if next != f.bytes {
+            f.bytes = next;
+            changed = true;
+        }
+    }
+    if !changed {
+        return Ok(b);
     }
     let sends: Vec<_> = b.plans.into_iter().map(|p| p.sends).collect();
     let mut b = these(c, b.files, pages)?;
@@ -48,12 +73,12 @@ pub fn lean(c: &Config, pages: &[Page], mut b: Checked) -> Result<Checked, Vec<F
     Ok(b)
 }
 pub fn without_each(b: &Checked) -> BTreeMap<String, String> {
-    let set = Set::read(&b.files, &[]).expect("these files were read before");
+    let web: Vec<&Plan> = b.plans.iter().filter(|p| !b.letters.contains_key(&p.name)).collect();
     let all = |skip: usize| {
-        let rest = || b.plans.iter().enumerate().filter(move |(i, _)| *i != skip).map(|x| x.1);
-        set.css.bundle(&rest().flat_map(|p| p.comps.clone()).collect(), &rest().flat_map(|p| p.utils.clone()).collect(), &set.assets)
+        let rest = || web.iter().enumerate().filter(move |(i, _)| *i != skip).map(|x| x.1);
+        b.styles.bundle(&rest().flat_map(|p| p.comps.clone()).collect(), &rest().flat_map(|p| p.utils.clone()).collect(), &b.assets)
     };
-    b.plans.iter().enumerate().map(|(i, p)| (p.name.clone(), all(i))).collect()
+    web.iter().enumerate().map(|(i, p)| (p.name.clone(), all(i))).collect()
 }
 pub fn whole(c: &Config, p: &Places, pages: &[Page], forms: Option<ReadForms>) -> Result<Checked, Vec<Fault>> {
     let mut b = check(c, p, pages);
@@ -76,7 +101,7 @@ fn drawn(c: &Config, files: &Files, pages: &[Page]) -> Result<Checked, Vec<Fault
     let set = Set::read(files, &modules(c))?;
     let (mut plans, mut texts, mut letters, mut bad) = (vec![], vec![], BTreeMap::new(), vec![]);
     for page in pages {
-        match set.plan(page.name, &page.ty) {
+        match set.plan(&page.name, &page.ty) {
             Ok(p) => {
                 if page.letter {
                     match letter(&set, &p) {
@@ -99,8 +124,8 @@ fn drawn(c: &Config, files: &Files, pages: &[Page]) -> Result<Checked, Vec<Fault
             }
             Err(f) => bad.extend(f),
         }
-        if set.has_text(page.name) {
-            match set.text(page.name, &page.ty) {
+        if set.has_text(&page.name) {
+            match set.text(&page.name, &page.ty) {
                 Ok(p) => {
                     if let Some(h) = plans.iter().find(|h| h.name == page.name) {
                         bad.extend(plan::agree(h, &p))
@@ -127,9 +152,10 @@ fn drawn(c: &Config, files: &Files, pages: &[Page]) -> Result<Checked, Vec<Fault
         texts,
         letters,
         css,
+        styles: set.css,
         notes,
         files: Files::default(),
-        assets: set.assets.clone(),
+        assets: set.assets,
         types: pages.iter().map(|p| (p.name.to_string(), p.mark())).collect(),
     })
 }
@@ -169,8 +195,12 @@ pub fn name(b: &mut Checked, given: Result<Fields, Vec<Fault>>) -> Result<(), Ve
             ))
         }
         for s in forms {
-            s.fields.remove(ANY);
-            s.fields.extend(names.iter().map(|n| (n.clone(), false)))
+            if !names.is_empty() {
+                s.fields.remove(ANY);
+                for n in &names {
+                    s.fields.entry(n.clone()).or_insert(false);
+                }
+            }
         }
     }
     if bad.is_empty() { Ok(()) } else { Err(bad) }

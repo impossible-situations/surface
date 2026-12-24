@@ -57,21 +57,7 @@ impl Comp<'_> {
             let known = island && elements::known("div", &at.name) || elements::known(&e.tag, &at.name);
             let held = at.name != "class" && (t.plain.iter().any(|x| x.0 == at.name) || t.attrs.iter().any(|x| x.0 == at.name));
             let text = at.val.clone();
-            let kind = e
-                .attrs
-                .iter()
-                .find(|x| x.name == "type")
-                .and_then(|x| x.val.clone())
-                .map(|v| {
-                    if v.contains('{') {
-                        self.within(e.get("type").unwrap(), a, |c, a| c.value(&v, at.pos, env, a, Mode::Machine))
-                            .map(|x| pattern(&x.0))
-                            .unwrap_or_default()
-                    } else {
-                        v
-                    }
-                })
-                .unwrap_or_default();
+            let outer = a;
             self.within(at, a, |c, a| {
                 if held {
                     return c.fault(
@@ -91,6 +77,19 @@ impl Comp<'_> {
                     );
                 }
                 if at.name == "bind" {
+                    let kind = e
+                        .get("type")
+                        .and_then(|x| x.val.clone())
+                        .map(|v| {
+                            if v.contains('{') {
+                                c.within(e.get("type").unwrap(), outer, |c, a| c.value(&v, at.pos, env, a, Mode::Machine))
+                                    .map(|x| pattern(&x.0))
+                                    .unwrap_or_default()
+                            } else {
+                                v
+                            }
+                        })
+                        .unwrap_or_default();
                     if let Some(x) = c.bind(e, &kind, at, env, a, &mut t) {
                         inner = Some(x)
                     }
@@ -197,7 +196,8 @@ impl Comp<'_> {
             ("input", "checkbox", Ty::List(_)) => Kind::Member,
             ("input", "radio", Ty::Str | Ty::Enum(..)) => Kind::Choice,
             ("select", _, Ty::Str | Ty::Enum(..)) => Kind::Pick,
-            ("input" | "textarea", _, Ty::Str) => Kind::Text,
+            ("input", k, Ty::Str) if !matches!(k, "checkbox" | "radio") => Kind::Text,
+            ("textarea", _, Ty::Str) => Kind::Text,
             ("input", "number", Ty::Int) => Kind::Int,
             _ => {
                 self.fault(
@@ -225,7 +225,8 @@ impl Comp<'_> {
             path = q.clone();
             segs.insert(0, Expr::Str("[".into()));
         }
-        segs.insert(0, Expr::Str(path[1..].join(".")));
+        let base = if path.len() > 1 { path[1..].join(".") } else { path[0].clone() };
+        segs.insert(0, Expr::Str(base));
         match fold(Expr::Concat(segs)) {
             Expr::Str(s) => t.plain.push(("name".into(), Some(s))),
             n => {
@@ -363,29 +364,53 @@ impl Comp<'_> {
                 if !ok {
                     return;
                 }
-                let mut shape = None;
+                let mut blank = None;
                 if let Act::Push(l) | Act::Remove(l, _) | Act::Move(l, ..) = &act {
                     self.moved.push((l.clone(), self.file.clone(), pos))
                 }
+                let live_target = |e: &Expr| -> expr::R<()> {
+                    if !matches!(e, Expr::Path(_)) {
+                        return Err(("a live action can change only a field".into(), None));
+                    }
+                    if !env.live(e)? {
+                        let Expr::Path(p) = e else { unreachable!() };
+                        return Err((
+                            format!("`{}` stays on the server, so a live action cannot change it", p[0]),
+                            Some(format!("list `{}` in the `live` attribute", p[0])),
+                        ));
+                    }
+                    Ok(())
+                };
+                let live_expr = |e: &Expr| -> expr::R<()> {
+                    for n in e.roots() {
+                        if !env.get(n)?.2 {
+                            return Err((
+                                format!("`{n}` stays on the server, so a live action cannot read it"),
+                                Some(format!("list `{n}` in the `live` attribute")),
+                            ));
+                        }
+                    }
+                    Ok(())
+                };
                 let ok = match &act {
-                    Act::Set(l, r) => env.live(l).and_then(|_| env.ty(l)).and_then(|t| env.want(r, &t)),
-                    Act::Push(l) => env.ty(l).and_then(|t| match t {
+                    Act::Set(l, r) => live_target(l).and_then(|()| live_expr(r)).and_then(|()| env.ty(l)).and_then(|t| env.want(r, &t)),
+                    Act::Push(l) => live_target(l).and_then(|()| env.ty(l)).and_then(|t| match t {
                         Ty::List(t) => {
-                            if let Ty::Struct(s) = *t {
-                                shape = Some(s)
-                            }
+                            blank = Some(t.blank());
                             Ok(())
                         }
                         t => Err((format!("{} is not a list", t.name()), None)),
                     }),
-                    Act::Remove(l, i) | Act::Move(l, i, _) => env.ty(l).and_then(|t| match t {
-                        Ty::List(t) => env.want(i, &t),
-                        t => Err((format!("{} is not a list", t.name()), None)),
-                    }),
+                    Act::Remove(l, i) | Act::Move(l, i, _) => {
+                        live_target(l).and_then(|()| live_expr(i)).and_then(|()| env.ty(l)).and_then(|t| match t {
+                            Ty::List(t) => env.want(i, &t),
+                            t => Err((format!("{} is not a list", t.name()), None)),
+                        })
+                    }
                     Act::Own(f, v) => {
                         if self.own.contains(f) {
                             self.p.own.push(f.clone());
-                            v.iter().try_for_each(|x| env.ty(x).map(|_| ()))
+                            v.iter().try_for_each(|x| live_expr(x).and_then(|()| env.ty(x).map(|_| ())))
                         } else {
                             Err((
                                 format!("this component's .ts exports no `{f}`"),
@@ -395,7 +420,7 @@ impl Comp<'_> {
                     }
                 };
                 if self.try_(pos, ok).is_some() {
-                    let id = self.part(Part::On(n[3..].into(), Box::new(act), shape));
+                    let id = self.part(Part::On(n[3..].into(), Box::new(act), blank));
                     t.parts.push(id)
                 }
             }

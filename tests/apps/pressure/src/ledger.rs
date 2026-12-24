@@ -148,7 +148,7 @@ pub async fn page(State(a): S, ask: Ask) -> Response {
                 .map(|(i, k)| Choice { value: k.0.into(), label: k.1.into(), on: w.kinds.contains(&i) })
                 .collect(),
             entries: lines.iter().map(|l| entry(&ask, l)).collect(),
-            next: next(&ask, &w, ask.query("begin"), lines.len(), lines.last().map(|l| l.id)),
+            next: next(&ask, &w, &ask.query("begin"), lines.len(), lines.last().map(|l| l.id)),
             from: w.from,
             to: w.to,
         },
@@ -168,8 +168,8 @@ pub async fn more(State(a): S, ask: Ask) -> Response {
     let last = lines.last().map(|l| l.id);
     lines
         .iter()
-        .fold(ask.answer(), |p, l| p.put("entries", At::End, &entry(&ask, l)))
-        .region("entries-more", &next(&ask, &w, ask.query("begin"), shown + lines.len(), last))
+        .fold(ask.answer(), |p, l| p.insert("entries", At::End, &entry(&ask, l)))
+        .region("entries-more", &next(&ask, &w, &ask.query("begin"), shown + lines.len(), last))
         .send()
 }
 

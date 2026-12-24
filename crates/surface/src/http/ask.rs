@@ -1,8 +1,8 @@
 use super::{Format, Now, Surface, cookie, guard::safe, plan, said};
 use crate::{
-    Drawn,
+    ViewModel,
     changes::topic,
-    reads::{Mine, Own, Reading, clock, titled, until},
+    reads::{Mine, Own, Reading, clock, titled},
 };
 use axum::{
     extract::{FromRequestParts, Request},
@@ -11,6 +11,7 @@ use axum::{
 };
 use serde::Serialize;
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     fmt::Display,
     sync::{
@@ -56,7 +57,7 @@ pub(super) const BARE: &str = "this address is outside surface.around()";
 type Answer = Box<dyn FnOnce(&Ask) -> Response + Send>;
 #[derive(Clone)]
 struct Later(Arc<Mutex<Option<Answer>>>);
-pub fn later(answer: impl FnOnce(&Ask) -> Response + Send + 'static) -> Response {
+pub fn defer(answer: impl FnOnce(&Ask) -> Response + Send + 'static) -> Response {
     let mut r = (StatusCode::INTERNAL_SERVER_ERROR, BARE).into_response();
     r.extensions_mut().insert(Later(Arc::new(Mutex::new(Some(Box::new(answer))))));
     r
@@ -74,7 +75,7 @@ pub(super) fn settled(mut a: Response, ask: &Ask) -> Response {
 impl Ask {
     pub(super) fn new(surface: Surface, r: &Request, format: Format) -> Ask {
         let c = &surface.0.config.reader;
-        let zone = cookie(r.headers(), "zone").replace("%2F", "/");
+        let zone = cookie(r.headers(), "surface-zone").replace("%2F", "/").replace("%2f", "/");
         let reader = Reader::new(&c.language, &c.zone, (c.follow && !zone.is_empty()).then_some(&*zone), Reader::now());
         Ask {
             reader,
@@ -111,7 +112,7 @@ impl Ask {
             ..self.clone()
         }
     }
-    pub fn known_as(mut self, who: impl Into<Arc<str>>) -> Ask {
+    pub fn as_user(mut self, who: impl Into<Arc<str>>) -> Ask {
         self.who = Some(who.into());
         self
     }
@@ -122,7 +123,7 @@ impl Ask {
         self.mine.lock().unwrap().clone()
     }
     pub fn until(&self, when: Moment) {
-        until(when)
+        self.own.until(when)
     }
     pub fn titled(&self, title: &str) {
         titled(title)
@@ -135,7 +136,7 @@ impl Ask {
         self.own.forget();
         let p = self.surface.tell(&topics).await;
         let mut m = self.mine.lock().unwrap();
-        let had = m.take().filter(|m| m.when + REMEMBERED.as_millis() as u64 > clock());
+        let had = m.take().filter(|m| m.when.saturating_add(REMEMBERED.as_millis() as u64) > clock());
         let mut now = Mine { order: p.order, at: p.at, when: clock(), topics: topics.into_iter().collect(), all: false };
         if let Some(had) = had {
             now.all = had.all;
@@ -150,39 +151,44 @@ impl Ask {
     pub fn address(&self) -> &str {
         &self.path
     }
-    pub fn reads(&self) -> bool {
+    pub fn is_safe(&self) -> bool {
         self.get
     }
-    pub fn at_place(mut self, zone: &str) -> Ask {
+    pub fn in_timezone(mut self, zone: &str) -> Ask {
         self.reader = self.reader.at_place(zone, false);
         self
     }
-    pub fn query(&self, n: &str) -> &str {
-        self.path.split_once('?').map_or("", |x| x.1).split('&').find_map(|x| x.strip_prefix(n)?.strip_prefix('=')).unwrap_or("")
+    pub fn query(&self, n: &str) -> Cow<'_, str> {
+        let q = self.path.split_once('?').map_or("", |x| x.1);
+        form_urlencoded::parse(q.as_bytes()).find(|(k, _)| k == n).map_or(Cow::Borrowed(""), |(_, v)| v)
     }
-    pub fn build(&self) -> String {
-        self.now.release.id.clone()
+    pub fn query_all(&self, n: &str) -> Vec<String> {
+        let q = self.path.split_once('?').map_or("", |x| x.1);
+        form_urlencoded::parse(q.as_bytes()).filter(|(k, _)| k == n).map(|(_, v)| v.into_owned()).collect()
+    }
+    pub fn build(&self) -> &str {
+        &self.now.release.id
     }
     pub fn cookie(&self, n: &str) -> &str {
         cookie(&self.headers, n)
     }
-    pub fn attempt(&self) -> &str {
+    pub fn idempotency_key(&self) -> &str {
         said(&self.headers, "idempotency-key")
     }
     pub fn view<T: Serialize>(&self, name: &str, model: &T) -> View {
         self.now.view(name, model, &self.reader)
     }
-    pub(crate) fn kept_from<T: Drawn>(&self, model: &T) -> Kept {
+    pub(crate) fn kept_from<T: ViewModel>(&self, model: &T) -> Kept {
         kept::keep(plan(&self.now.plans, T::VIEW), &serde_json::to_value(model).unwrap(), &self.reader, u64::MAX)
             .expect("nothing limits this")
     }
-    pub fn draw<T: Drawn>(&self, model: &T) -> View {
+    pub fn draw<T: ViewModel>(&self, model: &T) -> View {
         self.view(T::VIEW, model)
     }
     pub(crate) fn holds(&self, id: &str) -> Option<&str> {
         said(&self.headers, "surface-holds").split(',').find_map(|h| h.strip_prefix(id)?.strip_prefix('='))
     }
-    pub(super) fn came_from(&self) -> Option<Uri> {
+    pub fn came_from(&self) -> Option<Uri> {
         said(&self.headers, header::REFERER).parse().ok()
     }
 }

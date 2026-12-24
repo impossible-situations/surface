@@ -15,7 +15,7 @@ use std::{
 use tokio::sync::watch;
 
 fn now() -> u64 {
-    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_millis() as u64
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis() as u64
 }
 
 type Times = BTreeMap<PathBuf, SystemTime>;
@@ -23,7 +23,13 @@ fn times(dirs: &[PathBuf], ends: &[&str]) -> Times {
     fn walk(at: &Path, ends: &[&str], out: &mut Times) {
         if at.is_dir() {
             for f in std::fs::read_dir(at).into_iter().flatten().flatten() {
-                walk(&f.path(), ends, out)
+                let name = f.file_name();
+                let p = f.path();
+                if p.is_dir() && (name == "target" || name == "build" || name == "node_modules" || name.to_string_lossy().starts_with('.'))
+                {
+                    continue;
+                }
+                walk(&p, ends, out)
             }
             return;
         }
@@ -43,8 +49,9 @@ fn times(dirs: &[PathBuf], ends: &[&str]) -> Times {
 }
 fn rust() -> Times {
     let mut out = Times::new();
-    let made = std::env::current_exe().ok().and_then(|p| std::fs::read_to_string(p.with_extension("d")).ok()).unwrap_or_default();
-    for f in made.replace("\\ ", "\0").split_whitespace().skip(1).map(|f| PathBuf::from(f.replace('\0', " "))) {
+    let made = std::env::current_exe().ok().and_then(|p| std::fs::read_to_string(p.with_added_extension("d")).ok()).unwrap_or_default();
+    for f in made.replace("\\ ", "\0").split_whitespace().skip(1).filter(|f| !f.ends_with(':')).map(|f| PathBuf::from(f.replace('\0', " ")))
+    {
         if let Ok(t) = f.metadata().and_then(|m| m.modified()) {
             out.insert(f, t);
         }
@@ -63,12 +70,22 @@ fn attempt(name: &str, among: bool, pages: &[Page], p: &Places, forms: Option<Re
     Ok(Now::new(r, b.plans, b.texts, b.letters))
 }
 
+fn watched_dirs(p: &Places) -> Result<Vec<PathBuf>, String> {
+    let c = p.config()?;
+    Ok(c.sources
+        .iter()
+        .chain(&c.themes)
+        .chain(&c.behaviours)
+        .map(|s| p.at(s))
+        .chain([p.source.join("surface.json"), format!("{FRAMEWORK}/runtime").into()])
+        .collect())
+}
+
 pub(crate) fn run(settings: Settings, pages: Vec<Page>, mut p: Places) -> Result<Surface, String> {
     p.build.push("dev");
-    let watched: Vec<PathBuf> =
-        p.config()?.sources.iter().map(|s| p.at(s)).chain([p.source.join("surface.json"), format!("{FRAMEWORK}/runtime").into()]).collect();
+    let watched = watched_dirs(&p)?;
     let views = move || times(&watched, &[".html", ".md", ".css", ".ts", ".svg", ".woff2", ".json"]);
-    let (mut code, mut seen, name, among) = (rust(), views(), settings.named(), settings.among);
+    let (code, mut seen, name, among) = (rust(), views(), settings.named(), settings.among);
     let first = loop {
         match attempt(&name, among, &pages, &p, settings.forms) {
             Ok(b) => break b,
@@ -88,14 +105,19 @@ pub(crate) fn run(settings: Settings, pages: Vec<Page>, mut p: Places) -> Result
     std::thread::spawn(move || {
         loop {
             sleep(Duration::from_millis(150));
+            if live.is_stopped() {
+                return;
+            }
             restart(&code);
-            code = rust();
             let next = views();
             if next == seen {
                 continue;
             }
-            let style =
-                next.len() == seen.len() && next.iter().all(|(n, t)| n.extension().is_some_and(|e| e == "css") || seen.get(n) == Some(t));
+            let style = next.len() == seen.len()
+                && next.iter().all(|(n, t)| {
+                    (n.extension().is_some_and(|e| e == "css") && n.file_name().is_none_or(|f| f != surface_view::FACES))
+                        || seen.get(n) == Some(t)
+                });
             let broken = !tell.borrow().faults.is_empty();
             seen = next;
             match attempt(&name, among, &pages, &p, forms) {
@@ -103,16 +125,17 @@ pub(crate) fn run(settings: Settings, pages: Vec<Page>, mut p: Places) -> Result
                     let css = next.release.files["app.css"].clone();
                     live.swap(next);
                     tell.send_modify(|n| {
-                        *n = News { at: now(), full: n.full, css, faults: String::new() };
+                        let at = now().max(n.at + 1);
+                        *n = News { at, full: n.full, css, faults: String::new() };
                         if !style || broken {
-                            n.full = n.at
+                            n.full = at
                         }
                     });
                 }
                 Err(e) => {
                     eprintln!("{e}");
                     tell.send_modify(|n| {
-                        n.at = now();
+                        n.at = now().max(n.at + 1);
                         n.faults = e
                     })
                 }

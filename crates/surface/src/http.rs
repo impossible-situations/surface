@@ -9,15 +9,15 @@ mod shown;
 
 pub(crate) use assets::files;
 pub use {
-    ask::{Ask, later},
+    ask::{Ask, defer},
     document::Document,
     patch::{At, Patch},
 };
 pub(crate) use {document::seal, news::News, patch::print};
 
 use crate::{
-    Config, Drawn, Page, Places, Settings,
-    changes::{Changes, Place, Topic, topic},
+    Config, Page, Places, Settings, ViewModel,
+    changes::{Changes, Cursor, Topic, topic},
     held::Held,
     live,
     reads::{Counts, Reads},
@@ -29,7 +29,7 @@ use crate::{
 use axum::{
     Json, Router,
     body::{Body, Bytes},
-    extract::{Request, State},
+    extract::{FromRequest, Request, State},
     http::{
         HeaderMap, HeaderName, StatusCode,
         header::{self, AsHeaderName},
@@ -43,6 +43,7 @@ use serde::{Serialize, de::DeserializeOwned};
 use serde_json::json;
 use shown::Shown;
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, HashMap},
     convert::Infallible,
     fmt::Display,
@@ -190,6 +191,18 @@ impl Surface {
             ask::settled(routes.clone().oneshot(r).await.unwrap_or_else(|e| match e {}), &ask)
         })
     }
+    pub(crate) async fn visit_patch(&self, ask: Ask) -> Result<(StatusCode, Option<String>, String), StatusCode> {
+        let r = self.visit(ask).await;
+        let status = r.status();
+        if !r.headers().contains_key(BUILD) {
+            return Err(status);
+        }
+        let kind = r.headers().get("surface-kind").and_then(|v| v.to_str().ok()).map(str::to_string);
+        let Ok(b) = axum::body::to_bytes(r.into_body(), 16 << 20).await else {
+            return Err(StatusCode::INTERNAL_SERVER_ERROR);
+        };
+        Ok((status, kind, String::from_utf8_lossy(&b).into_owned()))
+    }
     pub(crate) fn reads(&self) -> &Reads {
         &self.0.reads
     }
@@ -208,7 +221,7 @@ impl Surface {
         let own = if self.0.news.is_some() { own.merge(news::routes(at)) } else { own }.with_state(self.clone());
         if self.0.among { own } else { own.merge(files(vec![self.clone()])) }
     }
-    fn layer(
+    pub(crate) fn layer(
         &self,
     ) -> impl Layer<
         Route,
@@ -245,6 +258,10 @@ impl Surface {
     pub(crate) fn stop(&self) {
         self.0.stop.cancel()
     }
+    #[cfg(feature = "tools")]
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.0.stop.is_cancelled()
+    }
     pub async fn stopped(&self) {
         self.0.stop.cancelled().await
     }
@@ -263,18 +280,16 @@ impl Surface {
     pub fn text<T: Serialize>(&self, name: &str, model: &T, reader: &Reader) -> String {
         render::render(plan(&self.now().texts, name), &serde_json::to_value(model).unwrap(), reader)
     }
-    pub fn draw<T: Drawn>(&self, model: &T, reader: &Reader) -> View {
+    pub fn draw<T: ViewModel>(&self, model: &T, reader: &Reader) -> View {
         self.view(T::VIEW, model, reader)
     }
-    pub(crate) fn lettered<T: Drawn>(&self, model: &T, reader: &Reader) -> (String, String) {
+    pub(crate) fn letter_parts<T: ViewModel>(&self, model: &T, reader: &Reader) -> (String, String, Option<String>) {
         let n = self.now();
-        (
-            n.view(T::VIEW, model, reader).to_string(),
-            n.letters.get(T::VIEW).unwrap_or_else(|| panic!("mark {} as a letter in the app's pages", T::VIEW)).clone(),
-        )
-    }
-    pub(crate) fn has_text(&self, name: &str) -> bool {
-        self.now().texts.iter().any(|t| t.name == name)
+        let value = serde_json::to_value(model).unwrap();
+        let body = render::draw(plan(&n.plans, T::VIEW), &value, reader).to_string();
+        let css = n.letters.get(T::VIEW).unwrap_or_else(|| panic!("mark {} as a letter in the app's pages", T::VIEW)).clone();
+        let text = n.texts.iter().find(|t| t.name == T::VIEW).map(|p| render::render(p, &value, reader));
+        (body, css, text)
     }
     pub fn files(&self) -> BTreeMap<String, String> {
         self.now().release.files.clone()
@@ -286,7 +301,7 @@ impl Surface {
     pub async fn changed(&self, topics: impl IntoIterator<Item = impl Display>) {
         self.tell(&topics.into_iter().map(topic).collect::<Vec<_>>()).await;
     }
-    async fn tell(&self, topics: &[Topic]) -> Place {
+    async fn tell(&self, topics: &[Topic]) -> Cursor {
         self.reads().changes.mark(topics);
         self.reads().changes.catch_up().await
     }
@@ -297,25 +312,73 @@ impl Surface {
 }
 
 pub fn cookie<'a>(h: &'a HeaderMap, name: &str) -> &'a str {
-    said(h, header::COOKIE).split("; ").find_map(|c| c.strip_prefix(name)?.strip_prefix('=')).unwrap_or("")
+    h.get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .find_map(|c| c.trim().strip_prefix(name)?.strip_prefix('='))
+        .unwrap_or("")
 }
 pub(crate) fn said(h: &HeaderMap, name: impl AsHeaderName) -> &str {
     h.get(name).and_then(|v| v.to_str().ok()).unwrap_or("")
 }
 pub(crate) fn takes(h: &HeaderMap, coding: &str) -> bool {
-    said(h, header::ACCEPT_ENCODING).split(',').any(|c| {
-        let mut c = c.split(';').map(str::trim);
-        c.next() == Some(coding) && c.next() != Some("q=0")
+    h.get_all(header::ACCEPT_ENCODING).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(',')).any(|c| {
+        let mut parts = c.split(';').map(str::trim);
+        let Some(name) = parts.next() else { return false };
+        if !name.eq_ignore_ascii_case(coding) {
+            return false;
+        }
+        for p in parts {
+            if let Some(q) = p.strip_prefix("q=").or_else(|| p.strip_prefix("Q="))
+                && q.trim().parse::<f32>().is_ok_and(|n| n <= 0.0)
+            {
+                return false;
+            }
+        }
+        true
     })
 }
 fn vary(shared: bool) -> &'static str {
     if shared { "accept" } else { "cookie" }
 }
-pub fn escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;")
+pub fn escape(s: &str) -> Cow<'_, str> {
+    let mut from = 0;
+    let mut out = String::new();
+    for (i, b) in s.bytes().enumerate() {
+        let to = match b {
+            b'&' => "&amp;",
+            b'<' => "&lt;",
+            b'>' => "&gt;",
+            b'"' => "&quot;",
+            b'\'' => "&#39;",
+            _ => continue,
+        };
+        if out.is_empty() {
+            out.reserve(s.len() + 8);
+        }
+        out.push_str(&s[from..i]);
+        out.push_str(to);
+        from = i + 1;
+    }
+    if from == 0 {
+        return Cow::Borrowed(s);
+    }
+    out.push_str(&s[from..]);
+    Cow::Owned(out)
 }
 
-pub fn take<T: Model + DeserializeOwned>(b: &Bytes) -> Result<T, StatusCode> {
+pub struct Form<T>(pub T);
+
+impl<S: Send + Sync, T: Model + DeserializeOwned> FromRequest<S> for Form<T> {
+    type Rejection = StatusCode;
+    async fn from_request(r: Request, state: &S) -> Result<Form<T>, StatusCode> {
+        let bytes = Bytes::from_request(r, state).await.map_err(|_| StatusCode::BAD_REQUEST)?;
+        decode_form(&bytes).map(Form)
+    }
+}
+
+pub fn decode_form<T: Model + DeserializeOwned>(b: &Bytes) -> Result<T, StatusCode> {
     let Ty::Struct(s) = T::ty() else { return Err(StatusCode::INTERNAL_SERVER_ERROR) };
     serde_json::from_value(form::decode(&s, &form_urlencoded::parse(b).into_owned().collect::<Vec<_>>()))
         .map_err(|_| StatusCode::BAD_REQUEST)
@@ -345,7 +408,7 @@ pub(crate) mod tests {
     fn app() -> Router {
         let s = surface();
         let failed = async || -> Result<(), Response> {
-            Err(later(|ask| {
+            Err(defer(|ask| {
                 if ask.patch {
                     ask.answer().toast("no").refused().send()
                 } else {

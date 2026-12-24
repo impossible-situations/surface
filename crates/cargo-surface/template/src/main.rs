@@ -10,7 +10,7 @@ use axum::{
 use models::{Book, Shelf};
 use serde::Deserialize;
 use std::sync::{Arc, Mutex};
-use surface::{App, Ask, http::Document, page};
+use surface::{App, Ask, Document, page};
 use surface_kit::KIT;
 
 type Books = State<Arc<Mutex<Vec<Book>>>>;
@@ -55,13 +55,6 @@ fn main() {
     surface::run(app.library(KIT))
 }
 
-fn titled(title: &str) -> Document {
-    Document {
-        title: title.into(),
-        ..Default::default()
-    }
-}
-
 fn shelf(ask: &Ask, books: &[Book], sent: Added, error: &str) -> Response {
     let left = books.iter().filter(|b| !b.read).count() as u32;
     let main = ask.view(
@@ -75,9 +68,9 @@ fn shelf(ask: &Ask, books: &[Book], sent: Added, error: &str) -> Response {
         },
     );
     if error.is_empty() {
-        ask.page(&[("main", main)], titled("Reading list"))
+        ask.page(&[("main", main)], Document::titled("Reading list"))
     } else {
-        ask.refuse(&[("main", main)], titled("Reading list"))
+        ask.refuse(&[("main", main)], Document::titled("Reading list"))
     }
 }
 
@@ -104,7 +97,10 @@ async fn add(State(books): Books, ask: Ask, Form(sent): Form<Added>) -> Response
 }
 
 fn one(ask: &Ask, book: &Book) -> Response {
-    ask.page(&[("main", ask.view("book", book))], titled(&book.title))
+    ask.page(
+        &[("main", ask.view("book", book))],
+        Document::titled(&book.title),
+    )
 }
 
 async fn show(State(books): Books, Path(id): Path<String>, ask: Ask) -> Response {

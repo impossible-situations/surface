@@ -16,7 +16,7 @@ pub(crate) fn name(v: &Value) -> Option<&str> {
 #[derive(Serialize, Deserialize)]
 pub(crate) enum Piece {
     Html(String),
-    Wait(Box<Ir>, Map<String, Value>),
+    Wait(Box<Ir>, Map<String, Value>, #[serde(default)] bool),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -68,6 +68,11 @@ pub(crate) fn waits(n: &Ir, v: &Vars<'_>) -> bool {
                 .chain(t.bind.iter().map(|x| &x.0))
                 .chain(&t.live_text)
                 .any(|e| later(e, v))
+                || (t
+                    .bind
+                    .as_ref()
+                    .is_some_and(|b| matches!(b.1, crate::ir::Kind::Member | crate::ir::Kind::Choice | crate::ir::Kind::Pick))
+                    && t.attrs.iter().any(|a| a.0 == "value" && later(&a.1, v)))
                 || t.root.as_ref().is_some_and(|r| r.iter().any(|n| v.names.iter().any(|x| x.0 == n && holds(x.1))))
         }
     }
@@ -126,7 +131,7 @@ fn needs<'e>(n: &'e Ir, bound: &mut Vec<&'e str>, out: &mut dyn FnMut(&'e [Strin
     }
     bound.truncate(at);
 }
-pub(crate) fn set_aside(pieces: &mut Vec<Piece>, o: &mut String, n: &Ir, v: &Vars<'_>) {
+pub(crate) fn set_aside(pieces: &mut Vec<Piece>, o: &mut String, n: &Ir, v: &Vars<'_>, blank: bool) {
     if !o.is_empty() {
         pieces.push(Piece::Html(std::mem::take(o)))
     }
@@ -141,7 +146,7 @@ pub(crate) fn set_aside(pieces: &mut Vec<Piece>, o: &mut String, n: &Ir, v: &Var
         }
         at.insert(p[steps - 1].clone(), x.clone());
     });
-    pieces.push(Piece::Wait(Box::new(n.clone()), scope));
+    pieces.push(Piece::Wait(Box::new(n.clone()), scope, blank));
 }
 
 pub fn keep(p: &Plan, model: &Value, reader: &Reader, work: u64) -> Result<Kept, Stopped> {
@@ -168,7 +173,7 @@ impl Kept {
         }
         let mut out = BTreeSet::new();
         for p in &self.pieces {
-            if let Piece::Wait(_, s) = p {
+            if let Piece::Wait(_, s, _) = p {
                 s.values().for_each(|v| each(v, &mut out))
             }
         }
@@ -188,11 +193,11 @@ impl Kept {
         for p in &self.pieces {
             match p {
                 Piece::Html(h) => out.o.push_str(h),
-                Piece::Wait(n, scope) => {
+                Piece::Wait(n, scope, blank) => {
                     let scope: Vec<(&str, std::borrow::Cow<'_, Value>)> =
                         scope.iter().map(|(k, v)| (k.as_str(), known_in(v, known))).collect();
                     let mut v = Vars { names: scope.iter().map(|(k, v)| (*k, &**v)).collect(), reader };
-                    out.all(std::slice::from_ref(n), &mut v, false)?;
+                    out.all(std::slice::from_ref(n), &mut v, *blank)?;
                 }
             }
         }

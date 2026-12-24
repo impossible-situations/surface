@@ -1,3 +1,6 @@
+#![deny(unreachable_pub)]
+
+#[cfg(feature = "examples")]
 pub mod examples;
 
 use surface::Library;

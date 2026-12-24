@@ -37,8 +37,12 @@ const EXAMPLE: &str = ".example.html";
 pub(crate) fn examples(files: &mut Files) {
     let found: Vec<_> = files.0.keys().filter_map(|n| n.strip_suffix(EXAMPLE).map(String::from)).collect();
     for stem in found {
-        let f = files.0.remove(&format!("{stem}{EXAMPLE}")).expect("just found");
-        files.0.insert(format!("{stem}-example.view.html"), f);
+        let target = format!("{stem}-example.view.html");
+        if files.0.contains_key(&target) {
+            continue;
+        }
+        let f = &files.0[&format!("{stem}{EXAMPLE}")];
+        files.0.insert(target, surface_view::File { path: f.path.clone(), bytes: f.bytes.clone(), over: f.over.clone() });
     }
 }
 
@@ -77,7 +81,7 @@ fn one(files: &Files, set: &Set, stem: &str) -> Guide {
             .0
             .iter()
             .filter(|(n, f)| f.path.parent() == folder && files.island(n))
-            .map(|(n, _)| n.trim_end_matches(".ts").to_string())
+            .filter_map(|(n, _)| n.strip_suffix(".ts").map(str::to_string))
             .collect(),
     }
 }

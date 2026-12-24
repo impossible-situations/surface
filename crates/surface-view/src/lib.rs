@@ -30,4 +30,4 @@ pub use model::*;
 #[doc(hidden)]
 pub use serde_json;
 
-pub const LANGUAGE: u64 = 1;
+pub const LANGUAGE: u64 = 2;
