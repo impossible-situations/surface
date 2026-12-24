@@ -1,5 +1,3 @@
-macro_rules! model { ($($i:item)*) => { $( #[derive(surface::Model, serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq)] #[serde(default)] $i )* } }
-
 mod bar;
 mod home;
 mod kit;
@@ -19,6 +17,6 @@ fn main() {
         .add("kit", kit::app())
         .add("workshop", workshop::app())
         .add("pressure", pressure::app())
-        .frame(bar::frame)
+        .chrome(bar::frame)
         .run(4400);
 }

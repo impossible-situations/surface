@@ -42,14 +42,14 @@ impl Ty {
     pub fn prints(&self) -> bool {
         !matches!(self, Ty::List(_) | Ty::Struct(_) | Ty::Bool | Ty::View | Ty::Wrong)
     }
-    fn blank(&self) -> Value {
+    pub(crate) fn blank(&self) -> Value {
         match self {
             Ty::Str | Ty::View => "".into(),
             Ty::Wrong => serde_json::json!({}),
             Ty::Int | Ty::Moment => 0.into(),
             Ty::Bool => false.into(),
             Ty::Money => serde_json::json!({"minor": 0, "currency": "AUD"}),
-            Ty::Enum(_, v) => v[0].as_str().into(),
+            Ty::Enum(_, v) => v.first().map_or("", String::as_str).into(),
             Ty::List(_) => Value::Array(vec![]),
             Ty::Struct(s) => s.blank.clone(),
         }
@@ -64,6 +64,7 @@ impl Ty {
                 "money" => Ty::Money,
                 o => return Err(format!("`{o}` is not a type")),
             },
+            Value::Array(l) if l.is_empty() => return Err(format!("`{name}` needs at least one choice")),
             Value::Array(l) if l.len() == 1 => Ty::List(Box::new(Ty::read(name, &l[0])?)),
             Value::Array(l) => Ty::Enum(
                 name.into(),
@@ -78,7 +79,13 @@ impl Ty {
         })
     }
     pub fn missing(&self, v: &Value) -> Option<String> {
-        if self.holds(v) {
+        self.missing_with(v, true)
+    }
+    pub fn missing_now(&self, v: &Value) -> Option<String> {
+        self.missing_with(v, false)
+    }
+    fn missing_with(&self, v: &Value, allow_later: bool) -> Option<String> {
+        if self.holds_with(v, allow_later) {
             return None;
         }
         let inside = |at: String, x: Option<String>| {
@@ -94,27 +101,39 @@ impl Ty {
             })
         };
         match (self, v) {
-            (Ty::Struct(s), Value::Object(_)) => {
-                s.fields.iter().find(|(n, t)| !t.holds(&v[n])).and_then(|(n, t)| inside(n.clone(), t.missing(&v[n])))
-            }
-            (Ty::List(t), Value::Array(l)) => {
-                l.iter().enumerate().find(|x| !t.holds(x.1)).and_then(|(i, x)| inside(i.to_string(), t.missing(x)))
-            }
+            (Ty::Struct(s), Value::Object(_)) => s
+                .fields
+                .iter()
+                .find(|(n, t)| !t.holds_with(&v[n], allow_later))
+                .and_then(|(n, t)| inside(n.clone(), t.missing_with(&v[n], allow_later))),
+            (Ty::List(t), Value::Array(l)) => l
+                .iter()
+                .enumerate()
+                .find(|x| !t.holds_with(x.1, allow_later))
+                .and_then(|(i, x)| inside(i.to_string(), t.missing_with(x, allow_later))),
             _ => Some(String::new()),
         }
     }
     pub fn holds(&self, v: &Value) -> bool {
-        kept::name(v).is_some()
-            || match self {
-                Ty::Str => v.is_string(),
-                Ty::View | Ty::Wrong => false,
-                Ty::Int | Ty::Moment => v.is_i64(),
-                Ty::Bool => v.is_boolean(),
-                Ty::Money => v["minor"].is_i64() && v["currency"].is_string(),
-                Ty::Enum(_, vs) => v.as_str().is_some_and(|s| vs.iter().any(|x| x == s)),
-                Ty::List(t) => v.as_array().is_some_and(|l| l.iter().all(|x| t.holds(x))),
-                Ty::Struct(s) => s.fields.iter().all(|(n, t)| t.holds(&v[n])),
-            }
+        self.holds_with(v, true)
+    }
+    fn holds_with(&self, v: &Value, allow_later: bool) -> bool {
+        if matches!(self, Ty::View | Ty::Wrong) {
+            return false;
+        }
+        if allow_later && kept::name(v).is_some() {
+            return true;
+        }
+        match self {
+            Ty::Str => v.is_string(),
+            Ty::View | Ty::Wrong => false,
+            Ty::Int | Ty::Moment => v.is_i64(),
+            Ty::Bool => v.is_boolean(),
+            Ty::Money => v.is_object() && v["minor"].is_i64() && v["currency"].is_string(),
+            Ty::Enum(_, vs) => v.as_str().is_some_and(|s| vs.iter().any(|x| x == s)),
+            Ty::List(t) => v.as_array().is_some_and(|l| l.iter().all(|x| t.holds_with(x, allow_later))),
+            Ty::Struct(s) => v.is_object() && s.fields.iter().all(|(n, t)| t.holds_with(&v[n], allow_later)),
+        }
     }
 }
 
@@ -135,24 +154,38 @@ impl Model for String {
         Ty::Str
     }
 }
+impl Model for &str {
+    fn ty() -> Ty {
+        Ty::Str
+    }
+}
+impl Model for std::borrow::Cow<'_, str> {
+    fn ty() -> Ty {
+        Ty::Str
+    }
+}
+impl Model for () {
+    fn ty() -> Ty {
+        Ty::Struct(Shape { name: "()".into(), fields: vec![], blank: serde_json::json!({}) })
+    }
+}
 impl Model for bool {
     fn ty() -> Ty {
         Ty::Bool
     }
 }
-impl Model for i32 {
-    fn ty() -> Ty {
-        Ty::Int
-    }
+macro_rules! int_model {
+    ($($t:ty),+) => { $(impl Model for $t { fn ty() -> Ty { Ty::Int } })+ };
 }
-impl Model for u32 {
-    fn ty() -> Ty {
-        Ty::Int
-    }
-}
+int_model!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize);
 impl<T: Model> Model for Vec<T> {
     fn ty() -> Ty {
         Ty::List(Box::new(T::ty()))
+    }
+}
+impl<T: Model> Model for std::sync::Arc<T> {
+    fn ty() -> Ty {
+        T::ty()
     }
 }
 
@@ -179,10 +212,15 @@ pub mod iso {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub struct Money {
     pub minor: i64,
     pub currency: String,
+}
+impl Money {
+    pub fn new(minor: i64, currency: impl Into<String>) -> Money {
+        Money { minor, currency: currency.into() }
+    }
 }
 impl Default for Money {
     fn default() -> Self {

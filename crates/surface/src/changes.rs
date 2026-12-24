@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, VecDeque},
-    fmt::Display,
+    fmt::{self, Display, Write as _},
     future::Future,
     hash::{BuildHasher, Hash, Hasher, RandomState},
     pin::Pin,
@@ -28,13 +28,21 @@ impl Hasher for Fnv {
         self.0
     }
 }
+impl fmt::Write for Fnv {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        self.write(s.as_bytes());
+        Ok(())
+    }
+}
 pub(crate) fn hash(x: impl Hash) -> u64 {
     let mut h = Fnv(0xcbf2_9ce4_8422_2325);
     x.hash(&mut h);
     h.finish()
 }
 pub fn topic(name: impl Display) -> Topic {
-    hash(name.to_string())
+    let mut h = Fnv(0xcbf2_9ce4_8422_2325);
+    let _ = write!(h, "{name}");
+    h.finish()
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -85,8 +93,8 @@ struct Inner {
 #[derive(Clone)]
 pub struct Changes(Arc<Inner>);
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Place {
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Cursor {
     pub order: u64,
     pub at: u64,
 }
@@ -137,8 +145,9 @@ impl Changes {
                     let Some(i) = weak.upgrade() else { return };
                     i.rung.notified().await
                 };
+                let limit = source.quiet().max(Duration::from_millis(50)) * 2;
                 let next = tokio::select! {
-                    b = timeout(source.quiet() * 2, source.next(order, at, wait)) => b.unwrap_or_else(|_| Err("no answer".into())),
+                    b = timeout(limit, source.next(order, at, wait)) => b.unwrap_or_else(|_| Err("no answer".into())),
                     _ = rung, if !wait.is_zero() => { wait = Duration::ZERO; continue }
                 };
                 wait = source.quiet();
@@ -161,7 +170,9 @@ impl Changes {
     fn apply(&self, b: Batch, turn: u64) {
         let mut k = self.0.known.lock().unwrap();
         let (fresh, before) = (k.heard.is_none(), k.at);
-        if b.order != k.order || b.from > k.at || b.upto < k.at {
+        if b.order != k.order || b.upto < k.at {
+            *k = Known { order: b.order, at: b.upto, floor: b.upto, last: HashMap::new(), heard: None, ..*k }
+        } else if b.from > k.at {
             *k = Known { order: b.order, at: b.upto, floor: b.from.min(b.upto), last: HashMap::new(), heard: None, ..*k }
         }
         for (t, at) in &b.topics {
@@ -193,15 +204,15 @@ impl Changes {
         drop(k);
         self.0.tick.send_modify(|n| *n += 1);
     }
-    pub(crate) async fn catch_up(&self) -> Place {
-        let Some(s) = &self.0.source else { return self.place() };
+    pub(crate) async fn catch_up(&self) -> Cursor {
+        let Some(s) = &self.0.source else { return self.cursor() };
         let began = self.0.known.lock().unwrap().begun;
         s.ring();
         self.0.rung.notify_one();
         let mut now = self.0.now.subscribe();
         let heard = timeout(Duration::from_millis(75), now.wait_for(|turn| *turn > began)).await.is_ok_and(|r| r.is_ok());
         let k = self.0.known.lock().unwrap();
-        Place { order: k.order, at: if heard { k.head } else { u64::MAX } }
+        Cursor { order: k.order, at: if heard { k.head } else { u64::MAX } }
     }
     pub(crate) async fn all_told(&self, most: Duration) -> bool {
         let told = async {
@@ -212,7 +223,7 @@ impl Changes {
                     break p;
                 }
             };
-            while matches!(self.place(), p if p.order == head.order && p.at < head.at) {
+            while matches!(self.cursor(), p if p.order == head.order && p.at < head.at) {
                 if tick.changed().await.is_err() {
                     return;
                 }
@@ -221,9 +232,9 @@ impl Changes {
         timeout(most, told).await.is_ok()
     }
 
-    pub fn place(&self) -> Place {
+    pub fn cursor(&self) -> Cursor {
         let k = self.0.known.lock().unwrap();
-        Place { order: k.order, at: k.at }
+        Cursor { order: k.order, at: k.at }
     }
     pub fn hears(&self) -> bool {
         match self.0.kind {
@@ -232,9 +243,9 @@ impl Changes {
             Kind::Told => self.0.known.lock().unwrap().heard.is_some_and(|h| h.elapsed() < self.0.trust),
         }
     }
-    pub fn untouched(&self, topics: &[Topic], since: Place) -> bool {
+    pub fn untouched(&self, topics: impl IntoIterator<Item = Topic>, since: Cursor) -> bool {
         let k = self.0.known.lock().unwrap();
-        since.order == k.order && since.at >= k.floor && topics.iter().all(|t| k.last.get(t).is_none_or(|l| *l < since.at))
+        since.order == k.order && since.at >= k.floor && topics.into_iter().all(|t| k.last.get(&t).is_none_or(|l| *l < since.at))
     }
     pub(crate) fn watch(&self) -> watch::Receiver<u64> {
         self.0.tick.subscribe()
@@ -253,43 +264,52 @@ impl Known {
     }
 }
 
-pub struct Log {
+struct LogState {
+    next: u64,
+    floor: u64,
+    entries: VecDeque<(String, u64)>,
+}
+
+struct LogInner {
     order: u64,
     most: usize,
-    past: Mutex<(u64, VecDeque<(String, u64)>)>,
+    past: Mutex<LogState>,
     news: Notify,
 }
+#[derive(Clone)]
+pub struct Log(Arc<LogInner>);
 impl Log {
-    pub fn new(most: usize) -> Arc<Log> {
-        Arc::new(Log { order: RandomState::new().hash_one(0) >> 16, most, past: Mutex::new((1, VecDeque::new())), news: Notify::new() })
+    pub fn new(most: usize) -> Log {
+        Log(Arc::new(LogInner {
+            order: RandomState::new().hash_one(0) >> 16,
+            most: most.max(1),
+            past: Mutex::new(LogState { next: 1, floor: 1, entries: VecDeque::new() }),
+            news: Notify::new(),
+        }))
     }
     pub fn tell(&self, topics: impl IntoIterator<Item = impl Display>) {
-        let mut p = self.past.lock().unwrap();
-        let at = p.0;
-        p.1.extend(topics.into_iter().map(|t| (t.to_string(), at)));
-        p.0 += 1;
-        while p.1.len() > self.most {
-            let old = p.1[0].1;
-            while p.1.front().is_some_and(|x| x.1 == old) {
-                p.1.pop_front();
+        let names: Vec<String> = topics.into_iter().map(|t| t.to_string()).collect();
+        let mut p = self.0.past.lock().unwrap();
+        let at = p.next;
+        p.entries.extend(names.into_iter().map(|t| (t, at)));
+        p.next += 1;
+        while p.entries.len() > self.0.most {
+            let old = p.entries[0].1;
+            while p.entries.front().is_some_and(|x| x.1 == old) {
+                p.entries.pop_front();
             }
+            p.floor = p.floor.max(old + 1);
         }
         drop(p);
-        self.news.notify_waiters();
+        self.0.news.notify_waiters();
     }
     fn now(&self, order: u64, at: u64) -> Batch {
-        let p = self.past.lock().unwrap();
-        let topics = if order == self.order { p.1.iter().filter(|x| x.1 >= at).cloned().collect() } else { vec![] };
-        Batch {
-            order: self.order,
-            upto: p.0,
-            head: p.0,
-            from: p.1.front().map_or(p.0, |x| x.1).min(if p.1.len() < self.most { 1 } else { u64::MAX }),
-            topics,
-        }
+        let p = self.0.past.lock().unwrap();
+        let topics = if order == self.0.order { p.entries.iter().filter(|x| x.1 >= at).cloned().collect() } else { vec![] };
+        Batch { order: self.0.order, upto: p.next, head: p.next, from: p.floor, topics }
     }
     pub async fn after(&self, order: u64, at: u64, wait: Duration) -> Batch {
-        let news = self.news.notified();
+        let news = self.0.news.notified();
         tokio::pin!(news);
         news.as_mut().enable();
         let now = self.now(order, at);
@@ -300,7 +320,7 @@ impl Log {
         self.now(order, at)
     }
 }
-impl Source for Arc<Log> {
+impl Source for Log {
     fn next(&self, order: u64, at: u64, wait: Duration) -> Told<'_> {
         Box::pin(async move { Ok(self.after(order, at, wait).await) })
     }
@@ -344,33 +364,33 @@ mod tests {
     #[test]
     fn a_change_touches_what_was_read_before_it() {
         let c = Changes::alone();
-        let (a, b, first) = (topic("a"), topic("b"), c.place());
-        assert!(c.untouched(&[a, b], first));
+        let (a, b, first) = (topic("a"), topic("b"), c.cursor());
+        assert!(c.untouched([a, b], first));
         c.mark(&[a]);
-        assert!(!c.untouched(&[a], first) && c.untouched(&[b], first) && c.untouched(&[a], c.place()));
-        assert!(!c.untouched(&[b], Place { order: first.order + 1, ..first }), "a place in another order says nothing");
+        assert!(!c.untouched([a], first) && c.untouched([b], first) && c.untouched([a], c.cursor()));
+        assert!(!c.untouched([b], Cursor { order: first.order + 1, ..first }), "a place in another order says nothing");
     }
 
     #[test]
     fn forgetting_a_change_is_never_taken_for_none() {
         let c = Changes::alone();
-        let first = c.place();
+        let first = c.cursor();
         for n in 0..=MOST {
             c.mark(&[topic(n)])
         }
-        assert!(!c.untouched(&[topic("never changed")], first), "too long ago to vouch for");
-        assert!(c.untouched(&[topic("never changed")], c.place()));
+        assert!(!c.untouched([topic("never changed")], first), "too long ago to vouch for");
+        assert!(c.untouched([topic("never changed")], c.cursor()));
     }
 
     #[tokio::test]
     async fn a_change_still_being_made_elsewhere_holds_the_place_back() {
         let (c, tx) = scripted().await;
         heard(&c, &tx, Ok(batch(50, &[]))).await;
-        let read = c.place();
+        let read = c.cursor();
         c.mark(&[topic("a")]);
-        assert!(!c.untouched(&[topic("a")], c.place()), "read again until the order has moved past it");
+        assert!(!c.untouched([topic("a")], c.cursor()), "read again until the order has moved past it");
         heard(&c, &tx, Ok(batch(58, &[("a", 57)]))).await;
-        assert!(!c.untouched(&[topic("a")], read) && c.untouched(&[topic("a")], c.place()));
+        assert!(!c.untouched([topic("a")], read) && c.untouched([topic("a")], c.cursor()));
     }
 
     #[tokio::test]
@@ -400,16 +420,16 @@ mod tests {
                 w.changed().await.unwrap()
             }
         }
-        let (at, read, mut w) = (a.place(), b.place(), b.watch());
+        let (at, read, mut w) = (a.cursor(), b.cursor(), b.watch());
         assert_eq!(at, read);
         w.borrow_and_update();
         log.tell(["x"]);
         w.changed().await.unwrap();
-        assert!(!b.untouched(&[topic("x")], read) && b.untouched(&[topic("y")], read) && b.untouched(&[topic("x")], b.place()));
+        assert!(!b.untouched([topic("x")], read) && b.untouched([topic("y")], read) && b.untouched([topic("x")], b.cursor()));
         for n in 0..9 {
             log.tell([n])
         }
-        assert!(log.now(log.order, 1).from > 1, "it says when it can no longer tell of everything");
+        assert!(log.now(log.0.order, 1).from > 1, "it says when it can no longer tell of everything");
     }
 
     #[tokio::test]
@@ -424,7 +444,7 @@ mod tests {
         log.tell(["x"]);
         a.mark(&[topic("x")]);
         let p = a.catch_up().await;
-        assert!(p.at == log.now(0, 0).upto && a.untouched(&[topic("x")], a.place()));
+        assert!(p.at == log.now(0, 0).upto && a.untouched([topic("x")], a.cursor()));
         assert_eq!(b.catch_up().await.at, u64::MAX, "it follows nothing, so no place can be named");
     }
 
@@ -438,6 +458,6 @@ mod tests {
         assert!(!c.hears());
         tokio::time::sleep(Duration::from_millis(600)).await;
         heard(&c, &tx, Ok(Batch { from: 60, ..batch(70, &[]) })).await;
-        assert!(c.hears() && !c.untouched(&[topic("a")], Place { order: 7, at: 50 }), "changes were missed");
+        assert!(c.hears() && !c.untouched([topic("a")], Cursor { order: 7, at: 50 }), "changes were missed");
     }
 }

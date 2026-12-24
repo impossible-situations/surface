@@ -11,11 +11,12 @@ create table if not exists surface_changes (
   made timestamptz not null default now()
 );
 create index if not exists surface_changes_at on surface_changes (at);
+create index if not exists surface_changes_made on surface_changes (made);
 
 create or replace function surface_changed(variadic topics text[]) returns void language sql as
 $$ insert into surface_changes (topic) select distinct unnest(topics) $$;
 
 create or replace function surface_clear(older interval) returns void language sql as $$
   with gone as (delete from surface_changes where made < now() - older returning at)
-  update surface_order set floor = greatest(floor, (select (max(at)::text::numeric + 1)::text::xid8 from gone)) where exists (select from gone)
+  update surface_order set floor = greatest(floor, (select (at::text::numeric + 1)::text::xid8 from gone order by at desc limit 1)) where exists (select from gone)
 $$;

@@ -1,4 +1,4 @@
-use super::{Ask, BUILD, OWN, SHARED, escape, guard::host, said, vary};
+use super::{Ask, BUILD, Format, OWN, SHARED, escape, guard::host, vary};
 use crate::{held::Drawn, live};
 use axum::{
     http::{HeaderName, HeaderValue, StatusCode, header},
@@ -8,7 +8,7 @@ use surface_view::View;
 
 const KIND: HeaderName = HeaderName::from_static("surface-kind");
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum At<'a> {
     Start,
     End,
@@ -71,18 +71,18 @@ impl Patch<'_> {
         self.body += &whole;
         self
     }
-    pub fn put(mut self, list: &str, at: At<'_>, html: &View) -> Self {
+    pub fn insert(mut self, list: &str, at: At<'_>, html: &View) -> Self {
         self.place(list, at, "", &html.to_string());
         self
     }
-    pub fn words(self, id: &str, words: &str) -> Self {
+    pub fn text(self, id: &str, words: &str) -> Self {
         self.add("words", id, &escape(words))
     }
-    pub fn shift(mut self, id: &str, list: &str, at: At<'_>) -> Self {
+    pub fn move_item(mut self, id: &str, list: &str, at: At<'_>) -> Self {
         self.place(list, at, id, "");
         self
     }
-    pub fn gone(self, id: &str) -> Self {
+    pub fn remove(self, id: &str) -> Self {
         self.add("gone", id, "")
     }
     pub fn by(self, key: &str) -> Self {
@@ -108,23 +108,33 @@ impl Patch<'_> {
         self.short.get_or_insert_with(|| self.body.clone());
         self
     }
-    pub async fn again(mut self, otherwise: &str) -> Response {
+    pub async fn refresh_or(mut self, otherwise: &str) -> Response {
         let ask = self.ask;
         if !ask.patch {
             return Redirect::to(otherwise).into_response();
         }
+        let target_auth = host(&ask.headers);
         let from = ask
             .came_from()
-            .filter(|u| u.host().is_some_and(|h| h == host(&ask.headers).split(':').next().unwrap_or("")))
-            .and_then(|u| u.path_and_query().map(|p| p.to_string()));
-        let r = ask.surface.visit(ask.elsewhere(from.as_deref().unwrap_or(otherwise))).await;
-        if r.status() != StatusCode::OK || !r.headers().contains_key(BUILD) {
-            return self.to(otherwise).send();
-        }
-        let Ok(b) = axum::body::to_bytes(r.into_body(), usize::MAX).await else { return self.to(otherwise).send() };
-        self.body.insert_str(0, &String::from_utf8_lossy(&b));
+            .filter(|u| {
+                u.authority().is_some_and(|a| {
+                    a.as_str().eq_ignore_ascii_case(target_auth)
+                        || (a.port().is_none() && target_auth.split_once(':').is_none() && a.host().eq_ignore_ascii_case(target_auth))
+                })
+            })
+            .map(|u| Format::split(&u).1.to_string());
+        let Ok((StatusCode::OK, kind, body)) = ask.surface.visit_patch(ask.elsewhere(from.as_deref().unwrap_or(otherwise))).await else {
+            return self.redirect(otherwise).send();
+        };
+        self.body.insert_str(0, &body);
         self.short = None;
-        self.send()
+        let mut resp = self.send();
+        if let Some(k) = kind
+            && let Ok(v) = HeaderValue::from_str(&k)
+        {
+            resp.headers_mut().entry(KIND).or_insert(v);
+        }
+        resp
     }
     fn place(&mut self, list: &str, at: At<'_>, id: &str, body: &str) {
         let at = match at {
@@ -139,7 +149,7 @@ impl Patch<'_> {
         self.plain = false;
         self.add("toast", "", &escape(words))
     }
-    pub fn to(mut self, path: &str) -> Self {
+    pub fn redirect(mut self, path: &str) -> Self {
         self.plain = false;
         self.add("location", path, "")
     }
@@ -164,7 +174,7 @@ impl Patch<'_> {
         r
     }
     fn sent(self) -> Response {
-        let id = self.ask.build();
+        let id = self.ask.build().to_string();
         let head = [
             (header::CONTENT_TYPE, "text/html; charset=utf-8".to_string()),
             (
@@ -181,14 +191,39 @@ impl Patch<'_> {
             (header::VARY, vary(self.shared).into()),
             (BUILD, id.clone()),
         ];
-        if !self.ask.get || !self.plain {
+        if !self.ask.get || !self.plain || self.status != StatusCode::OK {
             return (self.status, head, self.short.unwrap_or(self.body)).into_response();
         }
         let tag = format!("\"{}\"", surface_view::digest(self.body.as_bytes()));
-        if said(&self.ask.headers, header::IF_NONE_MATCH).trim_start_matches("W/") == tag {
-            return (StatusCode::NOT_MODIFIED, [(BUILD, id)]).into_response();
+        let etag = format!("W/{tag}");
+        let matches = self
+            .ask
+            .headers
+            .get_all(header::IF_NONE_MATCH)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|v| v.split(','))
+            .map(str::trim)
+            .any(|v| v == "*" || v.strip_prefix("W/").unwrap_or(v) == tag);
+        if matches {
+            return (
+                StatusCode::NOT_MODIFIED,
+                [
+                    (header::ETAG, etag),
+                    (header::CACHE_CONTROL, if self.shared { SHARED } else { OWN }.into()),
+                    (header::VARY, vary(self.shared).into()),
+                    (BUILD, id),
+                ],
+            )
+                .into_response();
         }
-        (self.status, head, [(header::ETAG, format!("W/{tag}"))], self.short.unwrap_or(self.body)).into_response()
+        (self.status, head, [(header::ETAG, etag)], self.short.unwrap_or(self.body)).into_response()
+    }
+}
+
+impl IntoResponse for Patch<'_> {
+    fn into_response(self) -> Response {
+        self.send()
     }
 }
 

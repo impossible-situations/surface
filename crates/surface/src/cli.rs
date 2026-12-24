@@ -31,20 +31,35 @@ pub async fn start(settings: Settings, pages: Vec<Page>) -> Option<Surface> {
 }
 
 pub async fn listen(port: u16) -> io::Result<TcpListener> {
-    let get = |n: &str, d: String| std::env::var(n).unwrap_or(d);
-    let at = format!("{}:{}", get("HOST", "127.0.0.1".into()), get("PORT", port.to_string()));
+    let get = |n: &str, d: String| std::env::var(n).ok().filter(|v| !v.is_empty()).unwrap_or(d);
+    let host = get("HOST", "127.0.0.1".into());
+    let port = get("PORT", port.to_string());
+    let at = if host.contains(':') && !host.starts_with('[') { format!("[{host}]:{port}") } else { format!("{host}:{port}") };
     let on =
         TcpListener::bind(&at).await.map_err(|e| io::Error::new(e.kind(), format!("{at} is not free ({e}). Set PORT to use another")))?;
     let at = on.local_addr()?;
     println!("http://{at}");
     if std::env::var("OPEN").is_ok_and(|open| open == "1") {
-        let _ = std::process::Command::new("open").arg(format!("http://{at}")).spawn();
+        let opener = if cfg!(target_os = "macos") {
+            Some("open")
+        } else if cfg!(target_os = "linux") {
+            Some("xdg-open")
+        } else {
+            None
+        };
+        if let Some(cmd) = opener {
+            let _ = std::process::Command::new(cmd).arg(format!("http://{at}")).spawn();
+        }
     }
     Ok(on)
 }
 
 #[tokio::main]
 pub async fn run(app: App) {
+    run_async(app).await
+}
+
+pub async fn run_async(app: App) {
     let Some(s) = start(app.settings, app.pages).await else { return };
     let on = or_stop(listen(app.port).await);
     let pages = (app.routes)(s.clone()).merge(s.health()).merge(app.alone.unwrap_or_default());
@@ -129,6 +144,9 @@ fn tools(settings: Settings, pages: Vec<Page>, act: &str, places: Places, t: Ins
         print!("{}", if act == "parts" { parts::list(&set.defs, &files) } else { set.css.list() });
         return Ok(None);
     }
+    if !matches!(act, "check" | "build") {
+        return Err(format!("there is no `{act}`: use dev, check, build, publish, serve, draw, styles, parts, add, theme or themes"));
+    }
     let b = check::whole(&c, &places, &pages, settings.forms)
         .map_err(|f| format!("{}\n{} {}, {:.1} ms", list(&f), f.len(), if f.len() == 1 { "fault" } else { "faults" }, ms()))?;
     match act {
@@ -155,6 +173,6 @@ fn tools(settings: Settings, pages: Vec<Page>, act: &str, places: Places, t: Ins
             println!("{}release {}, {:.0} ms", settings.named(), r.id, ms());
             Ok(None)
         }
-        x => Err(format!("there is no `{x}`: use dev, check, build, publish, serve, draw, styles, parts, add, theme or themes")),
+        _ => unreachable!(),
     }
 }

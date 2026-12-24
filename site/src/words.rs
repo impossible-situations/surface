@@ -1,3 +1,5 @@
+use surface::model;
+
 model! {
     pub struct Span { pub text: String, pub code: bool, pub href: String }
     pub struct Point { pub words: Vec<Span> }

@@ -38,12 +38,22 @@ impl Look {
     }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unclear {
     Unreadable,
     Skipped,
     Twice,
 }
+impl std::fmt::Display for Unclear {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Unclear::Unreadable => "date and time could not be parsed",
+            Unclear::Skipped => "local time was skipped by a daylight-saving jump",
+            Unclear::Twice => "local time occurred twice during a daylight-saving fallback",
+        })
+    }
+}
+impl std::error::Error for Unclear {}
 
 impl Reader {
     pub fn new(language: &str, site: &str, theirs: Option<&str>, now: Moment) -> Reader {
@@ -94,7 +104,7 @@ impl Reader {
         z.strftime(&form).to_string()
     }
     fn ago(&self, m: Moment) -> String {
-        let s = self.now.0 - m.0;
+        let s = self.now.0.saturating_sub(m.0);
         let some = |n: i64, one: &str| format!("{} ago", self.count(n, one, &format!("{one}s")));
         match s {
             ..60 => "just now".into(),
@@ -107,15 +117,19 @@ impl Reader {
         }
     }
     pub fn number(&self, n: i64) -> String {
-        let d = n.unsigned_abs().to_string();
-        let mut o = String::new();
+        let o = self.number_u64(n.unsigned_abs());
+        if n < 0 { format!("-{o}") } else { o }
+    }
+    fn number_u64(&self, n: u64) -> String {
+        let d = n.to_string();
+        let mut o = String::with_capacity(d.len() + d.len() / 3);
         for (i, c) in d.chars().enumerate() {
             if i > 0 && (d.len() - i).is_multiple_of(3) {
                 o.push(',')
             }
             o.push(c)
         }
-        if n < 0 { format!("-{o}") } else { o }
+        o
     }
     pub fn count(&self, n: i64, one: &str, many: &str) -> String {
         format!("{} {}", self.number(n), if n == 1 { one } else { many })
@@ -130,13 +144,14 @@ impl Reader {
             "JPY" => ("¥", 0),
             _ => ("", 2),
         };
-        let unit = 10i64.pow(places);
-        let (whole, part) = ((m.minor / unit).abs(), (m.minor % unit).abs());
+        let unit = 10u64.pow(places);
+        let mag = m.minor.unsigned_abs();
+        let (whole, part) = (mag / unit, mag % unit);
         let small = if places == 0 { String::new() } else { format!(".{part:0w$}", w = places as usize) };
+        let whole = self.number_u64(whole);
         format!(
-            "{}{sign}{}{small}{}",
+            "{}{sign}{whole}{small}{}",
             if m.minor < 0 { "-" } else { "" },
-            self.number(whole),
             if sign.is_empty() { format!(" {}", m.currency) } else { String::new() }
         )
     }

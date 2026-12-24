@@ -1,3 +1,4 @@
+use crate::held::tag_end;
 use std::{collections::HashMap, sync::Mutex};
 
 #[derive(Default)]
@@ -23,22 +24,30 @@ fn heads(html: &str) -> Vec<(&str, String)> {
     let of = |tag: &'_ str, n: &str| -> Option<String> {
         tag.split_once(&format!(" {n}=\"")).and_then(|x| x.1.split_once('"')).map(|x| format!("{n}=\"{}\"", x.0))
     };
-    html.split('<')
-        .skip(1)
-        .filter_map(|t| {
-            let tag = &t[..t.find('>')?];
-            let id = tag.split_once(" id=\"")?.1.split_once('"')?.0;
-            Some((
-                id,
-                format!(
-                    "<{}>",
-                    [tag.split(' ').next().map(String::from), of(tag, "class"), of(tag, "role")]
-                        .into_iter()
-                        .flatten()
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                ),
-            ))
-        })
-        .collect()
+    let mut out = vec![];
+    let mut at = 0;
+    while let Some(lt) = html[at..].find('<') {
+        let from = at + lt;
+        if html[from..].starts_with("<!--") {
+            let Some(end) = html[from + 4..].find("-->") else { break };
+            at = from + 4 + end + 3;
+            continue;
+        }
+        let Some(end) = tag_end(&html[from..]) else { break };
+        let tag = &html[from + 1..from + end];
+        at = from + end + 1;
+        let Some(id) = tag.split_once(" id=\"").and_then(|x| x.1.split_once('"')).map(|x| x.0) else { continue };
+        out.push((
+            id,
+            format!(
+                "<{}>",
+                [tag.split(' ').next().map(String::from), of(tag, "class"), of(tag, "role")]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            ),
+        ));
+    }
+    out
 }

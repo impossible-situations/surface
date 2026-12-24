@@ -13,7 +13,7 @@ use surface_view::{
     ir::{Plan, Sends},
 };
 
-#[derive(Serialize, Deserialize, Clone, Default)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct Release {
     pub id: String,
     pub files: BTreeMap<String, String>,
@@ -57,7 +57,7 @@ fn parsed<T: DeserializeOwned>(at: &Path) -> Result<T, String> {
     serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", at.display()))
 }
 
-const MADE: u32 = 1;
+const MADE: u32 = 2;
 
 #[derive(Serialize, Deserialize)]
 pub struct Compiled {
@@ -71,9 +71,20 @@ pub struct Compiled {
 impl Compiled {
     #[cfg(feature = "tools")]
     pub fn write(c: &Config, b: &crate::check::Checked, build: &Path) -> Result<(), String> {
-        let (plans, texts, letters, types) = (&b.plans, &b.texts, &b.letters, &b.types);
-        let made = serde_json::json!({"made": MADE, "config": c, "plans": plans, "texts": texts, "letters": letters, "types": types});
-        std::fs::write(build.join("views.json"), made.to_string()).map_err(|e| e.to_string())?;
+        #[derive(Serialize)]
+        struct Out<'a> {
+            made: u32,
+            config: &'a Config,
+            plans: &'a [Plan],
+            texts: &'a [Plan],
+            letters: &'a BTreeMap<String, String>,
+            types: &'a BTreeMap<String, String>,
+        }
+        let out = Out { made: MADE, config: c, plans: &b.plans, texts: &b.texts, letters: &b.letters, types: &b.types };
+        let bytes = serde_json::to_vec(&out).map_err(|e| e.to_string())?;
+        let tmp = build.join(format!(".views.{}.json", std::process::id()));
+        std::fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, build.join("views.json")).map_err(|e| e.to_string())?;
         Compiled::read(build).map(|_| ())
     }
     pub fn read(build: &Path) -> Result<Compiled, String> {
@@ -82,13 +93,15 @@ impl Compiled {
             made: u32,
         }
         let at = build.join("views.json");
-        if parsed::<Mark>(&at)?.made != MADE {
+        let bytes = std::fs::read(&at).map_err(|e| format!("{}: {e}. Run `build` first", at.display()))?;
+        let mark: Mark = serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", at.display()))?;
+        if mark.made != MADE {
             return Err(format!("{}: another version of the framework made this build. Run `build` again", at.display()));
         }
-        parsed(&at)
+        serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", at.display()))
     }
     pub fn fits(&self, pages: &[Page]) -> Result<(), String> {
-        let bad: Vec<_> = pages.iter().filter(|p| self.types.get(p.name) != Some(&p.mark())).map(|p| p.name).collect();
+        let bad: Vec<_> = pages.iter().filter(|p| self.types.get(p.name.as_ref()) != Some(&p.mark())).map(|p| p.name.as_ref()).collect();
         if bad.is_empty() {
             Ok(())
         } else {
@@ -100,13 +113,13 @@ impl Compiled {
 pub fn breaks(old: &Release, new: &Release, accepted: &[String]) -> Vec<String> {
     let now = new.accepts();
     let mut out = vec![];
-    for (action, (sent, _)) in old.accepts() {
+    for (action, (sent, old_must)) in old.accepts() {
         let Some((take, must)) = now.get(action) else {
             out.push(format!("{action} is gone"));
             continue;
         };
-        out.extend(sent.difference(take).filter(|n| !n.is_empty()).map(|n| format!("{action} no longer takes `{n}`")));
-        out.extend(must.difference(&sent).map(|n| format!("{action} now requires `{n}`")));
+        out.extend(sent.difference(take).filter(|n| !n.is_empty() && **n != "*").map(|n| format!("{action} no longer takes `{n}`")));
+        out.extend(must.difference(&old_must).filter(|n| **n != "*").map(|n| format!("{action} now requires `{n}`")));
     }
     out.retain(|x| !accepted.contains(x));
     out
@@ -136,7 +149,12 @@ pub async fn publish(r: &Release, build: &Path, store: &dyn Store, accepted: &[S
     }
     let mut sent = 0;
     for f in r.files.values().flat_map(|f| [f.clone(), format!("{f}.br")]) {
-        let Ok(bytes) = std::fs::read(build.join("assets").join(&f)) else { continue };
+        let path = build.join("assets").join(&f);
+        let bytes = match std::fs::read(&path) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && f.ends_with(".br") => continue,
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        };
         let key = format!("assets/{f}");
         match patient(|| store.get(&key)).await? {
             Some(b) if b == bytes || f.ends_with(".br") => {}
@@ -184,7 +202,7 @@ mod tests {
     }
     #[test]
     fn a_build_fits_only_a_program_with_the_same_data() {
-        let page = |ty| Page { name: "home", ty, shared: false, letter: false };
+        let page = |ty| Page { name: "home".into(), ty, shared: false, letter: false };
         let read = |v| Ty::read("Home", &v).unwrap();
         let of = |p: &Page| {
             Compiled { made: MADE, config: serde_json::from_value(serde_json::json!({"sources": [], "modules": {"always": [], "wanted": []}, "reader": {"language": "en-AU", "zone": "UTC", "follow": false}})).unwrap(), plans: vec![], letters: BTreeMap::new(), texts: vec![], types: [("home".to_string(), p.mark())].into() }

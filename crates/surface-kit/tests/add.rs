@@ -32,7 +32,7 @@ impl Project {
         Places { source: self.0.clone(), build: self.0.join("build"), store: self.0.join("store"), libraries: vec![] }
     }
     fn check(&self, c: &Config) -> Result<String, String> {
-        let page = Page { name: "page", ty: Ty::read("Page", &json!({"name": "text"})).unwrap(), shared: false, letter: false };
+        let page = Page { name: "page".into(), ty: Ty::read("Page", &json!({"name": "text"})).unwrap(), shared: false, letter: false };
         check::check(c, &self.places(), &[page]).map(|b| b.css).map_err(|f| check::list(&f))
     }
 }

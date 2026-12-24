@@ -53,6 +53,22 @@ struct Open<'a, H> {
     keyed: Option<H>,
 }
 
+pub(crate) fn tag_end(s: &str) -> Option<usize> {
+    let mut quote = 0u8;
+    for (i, b) in s.bytes().enumerate() {
+        if quote != 0 {
+            if b == quote {
+                quote = 0;
+            }
+        } else if b == b'"' || b == b'\'' {
+            quote = b;
+        } else if b == b'>' {
+            return Some(i);
+        }
+    }
+    None
+}
+
 fn moves(html: &str) -> bool {
     html.contains(" data-live=\"") || html.contains(" data-stream=\"")
 }
@@ -124,14 +140,27 @@ impl Held {
             }
         };
         while at < html.len() {
-            let Some(lt) = html[at..].find('<') else { break };
+            let Some(lt) = html[at..].find('<') else {
+                let on = open.last_mut()?;
+                on.nodes = mix(on.nodes, "#");
+                said(&mut short, &html[at..]);
+                tell(&mut open, html.len());
+                break;
+            };
             if lt > 0 {
                 let on = open.last_mut()?;
                 on.nodes = mix(on.nodes, "#");
                 said(&mut short, &html[at..at + lt]);
             }
             let from = at + lt;
-            let to = from + html[from..].find('>')? + 1;
+            if html[from..].starts_with("<!--") {
+                let end = html[from + 4..].find("-->")?;
+                let to = from + 4 + end + 3;
+                said(&mut short, &html[from..to]);
+                at = to;
+                continue;
+            }
+            let to = from + tag_end(&html[from..])? + 1;
             let all = &html[from..to];
             at = to;
             if all.starts_with("</") {
@@ -168,7 +197,7 @@ impl Held {
             }
         }
         let &(root, whole) = marks.last()?;
-        if open.len() != 1 || roots != 1 || root != mix(0, self.id.of(&html[..html.find('>')?])?) {
+        if open.len() != 1 || roots != 1 || root != mix(0, self.id.of(&html[..tag_end(html)?])?) {
             return None;
         }
         marks.sort_unstable();
@@ -197,12 +226,16 @@ impl Held {
         if !had.is_some_and(|o| is != 0 && o.marks.binary_search_by_key(&done.path, |m| m.0).is_ok_and(|i| o.marks[i].1 == is)) {
             return;
         }
-        let head = &short[done.from..done.from + short[done.from..].find('>').map_or(0, |i| i + 1)];
+        let head = &short[done.from..done.from + tag_end(&short[done.from..]).map_or(0, |i| i + 1)];
         let (name, key) = if let Some(k) = self.id.of(head) { ("id", k) } else { ("data-key", self.key.of(head).unwrap_or("")) };
-        if short.len() - done.from < SPARE + key.len() + 2 * done.tag.len() {
+        if key.is_empty() || short.len() - done.from < SPARE + key.len() + 2 * done.tag.len() {
             return;
         }
-        let stub = format!("<{0} {name}=\"{key}\" data-same></{0}>", done.tag);
+        let stub = if VOID.contains(&done.tag) {
+            format!("<{0} {name}=\"{key}\" data-same>", done.tag)
+        } else {
+            format!("<{0} {name}=\"{key}\" data-same></{0}>", done.tag)
+        };
         short.truncate(done.from);
         short.push_str(&stub);
     }

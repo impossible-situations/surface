@@ -17,9 +17,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 use surface::{
-    Ask, Surface, Upload,
-    http::Document,
-    upload::{Spoiled, looks_like},
+    Ask, Document, Surface, Upload, UploadError,
+    upload::detect_mime,
     view::{View, reader::Reader},
 };
 
@@ -295,7 +294,7 @@ async fn attached(mut sent: Upload) -> Result<Vec<Attached>, String> {
         if end.is_some() {
             break end;
         }
-        let Some(kind) = looks_like(&bytes).filter(|k| ["application/pdf", "image/jpeg", "image/png", "image/heic"].contains(k)) else {
+        let Some(kind) = detect_mime(&bytes).filter(|k| ["application/pdf", "image/jpeg", "image/png", "image/heic"].contains(k)) else {
             break Some(format!("{name} is not a PDF or a photo."));
         };
         all.push(Attached { id: String::new(), name, kind, at: Reader::now(), bytes: bytes.into() });
@@ -306,11 +305,15 @@ async fn attached(mut sent: Upload) -> Result<Vec<Attached>, String> {
     }
     if all.is_empty() { Err("Choose a file first.".into()) } else { Ok(all) }
 }
-fn lost(e: Spoiled) -> String {
-    if e == Spoiled::TooLarge { "Attach less at once. The most is 20 MB.".into() } else { "The upload did not finish. Try again.".into() }
+fn lost(e: UploadError) -> String {
+    if e == UploadError::TooLarge {
+        "Attach less at once. The most is 20 MB.".into()
+    } else {
+        "The upload did not finish. Try again.".into()
+    }
 }
 async fn attach(State(all): S, Path(id): Path<String>, ask: Ask, sent: Upload) -> Answer {
-    let got = attached(sent.most(MANY)).await;
+    let got = attached(sent.max_bytes(MANY)).await;
     let mut all = all.lock().unwrap();
     let e = at(&mut all, &id)?;
     let count = match got {
@@ -354,7 +357,9 @@ async fn look_again(State(all): S, Path(id): Path<String>, ask: Ask, b: Bytes) -
     let mut all = all.lock().unwrap();
     let e = at(&mut all, &id)?;
     let on = one(&b, "on");
-    if on <= data::today() {
+    let after =
+        on.parse::<jiff::civil::Date>().ok().zip(ask.reader.today().parse::<jiff::civil::Date>().ok()).is_some_and(|(d, today)| d > today);
+    if !after {
         return Ok(ask
             .answer()
             .region(

@@ -1,5 +1,5 @@
 use crate::{
-    changes::{Changes, Place, Topic, topic},
+    changes::{Changes, Cursor, Topic, topic},
     shelf::Shelf,
 };
 use std::{
@@ -63,21 +63,18 @@ pub(crate) async fn anew<T>(f: impl Future<Output = T>) -> T {
 pub(crate) fn titled(t: &str) {
     let _ = PART.try_with(|p| p.borrow_mut().title = Some(t.into()));
 }
-pub(crate) fn until(when: Moment) {
-    note(&Used { until: Some(when.0.max(0) as u64 * 1000), ..Default::default() });
-}
 pub(crate) fn note(u: &Used) -> bool {
     PART.try_with(|p| p.borrow_mut().add(u)).is_ok()
 }
 
 struct Record {
-    since: Place,
+    since: Cursor,
     born: u64,
     used: Used,
     cell: OnceCell<Value>,
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub struct Counts {
     pub made: AtomicU64,
     pub rounds: AtomicU64,
@@ -116,12 +113,13 @@ impl Mine {
         let mut n = || u64::from_str_radix(p.next()?, 36).ok();
         let (order, at, when) = (n()?, n()?, n()?);
         let rest = text.split('.').nth(3)?;
+        let all = rest == "all";
         Some(Mine {
             order,
             at,
-            when,
-            all: rest == "all",
-            topics: rest.split('-').filter_map(|t| u64::from_str_radix(t, 36).ok()).collect(),
+            when: when.min(clock().saturating_add(SKEW)),
+            all,
+            topics: if all { BTreeSet::new() } else { rest.split('-').filter_map(|t| u64::from_str_radix(t, 36).ok()).collect() },
         })
     }
     pub(crate) fn text(&self) -> String {
@@ -143,16 +141,17 @@ impl Mine {
 }
 
 pub(crate) fn code(mut n: u64) -> String {
-    let mut s = vec![];
+    let mut buf = [0u8; 13];
+    let mut i = buf.len();
     loop {
-        s.push(b"0123456789abcdefghijklmnopqrstuvwxyz"[(n % 36) as usize]);
+        i -= 1;
+        buf[i] = b"0123456789abcdefghijklmnopqrstuvwxyz"[(n % 36) as usize];
         n /= 36;
         if n == 0 {
             break;
         }
     }
-    s.reverse();
-    String::from_utf8(s).expect("ascii")
+    std::str::from_utf8(&buf[i..]).expect("ascii").to_string()
 }
 
 const SKEW: u64 = 2_000;
@@ -165,20 +164,19 @@ impl Reads {
         (self.by[0].hash_one(&x) as u128) << 64 | self.by[1].hash_one(&x) as u128
     }
 
-    pub(crate) fn stands(&self, used: &Used, since: Place, born: Option<u64>, mine: Option<&Mine>) -> bool {
+    pub(crate) fn stands(&self, used: &Used, since: Cursor, born: Option<u64>, mine: Option<&Mine>) -> bool {
         if used.loose || used.until.is_some_and(|u| u <= clock()) {
             return false;
         }
         if used.heard && !self.changes.hears() {
             return false;
         }
-        let topics: Vec<Topic> = used.topics.iter().copied().collect();
-        if !self.changes.untouched(&topics, since) {
+        if !self.changes.untouched(used.topics.iter().copied(), since) {
             return false;
         }
         mine.is_none_or(|m| {
-            !m.touches(&used.topics) || born.is_some_and(|b| b > m.when + SKEW) || {
-                let p = self.changes.place();
+            !m.touches(&used.topics) || born.is_some_and(|b| b > m.when.saturating_add(SKEW)) || {
+                let p = self.changes.cursor();
                 p.order == m.order && p.at >= m.at
             }
         })
@@ -193,15 +191,19 @@ impl Reads {
         r
     }
     fn claim(&self, key: u128, used: &Used, weight: usize, mine: Option<&Mine>) -> Arc<Record> {
-        self.find(key, mine).unwrap_or_else(|| {
-            self.keep(key, Record { since: self.changes.place(), born: clock(), used: used.clone(), cell: OnceCell::new() }, weight)
-        })
+        let mut shelf = self.shelf.lock().unwrap();
+        if let Some(r) = shelf.find(&key).filter(|r| self.stands(&r.used, r.since, Some(r.born), mine)) {
+            return r;
+        }
+        let r = Arc::new(Record { since: self.changes.cursor(), born: clock(), used: used.clone(), cell: OnceCell::new() });
+        shelf.keep(key, r.clone(), weight);
+        r
     }
-    pub(crate) fn made<T: Send + Sync + 'static>(&self, key: u128, mine: Option<&Mine>) -> Option<(Arc<T>, Used, Place)> {
+    pub(crate) fn made<T: Send + Sync + 'static>(&self, key: u128, mine: Option<&Mine>) -> Option<(Arc<T>, Used, Cursor)> {
         let r = self.find(key, mine)?;
         Some((r.cell.get()?.clone().downcast().ok()?, r.used.clone(), r.since))
     }
-    pub(crate) fn store<T: Send + Sync + 'static>(&self, key: u128, value: Arc<T>, used: Used, since: Place, weight: usize) {
+    pub(crate) fn store<T: Send + Sync + 'static>(&self, key: u128, value: Arc<T>, used: Used, since: Cursor, weight: usize) {
         self.keep(key, Record { since, born: clock(), used, cell: OnceCell::new_with(Some(value as Value)) }, weight);
     }
 }
@@ -221,6 +223,9 @@ impl Own {
     }
     pub(crate) fn forget(&self) {
         self.cells.lock().unwrap().clear()
+    }
+    pub(crate) fn until(&self, when: Moment) {
+        self.note(&Used { until: Some((when.0.max(0) as u64).saturating_mul(1000)), ..Default::default() })
     }
     fn note(&self, u: &Used) {
         if !note(u) {
@@ -257,8 +262,9 @@ impl<'a> Reading<'a> {
         self.used.loose = false;
         self
     }
-    pub fn kept(mut self, long: Duration) -> Self {
-        self.used.until = Some(clock() + long.as_millis() as u64);
+    pub fn ttl(mut self, long: Duration) -> Self {
+        let ms = u64::try_from(long.as_millis()).unwrap_or(u64::MAX);
+        self.used.until = Some(clock().saturating_add(ms));
         self.used.loose = false;
         self
     }
@@ -267,7 +273,7 @@ impl<'a> Reading<'a> {
         self.used.personal = false;
         self
     }
-    pub fn weighs(mut self, bytes: usize) -> Self {
+    pub fn weight(mut self, bytes: usize) -> Self {
         self.weight = bytes;
         self
     }
@@ -276,9 +282,6 @@ impl<'a> Reading<'a> {
         mut self,
         fetch: impl FnOnce() -> F,
     ) -> Result<Arc<T>, E> {
-        if self.reads.changes.hears() && !self.used.topics.is_empty() {
-            self.used.until = None
-        }
         self.used.heard = self.used.until.is_none() && !self.used.topics.is_empty();
         let known = self.shared || self.who.is_some();
         if !known {
@@ -336,7 +339,7 @@ fn unnamed(name: &str) {
     static SAID: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     if SAID.lock().unwrap().insert(name.into()) {
         eprintln!(
-            "the read `{name}` names a topic and nobody to keep it for, so nothing follows it: add `.shared()`, or say who is asking with `ask.known_as`"
+            "the read `{name}` names a topic and nobody to keep it for, so nothing follows it: add `.shared()`, or say who is asking with `ask.as_user`"
         )
     }
 }
@@ -391,13 +394,13 @@ mod tests {
         assert_eq!((t.read(Some("a"), None, |r| r.told("x")).await, t.read(Some("a"), None, |r| r.told("x")).await), (0, 1));
         let soon = Duration::from_millis(60);
         assert_eq!(
-            (t.read(Some("a"), None, |r| r.told("x").kept(soon)).await, t.read(Some("a"), None, |r| r.told("x").kept(soon)).await),
+            (t.read(Some("a"), None, |r| r.told("x").ttl(soon)).await, t.read(Some("a"), None, |r| r.told("x").ttl(soon)).await),
             (2, 2)
         );
         t.reads.changes.mark(&[topic("x")]);
-        assert_eq!(t.read(Some("a"), None, |r| r.told("x").kept(soon)).await, 3, "but its own changes are");
+        assert_eq!(t.read(Some("a"), None, |r| r.told("x").ttl(soon)).await, 3, "but its own changes are");
         tokio::time::sleep(soon * 2).await;
-        assert_eq!(t.read(Some("a"), None, |r| r.told("x").kept(soon)).await, 4);
+        assert_eq!(t.read(Some("a"), None, |r| r.told("x").ttl(soon)).await, 4);
     }
 
     #[tokio::test]
@@ -405,10 +408,10 @@ mod tests {
         let t = Try::new(Changes::unheard());
         let (_, used) = noted(async {
             t.read(Some("a"), None, |r| r.told("x")).await;
-            t.read(Some("a"), None, |r| r.kept(Duration::from_secs(60))).await
+            t.read(Some("a"), None, |r| r.ttl(Duration::from_secs(60))).await
         })
         .await;
-        assert!(used.until.is_some() && !t.reads.stands(&used, t.reads.changes.place(), None, None));
+        assert!(used.until.is_some() && !t.reads.stands(&used, t.reads.changes.cursor(), None, None));
     }
 
     #[tokio::test]

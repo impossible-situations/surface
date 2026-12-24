@@ -3,7 +3,7 @@ use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-#[derive(Deserialize, Serialize, Clone, Default)]
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
 #[serde(try_from = "BTreeMap<String, Vec<String>>")]
 pub struct Remembers(BTreeMap<String, Vec<String>>);
 

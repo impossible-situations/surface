@@ -4,7 +4,6 @@ use crate::{
 };
 use axum::{
     Router,
-    body::Bytes,
     extract::{Path, Query},
     http::{StatusCode, header},
     response::{IntoResponse, Redirect, Response},
@@ -17,10 +16,9 @@ use std::{
     time::{Duration, Instant},
 };
 use surface::{
-    App, Ask, At, Upload,
+    App, Ask, At, Document, Form, Upload,
     guide::{self, Guide},
-    http::Document,
-    page, take,
+    model, page,
     theme::Theme,
     view::{Fault, Pos, View},
 };
@@ -168,7 +166,7 @@ fn one(ask: &Ask, stem: &str, source: Option<String>) -> Response {
         groups: groups(stem),
     };
     let d = named(&g.name, &format!("When to use the {} component, what it takes and an example to change.", g.name));
-    ask.page(&[("main", ask.view("component", &shown))], Document { shared, frames: g.fills, ..d })
+    ask.page(&[("main", ask.view("component", &shown))], Document { shared, allow_frames: g.fills, ..d })
 }
 
 fn index() -> String {
@@ -199,7 +197,7 @@ fn people(q: &str) -> Vec<Person> {
 }
 
 async fn file(ask: Ask, sent: Upload) -> Response {
-    let mut sent = sent.most(2_100_000);
+    let mut sent = sent.max_bytes(2_100_000);
     let mut size = 0;
     let words = loop {
         match sent.next().await {
@@ -208,8 +206,15 @@ async fn file(ask: Ask, sent: Upload) -> Response {
             Ok(None) => break format!("{} kB arrived.", (size / 1000).max(1)),
             Err(_) => break "That is over 2 MB, or it did not all arrive.".into(),
         }
-        while let Ok(Some(b)) = sent.chunk().await {
-            size += b.len()
+        let err = loop {
+            match sent.chunk().await {
+                Ok(Some(b)) => size += b.len(),
+                Ok(None) => break None,
+                Err(e) => break Some(e),
+            }
+        };
+        if err.is_some() {
+            break "That is over 2 MB, or it did not all arrive.".into();
         }
     };
     sent.dismiss().await;
@@ -226,7 +231,7 @@ fn framed(ask: &Ask, stem: &str) -> Response {
     }
     ask.document(Document {
         body: ask.view(&format!("{stem}-example"), &Given::default()).to_string(),
-        framed: true,
+        allow_embedding: true,
         ..named(stem, "An example from the kit.")
     })
 }
@@ -268,7 +273,7 @@ pub fn app() -> App {
         page::<Said>("try-arrived"),
         page::<Given>("mixed-example"),
     ];
-    views.extend(ALL.iter().map(|g| page::<Given>(format!("{}-example", g.stem).leak())));
+    views.extend(ALL.iter().map(|g| page::<Given>(format!("{}-example", g.stem))));
     App::new(concat!(env!("CARGO_MANIFEST_DIR"), "/kit"), 4400, views, |_| Router::new().merge(pages()).merge(tries()))
         .library(KIT)
         .library(BLOCKS)
@@ -278,12 +283,8 @@ fn pages() -> Router {
     Router::new()
         .route(
             "/kit",
-            get(|ask: Ask| async move { kit(&ask, None) }).post(|ask: Ask, b: Bytes| async move {
-                match take::<Draft>(&b) {
-                    Ok(d) if ask.patch => answer(&ask, d, MIXED.trim_end()),
-                    Ok(d) => kit(&ask, d.back.is_empty().then_some(d.source)),
-                    Err(e) => e.into_response(),
-                }
+            get(|ask: Ask| async move { kit(&ask, None) }).post(|ask: Ask, Form(d): Form<Draft>| async move {
+                if ask.patch { answer(&ask, d, MIXED.trim_end()) } else { kit(&ask, d.back.is_empty().then_some(d.source)) }
             }),
         )
         .route(
@@ -310,11 +311,11 @@ fn pages() -> Router {
         .route(
             "/kit/{stem}",
             get(|Path(stem): Path<String>, ask: Ask| async move { one(&ask, &stem, None) }).post(
-                |Path(stem): Path<String>, ask: Ask, b: Bytes| async move {
-                    match take::<Draft>(&b) {
-                        Ok(d) if ask.patch => answer(&ask, d, ALL.iter().find(|g| g.stem == stem).map_or("", |g| &g.example)),
-                        Ok(d) => one(&ask, &stem, d.back.is_empty().then_some(d.source)),
-                        Err(e) => e.into_response(),
+                |Path(stem): Path<String>, ask: Ask, Form(d): Form<Draft>| async move {
+                    if ask.patch {
+                        answer(&ask, d, ALL.iter().find(|g| g.stem == stem).map_or("", |g| &g.example))
+                    } else {
+                        one(&ask, &stem, d.back.is_empty().then_some(d.source))
                     }
                 },
             ),
@@ -370,7 +371,7 @@ fn tries() -> Router {
                     };
                     some.iter()
                         .fold(ask.answer(), |a, (t, id)| {
-                            a.put("loans", At::End, &ask.view("try-loan", &Loan { id: *id, title: t.to_string() }))
+                            a.insert("loans", At::End, &ask.view("try-loan", &Loan { id: *id, title: t.to_string() }))
                         })
                         .region("loans-more", &ask.view("try-rest", &rest))
                         .send()

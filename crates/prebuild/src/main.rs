@@ -1,7 +1,15 @@
 use surface_kit::{BLOCKS, KIT};
 
 fn main() {
-    let check = std::env::args().any(|a| a == "--check");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let check = match args.as_slice() {
+        [] => false,
+        [flag] if flag == "--check" => true,
+        _ => {
+            eprintln!("usage: prebuild [--check]");
+            std::process::exit(2)
+        }
+    };
     match surface::scripts::prebuild(&[KIT, BLOCKS], !check) {
         Ok(changed) if check && !changed.is_empty() => {
             for f in changed {

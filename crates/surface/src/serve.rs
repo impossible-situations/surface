@@ -2,7 +2,7 @@ use crate::Surface;
 use axum::{
     Router,
     extract::{Request, State},
-    http::{HeaderValue, header},
+    http::{HeaderValue, Version, header},
     middleware::{Next, from_fn_with_state},
     response::Response,
 };
@@ -11,9 +11,10 @@ use std::{
     io,
     time::Duration,
 };
+#[cfg(unix)]
+use tokio::signal::unix::{SignalKind, signal};
 use tokio::{
     net::TcpListener,
-    signal::unix::{SignalKind, signal},
     sync::oneshot,
     time::{sleep, timeout},
 };
@@ -73,8 +74,9 @@ async fn until(
 }
 
 async fn close_when_draining(State(s): State<Surface>, r: Request, next: Next) -> Response {
+    let h1 = r.version() < Version::HTTP_2;
     let mut answer = next.run(r).await;
-    if s.draining() {
+    if s.draining() && h1 {
         answer.headers_mut().insert(header::CONNECTION, HeaderValue::from_static("close"));
     }
     answer
@@ -86,6 +88,7 @@ async fn asked() {
             pending::<()>().await
         }
     };
+    #[cfg(unix)]
     let terminate = async {
         match signal(SignalKind::terminate()) {
             Ok(mut s) => {
@@ -94,6 +97,8 @@ async fn asked() {
             Err(_) => pending().await,
         }
     };
+    #[cfg(not(unix))]
+    let terminate = pending::<()>();
     tokio::select! { () = interrupt => {}, () = terminate => {} }
 }
 

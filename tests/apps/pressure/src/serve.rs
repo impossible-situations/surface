@@ -30,17 +30,17 @@ type Moved = Vec<u32>;
 
 pub struct App {
     world: Mutex<World>,
-    board: Arc<Feed<Board>>,
-    thread: Arc<Feed<Said>>,
-    desk: Arc<Feed<Moved>>,
-    sale: Arc<Feed<&'static str>>,
+    board: Feed<Board>,
+    thread: Feed<Said>,
+    desk: Feed<Moved>,
+    sale: Feed<&'static str>,
     pub stock: crate::stock::Stock,
 }
 pub type S = State<Arc<App>>;
 type Answer = Result<Response, StatusCode>;
 
 fn key(ask: &Ask) -> String {
-    ask.attempt().into()
+    ask.idempotency_key().into()
 }
 fn form(b: &[u8], n: &str) -> String {
     form_urlencoded::parse(b).find(|x| x.0 == n).map(|x| x.1.trim().to_string()).unwrap_or_default()
@@ -193,9 +193,9 @@ impl App {
         let (w, a) = (self.world(), ask.answer());
         Some(match what {
             Board::Changed(id, by) => a.by(by).region(&format!("card-{id}"), &self.card(ask, &w, *id)?.1),
-            Board::Placed(id, to, by) => a.by(by).put(COLUMNS[*to].0, At::Start, &self.card(ask, &w, *id).filter(|x| x.0 == *to)?.1),
-            Board::Gone(id, by) => a.by(by).gone(&format!("card-{id}")),
-            Board::Here => a.words("here", &self.here(ask, &w)),
+            Board::Placed(id, to, by) => a.by(by).insert(COLUMNS[*to].0, At::Start, &self.card(ask, &w, *id).filter(|x| x.0 == *to)?.1),
+            Board::Gone(id, by) => a.by(by).remove(&format!("card-{id}")),
+            Board::Here => a.text("here", &self.here(ask, &w)),
         })
     }
 
@@ -299,7 +299,7 @@ async fn add_card(State(a): S, ask: Ask, b: Bytes) -> Answer {
         return Ok(Redirect::to("/board").into_response());
     }
     let html = a.card(&ask, &a.world(), id).ok_or(StatusCode::NOT_FOUND)?.1;
-    Ok(ask.answer().put("todo", At::Start, &html).send())
+    Ok(ask.answer().insert("todo", At::Start, &html).send())
 }
 async fn move_card(State(a): S, Path(id): Path<u32>, ask: Ask, b: Bytes) -> Answer {
     a.slow().await;
@@ -383,7 +383,7 @@ async fn say(State(a): S, ask: Ask, b: Bytes) -> Answer {
         let x = w.lines.iter().find(|x| x.id == id).ok_or(StatusCode::NOT_FOUND)?;
         a.line(&ask, x)
     };
-    Ok(ask.answer().put("lines", At::End, &html).send())
+    Ok(ask.answer().insert("lines", At::End, &html).send())
 }
 
 async fn table(State(a): S, ask: Ask) -> Response {
@@ -432,7 +432,7 @@ async fn change(State(a): S, ask: Ask, b: Bytes) -> Response {
                 w.rows.swap(1, 998);
                 let id = |i: usize| format!("row-{}", w.rows[i].id);
                 if !whole {
-                    p = p.shift(&id(1), "rows", At::Before(&id(2))).shift(
+                    p = p.move_item(&id(1), "rows", At::Before(&id(2))).move_item(
                         &id(998),
                         "rows",
                         w.rows.get(999).map(|_| id(999)).as_deref().map_or(At::End, At::Before),
@@ -444,7 +444,7 @@ async fn change(State(a): S, ask: Ask, b: Bytes) -> Response {
                 w.more(1000);
                 if !whole {
                     for x in &w.rows[from..] {
-                        p = p.put("rows", At::End, &App::row(&ask, x))
+                        p = p.insert("rows", At::End, &App::row(&ask, x))
                     }
                 }
             }
@@ -462,7 +462,7 @@ async fn drop_row(State(a): S, Path(id): Path<u32>, ask: Ask) -> Response {
         return ask.answer().toast("That row is needed, so it is back.").refused().send();
     }
     a.world().rows.retain(|x| x.id != id);
-    if ask.patch { ask.answer().gone(&format!("row-{id}")).send() } else { Redirect::to("/table").into_response() }
+    if ask.patch { ask.answer().remove(&format!("row-{id}")).send() } else { Redirect::to("/table").into_response() }
 }
 
 async fn sheet(State(a): S, ask: Ask) -> Response {
@@ -621,7 +621,7 @@ pub fn routes(_: Surface) -> Router {
                     let w = b.world();
                     let x = w.lines.iter().rfind(|x| x.id == *id)?;
                     let html = b.line(ask, x);
-                    Some(ask.answer().by(by).put("lines", At::End, &html))
+                    Some(ask.answer().by(by).insert("lines", At::End, &html))
                 })
             }),
         )
@@ -650,7 +650,7 @@ pub fn routes(_: Surface) -> Router {
                 let b = a.clone();
                 a.desk.stream(ask, move |ask, moved| {
                     let w = b.world();
-                    Some(moved.iter().fold(ask.answer().words("worth", &ask.reader.money(&b.worth(ask, &w))), |p, i| {
+                    Some(moved.iter().fold(ask.answer().text("worth", &ask.reader.money(&b.worth(ask, &w))), |p, i| {
                         p.region(&format!("cell-{i}"), &b.cell(ask, &w, *i as usize))
                     }))
                 })
@@ -665,7 +665,7 @@ pub fn routes(_: Surface) -> Router {
             get(|State(a): S, mut ask: Ask| async move {
                 ask.reader = ask.surface.anyone();
                 let b = a.clone();
-                a.sale.stream(ask, move |ask, id| Some(ask.answer().words("stock", &stock(b.world().stock[id]))))
+                a.sale.stream(ask, move |ask, id| Some(ask.answer().text("stock", &stock(b.world().stock[id]))))
             }),
         )
         .route("/ledger", get(crate::ledger::page))

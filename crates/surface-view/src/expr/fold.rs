@@ -1,11 +1,11 @@
-use super::Expr;
+use super::{BinOp, Expr};
 
 pub fn subst(e: &Expr, f: &mut dyn FnMut(&[String]) -> Option<Expr>) -> Expr {
     let mut s = |x: &Expr| Box::new(subst(x, f));
     match e {
         Expr::Path(p) => f(p).unwrap_or_else(|| e.clone()),
         Expr::Not(a) => Expr::Not(s(a)),
-        Expr::Bin(o, a, b) => Expr::Bin(o, s(a), s(b)),
+        Expr::Bin(o, a, b) => Expr::Bin(*o, s(a), s(b)),
         Expr::Cond(a, b, c) => Expr::Cond(s(a), s(b), s(c)),
         Expr::Call(a, m, v) => Expr::Call(s(a), m.clone(), v.iter().map(|x| *s(x)).collect()),
         Expr::Concat(v) => Expr::Concat(v.iter().map(|x| *s(x)).collect()),
@@ -32,16 +32,19 @@ pub fn fold(e: Expr) -> Expr {
             c => Expr::Cond(c.into(), f(a).into(), f(b).into()),
         },
         Expr::Bin(o, a, b) => match (o, f(a), f(b)) {
-            ("&&", Expr::Bool(true), x) | ("&&", x, Expr::Bool(true)) | ("||", Expr::Bool(false), x) | ("||", x, Expr::Bool(false)) => x,
-            ("&&", Expr::Bool(false), _) | ("&&", _, Expr::Bool(false)) => Expr::Bool(false),
-            ("||", Expr::Bool(true), _) | ("||", _, Expr::Bool(true)) => Expr::Bool(true),
-            ("==", Expr::Str(a), Expr::Str(b)) => Expr::Bool(a == b),
-            ("!=", Expr::Str(a), Expr::Str(b)) => Expr::Bool(a != b),
-            ("+", Expr::Str(a), Expr::Str(b)) => Expr::Str(a + &b),
-            ("==", Expr::Concat(v), Expr::Str(s)) if s.is_empty() && v.iter().any(|x| matches!(x, Expr::Str(s) if !s.is_empty())) => {
+            (BinOp::And, Expr::Bool(true), x)
+            | (BinOp::And, x, Expr::Bool(true))
+            | (BinOp::Or, Expr::Bool(false), x)
+            | (BinOp::Or, x, Expr::Bool(false)) => x,
+            (BinOp::And, Expr::Bool(false), _) | (BinOp::And, _, Expr::Bool(false)) => Expr::Bool(false),
+            (BinOp::Or, Expr::Bool(true), _) | (BinOp::Or, _, Expr::Bool(true)) => Expr::Bool(true),
+            (BinOp::Eq, Expr::Str(a), Expr::Str(b)) => Expr::Bool(a == b),
+            (BinOp::Ne, Expr::Str(a), Expr::Str(b)) => Expr::Bool(a != b),
+            (BinOp::Add, Expr::Str(a), Expr::Str(b)) => Expr::Str(a + &b),
+            (BinOp::Eq, Expr::Concat(v), Expr::Str(s)) if s.is_empty() && v.iter().any(|x| matches!(x, Expr::Str(s) if !s.is_empty())) => {
                 Expr::Bool(false)
             }
-            ("!=", Expr::Concat(v), Expr::Str(s)) if s.is_empty() && v.iter().any(|x| matches!(x, Expr::Str(s) if !s.is_empty())) => {
+            (BinOp::Ne, Expr::Concat(v), Expr::Str(s)) if s.is_empty() && v.iter().any(|x| matches!(x, Expr::Str(s) if !s.is_empty())) => {
                 Expr::Bool(true)
             }
             (o, a, b) => Expr::Bin(o, a.into(), b.into()),

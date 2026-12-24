@@ -6,10 +6,19 @@ use crate::{
     reader::Reader,
 };
 use serde_json::Value;
-use std::borrow::Cow;
+use std::{
+    borrow::Cow,
+    fmt::{self, Write as _},
+};
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stopped;
+impl fmt::Display for Stopped {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("view rendering exceeded its work limit")
+    }
+}
+impl std::error::Error for Stopped {}
 
 pub(crate) struct Out<'p> {
     pub(crate) markdown: bool,
@@ -93,7 +102,7 @@ impl Out<'_> {
         if let Some(pieces) = &mut self.kept
             && kept::waits(n, v)
         {
-            kept::set_aside(pieces, &mut self.o, n, v);
+            kept::set_aside(pieces, &mut self.o, n, v, blank);
             return Ok(());
         }
         match n {
@@ -115,6 +124,7 @@ impl Out<'_> {
                 let at = v.names.len();
                 for x in eval(e, v).list() {
                     v.names.push((n.as_str(), x));
+                    self.spend()?;
                     self.all(kids, v, blank)?;
                     v.names.truncate(at)
                 }
@@ -123,7 +133,7 @@ impl Out<'_> {
         Ok(())
     }
     fn mark<'a>(&mut self, t: &'a Tag, id: usize, v: &mut Vars<'a>, blank: bool) -> R {
-        self.o.push_str(&format!("<template data-l=\"{id}\">"));
+        let _ = write!(self.o, "<template data-l=\"{id}\">");
         if blank || !v.names.iter().any(|x| x.0 == ROW) {
             self.body(t, v, true)?
         }
@@ -175,7 +185,14 @@ impl Out<'_> {
             attr("data-load", "idle", o)
         }
         if !t.parts.is_empty() {
-            attr("data-l", &t.parts.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(" "), o)
+            o.push_str(" data-l=\"");
+            for (i, id) in t.parts.iter().enumerate() {
+                if i > 0 {
+                    o.push(' ');
+                }
+                let _ = write!(o, "{id}");
+            }
+            o.push('"');
         }
         for (n, x) in &t.plain {
             attr(n, x.as_deref().unwrap_or(""), o)
@@ -184,7 +201,7 @@ impl Out<'_> {
             if let Some(pieces) = &mut self.kept
                 && kept::later(e, v)
             {
-                kept::set_aside(pieces, o, &Ir::Attr(n.clone(), e.clone()), v)
+                kept::set_aside(pieces, o, &Ir::Attr(n.clone(), e.clone()), v, blank)
             } else if !(*live && blank) {
                 put(n, e, v, o)
             }
@@ -235,7 +252,7 @@ impl Out<'_> {
         }
         if let Some(names) = &t.root {
             let m: serde_json::Map<String, Value> =
-                names.iter().map(|n| (n.clone(), v.names.iter().find(|x| x.0 == *n).unwrap().1.clone())).collect();
+                names.iter().map(|n| (n.clone(), v.names.iter().rev().find(|x| x.0 == *n).map_or(Value::Null, |x| x.1.clone()))).collect();
             o.push_str("<script type=\"application/json\">");
             o.push_str(&Value::Object(m).to_string().replace('<', "\\u003c"));
             o.push_str("</script>");

@@ -44,7 +44,7 @@ pub fn app() -> App {
     .changes(stock::changes())
     .alone(Router::new().route("/", get(|| async { Redirect::to("/board") })));
     match std::env::var("SURFACE_KEY") {
-        Ok(k) => app.key(k),
+        Ok(k) => app.outline_key(k),
         Err(_) => app,
     }
 }

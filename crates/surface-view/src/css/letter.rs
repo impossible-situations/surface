@@ -10,11 +10,32 @@ const LETTER: &[&str] = &["body", "h1", "h2", "h3", "strong", "th", "a", "small"
 impl Styles {
     pub fn letter(&self, comps: &BTreeSet<String>, utils: &BTreeSet<String>) -> Result<String, String> {
         let known = roots(&self.token_src);
-        let own: String = self
-            .base_src
-            .split_inclusive('}')
-            .filter(|r| r.split('{').next().is_some_and(|s| !s.contains('@') && s.split(',').all(|s| LETTER.contains(&s.trim()))))
-            .collect();
+        let mut own = String::new();
+        let mut depth = 0usize;
+        let mut keep = false;
+        scan(&self.base_src, &mut |b| match b {
+            Bit::Open(_, sel) => {
+                if depth == 0 && !sel.starts_with('@') && sel.split(',').all(|s| LETTER.contains(&s.trim())) {
+                    keep = true;
+                    own.push_str(sel);
+                    own.push('{');
+                }
+                depth += 1;
+            }
+            Bit::Decl(_, d) => {
+                if depth == 1 && keep {
+                    own.push_str(d);
+                    own.push(';');
+                }
+            }
+            Bit::Close => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 && keep {
+                    own.push('}');
+                    keep = false;
+                }
+            }
+        });
         let o = format!("body{{margin:0}}{own}{}{}", self.components(comps), self.utilities(utils));
         let o = light(&settled(&o, &known, 0)?);
         let old = Targets::from(Browsers { chrome: Some(49 << 16), safari: Some(9 << 16), ..Browsers::default() });
@@ -101,13 +122,15 @@ fn light(s: &str) -> String {
 fn in_pixels(s: &str) -> String {
     let (mut out, mut rest) = (String::new(), s);
     while let Some(i) = rest.find("rem") {
+        let after = rest[i + 3..].chars().next();
+        let boundary = after.is_none_or(|c| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'));
         let from = rest[..i].rfind(|c: char| !c.is_ascii_digit() && c != '.').map_or(0, |x| x + 1);
-        match rest[from..i].parse::<f64>() {
-            Ok(n) => {
+        match (boundary, rest[from..i].parse::<f64>()) {
+            (true, Ok(n)) => {
                 out += &rest[..from];
                 out += &format!("{}px", (n * 1600.0).round() / 100.0)
             }
-            Err(_) => out += &rest[..i + 3],
+            _ => out += &rest[..i + 3],
         }
         rest = &rest[i + 3..];
     }

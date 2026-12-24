@@ -1,5 +1,5 @@
 use super::{
-    Expr,
+    BinOp, Expr,
     syntax::{R, err},
 };
 use crate::{Ty, hint, near, reader::Look};
@@ -18,14 +18,6 @@ fn one_of<'n>(want: &str, have: impl Iterator<Item = &'n String> + Clone, all: &
     hint(want, have.clone()).or_else(|| Some(format!("{all} {}", have.cloned().collect::<Vec<_>>().join(", "))))
 }
 
-pub fn roots(e: &Expr, o: &mut Vec<String>) {
-    e.walk(&mut |e| {
-        if let Expr::Path(p) = e {
-            o.push(p[0].clone())
-        }
-    })
-}
-
 pub struct Env {
     pub names: Vec<(String, Ty, bool)>,
 }
@@ -38,9 +30,7 @@ impl Env {
             .ok_or_else(|| (format!("`{n}` is not a field of this component"), hint(n, self.names.iter().map(|x| &x.0))))
     }
     pub fn live(&self, e: &Expr) -> R<bool> {
-        let mut names = vec![];
-        roots(e, &mut names);
-        let all = names.iter().map(|n| self.get(n)).collect::<R<Vec<_>>>()?;
+        let all = e.roots().into_iter().map(|n| self.get(n)).collect::<R<Vec<_>>>()?;
         match (all.iter().find(|x| x.2), all.iter().find(|x| !x.2)) {
             (Some(a), Some(b)) => Err((
                 format!("`{}` changes in the browser and `{}` stays on the server", a.0, b.0),
@@ -74,7 +64,7 @@ impl Env {
                 }
                 t
             }
-            Expr::Bin(o, a, b) => self.joined(o, a, b)?,
+            Expr::Bin(o, a, b) => self.joined(*o, a, b)?,
             Expr::Call(x, m, a) => self.called(x, m, a)?,
         })
     }
@@ -89,19 +79,39 @@ impl Env {
         }
         Ok(t.clone())
     }
-    fn joined(&self, o: &str, a: &Expr, b: &Expr) -> R<Ty> {
+    fn joined(&self, o: BinOp, a: &Expr, b: &Expr) -> R<Ty> {
+        let need = |got: Ty, want: &Ty| {
+            if got == *want { Ok(()) } else { err(format!("this is {} where {} is needed", got.name(), want.name())) }
+        };
         match (o, self.ty(a)?) {
-            ("&&" | "||", _) => self.all(&[a, b], &Ty::Bool, Ty::Bool),
-            ("+", Ty::Str) => self.all(&[b], &Ty::Str, Ty::Str),
-            ("+" | "-", _) => self.all(&[a, b], &Ty::Int, Ty::Int),
-            ("==" | "!=", t @ (Ty::List(_) | Ty::Struct(_))) => err(format!("{} cannot be compared", t.name())),
-            ("==" | "!=", t) => self.all(&[b], &t, Ty::Bool),
-            (_, Ty::Moment) => self.all(&[b], &Ty::Moment, Ty::Bool),
-            (_, Ty::Money) => Err((
+            (BinOp::And | BinOp::Or, t) => {
+                need(t, &Ty::Bool)?;
+                self.want(b, &Ty::Bool).map(|()| Ty::Bool)
+            }
+            (BinOp::Add, Ty::Str) => self.want(b, &Ty::Str).map(|()| Ty::Str),
+            (BinOp::Add | BinOp::Sub, t) => {
+                need(t, &Ty::Int)?;
+                self.want(b, &Ty::Int).map(|()| Ty::Int)
+            }
+            (BinOp::Eq | BinOp::Ne, t @ (Ty::List(_) | Ty::Struct(_))) => err(format!("{} cannot be compared", t.name())),
+            (BinOp::Eq | BinOp::Ne, Ty::Str) if matches!(a, Expr::Str(_)) => {
+                let u = self.ty(b)?;
+                match u {
+                    Ty::Enum(..) => self.want(a, &u).map(|()| Ty::Bool),
+                    Ty::Str => Ok(Ty::Bool),
+                    u => err(format!("this is {} where text is needed", u.name())),
+                }
+            }
+            (BinOp::Eq | BinOp::Ne, t) => self.want(b, &t).map(|()| Ty::Bool),
+            (BinOp::Lt | BinOp::Gt | BinOp::Le | BinOp::Ge, Ty::Moment) => self.want(b, &Ty::Moment).map(|()| Ty::Bool),
+            (BinOp::Lt | BinOp::Gt | BinOp::Le | BinOp::Ge, Ty::Money) => Err((
                 "money has no order until both sides share a currency".into(),
                 Some("use a.above(b), which is false when the currencies differ".into()),
             )),
-            _ => self.all(&[a, b], &Ty::Int, Ty::Bool),
+            (BinOp::Lt | BinOp::Gt | BinOp::Le | BinOp::Ge, t) => {
+                need(t, &Ty::Int)?;
+                self.want(b, &Ty::Int).map(|()| Ty::Bool)
+            }
         }
     }
     fn called(&self, x: &Expr, m: &str, a: &[Expr]) -> R<Ty> {

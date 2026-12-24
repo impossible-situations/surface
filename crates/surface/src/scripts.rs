@@ -8,6 +8,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     process::Command,
+    sync::atomic::{AtomicU64, Ordering},
 };
 use surface_view::digest;
 
@@ -45,10 +46,18 @@ fn of(from: &Path) -> Option<String> {
     std::fs::read(from).ok().map(|b| digest(&b))
 }
 fn named(always: &[String]) -> String {
-    format!("core {}", always.join(" "))
+    let unique: BTreeSet<&str> = always.iter().map(String::as_str).collect();
+    if unique.is_empty() { "core ".into() } else { format!("core {}", unique.into_iter().collect::<Vec<_>>().join(" ")) }
 }
 fn read(root: &Path) -> Built {
-    std::fs::read(root.join(BUILT)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    let at = root.join(BUILT);
+    match std::fs::read(&at) {
+        Ok(b) => serde_json::from_slice(&b).unwrap_or_else(|e| {
+            eprintln!("{}: {e}", at.display());
+            Built::default()
+        }),
+        Err(_) => Built::default(),
+    }
 }
 
 struct Sources<'a> {
@@ -62,8 +71,10 @@ impl Sources<'_> {
         if lib != "surface" {
             return self.libraries.iter().find(|l| l.name == lib).map(|l| Path::new(l.at).join(file));
         }
-        let mine =
-            Path::new(file).strip_prefix("runtime/behaviours").ok().zip(self.own.as_ref()).is_some_and(|(n, own)| own.join(n).exists());
+        let mine = self.own.as_ref().is_some_and(|own| {
+            Path::new(file).strip_prefix("runtime/behaviours").ok().is_some_and(|n| own.join(n).exists())
+                || (file == "runtime/core/island.ts" && own.join("island.ts").exists())
+        });
         (!mine).then(|| Path::new(FRAMEWORK).join(file))
     }
     fn serves(&self, r: &Ready) -> bool {
@@ -108,17 +119,31 @@ pub fn make(c: &Config, p: &Places, want: &Wanted, work: &Path) -> Result<Code, 
 }
 
 fn framework(home: &Path, want: &Wanted, work: &Path) -> Result<(Code, Meta), String> {
-    let mut entries = want.framework.clone();
-    for (n, always) in &want.cores {
-        let all: String = std::iter::once("core")
-            .chain(always.iter().map(String::as_str))
-            .map(|n| format!("export * from {:?};\n", module(n).display().to_string()))
-            .collect();
-        let at = work.join(format!("{n}.core.js"));
-        std::fs::write(&at, all).map_err(|e| e.to_string())?;
-        entries.insert(n.clone(), at);
+    let (mut code, mut meta) = esbuild(home, &want.framework, &["--external:@surface/*".into()], work)?;
+    if !want.cores.is_empty() {
+        let mut entries = BTreeMap::new();
+        for (n, always) in &want.cores {
+            let all: String = std::iter::once("core")
+                .chain(always.iter().map(String::as_str))
+                .map(|n| format!("export * from {:?};\n", module(n).display().to_string()))
+                .collect();
+            let at = work.join(format!("{n}.core.js"));
+            std::fs::write(&at, all).map_err(|e| e.to_string())?;
+            entries.insert(n.clone(), at);
+        }
+        let mut args = vec![format!("--alias:@surface/core={}", module("core").display())];
+        for f in std::fs::read_dir(core()).map_err(|e| e.to_string())?.flatten() {
+            if let Some(n) = f.file_name().to_str().and_then(|s| s.strip_suffix(".ts"))
+                && n != "core"
+            {
+                args.push(format!("--external:@surface/{n}"));
+            }
+        }
+        let (c, m) = esbuild(home, &entries, &args, work)?;
+        code.extend(c);
+        meta.outputs.extend(m.outputs);
     }
-    esbuild(home, &entries, &["--external:@surface/*".into()], work)
+    Ok((code, meta))
 }
 
 fn app(
@@ -160,12 +185,13 @@ struct Import {
 
 fn find(home: &Path) -> Option<PathBuf> {
     let name = if cfg!(windows) { "esbuild.cmd" } else { "esbuild" };
-    let beside = |from: &Path| from.ancestors().map(|d| d.join("node_modules/.bin").join(name)).find(|f| f.exists());
+    let beside = |from: &Path| from.ancestors().map(|d| d.join("node_modules/.bin").join(name)).find(|f| f.is_file());
     std::env::var_os("ESBUILD")
+        .filter(|v| !v.is_empty())
         .map(PathBuf::from)
         .or_else(|| beside(home))
         .or_else(|| beside(Path::new(FRAMEWORK)))
-        .or_else(|| std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|f| f.exists()))
+        .or_else(|| std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|f| f.is_file()))
 }
 
 fn esbuild(home: &Path, entries: &BTreeMap<String, PathBuf>, args: &[String], work: &Path) -> Result<(Code, Meta), String> {
@@ -225,9 +251,12 @@ fn explained(said: &str) -> String {
     format!("{}{help}", said.trim())
 }
 
+static PREBUILD_ID: AtomicU64 = AtomicU64::new(0);
+
 #[doc(hidden)]
 pub fn prebuild(libraries: &[Library], write: bool) -> Result<Vec<PathBuf>, String> {
-    let work = std::env::temp_dir().join(format!("surface-prebuild-{}", std::process::id()));
+    let id = PREBUILD_ID.fetch_add(1, Ordering::Relaxed);
+    let work = std::env::temp_dir().join(format!("surface-prebuild-{}-{id}", std::process::id()));
     std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
     let work = std::fs::canonicalize(&work).map_err(|e| e.to_string())?;
     let made = built(libraries, &work);
@@ -257,8 +286,9 @@ fn built(libraries: &[Library], work: &Path) -> Result<Vec<(PathBuf, Built)>, St
             .keys()
             .filter_map(|f| std::fs::canonicalize(work.join(f)).ok())
             .filter_map(|f| {
-                let (n, r) = roots.iter().find(|r| f.starts_with(&r.1))?;
-                Some((format!("{n}:{}", f.strip_prefix(r).unwrap().display()), of(&f)?))
+                let (n, r) = roots.iter().filter(|r| f.starts_with(&r.1)).max_by_key(|r| r.1.as_os_str().len())?;
+                let rel = f.strip_prefix(r).ok()?.to_string_lossy().replace('\\', "/");
+                Some((format!("{n}:{rel}"), of(&f)?))
             })
             .collect()
     };
@@ -299,8 +329,11 @@ fn built(libraries: &[Library], work: &Path) -> Result<Vec<(PathBuf, Built)>, St
         let entries = files
             .0
             .iter()
-            .filter(|(n, _)| n.ends_with(".ts") && files.text(n).contains("island(\""))
-            .map(|(n, f)| std::fs::canonicalize(&f.path).map(|p| (n.trim_end_matches(".ts").to_string(), p)))
+            .filter(|(n, _)| files.island(n))
+            .filter_map(|(n, f)| {
+                let stem = n.strip_suffix(".ts")?;
+                Some(std::fs::canonicalize(&f.path).map(|p| (stem.to_string(), p)))
+            })
             .collect::<Result<_, _>>()
             .map_err(|e| e.to_string())?;
         all.push((root.clone(), ready(app(&home, &entries, &shared, None, work)?, &BTreeMap::new())));
@@ -308,13 +341,15 @@ fn built(libraries: &[Library], work: &Path) -> Result<Vec<(PathBuf, Built)>, St
     Ok(all)
 }
 
-pub fn types(c: &Config, p: &Places) -> Result<(), String> {
+pub fn types(c: &Config, p: &Places, dev: bool) -> Result<(), String> {
     let real = |f: PathBuf| std::fs::canonicalize(&f).unwrap_or(f).join("*").display().to_string();
-    let dirs: Vec<String> = [Some(core()), Some(Path::new(FRAMEWORK).join("runtime/behaviours")), c.behaviours.as_ref().map(|b| p.at(b))]
+    let dirs: Vec<String> = [c.behaviours.as_ref().map(|b| p.at(b)), Some(core()), Some(Path::new(FRAMEWORK).join("runtime/behaviours"))]
         .into_iter()
         .flatten()
         .map(real)
         .collect();
-    let made = serde_json::json!({"compilerOptions": {"strict": true, "noEmit": true, "target": "es2024", "module": "esnext", "moduleResolution": "bundler", "allowImportingTsExtensions": true, "lib": ["es2024", "dom", "dom.iterable"], "types": [], "paths": {"@surface/*": dirs}}});
-    std::fs::write(p.build.join("tsconfig.json"), serde_json::to_string_pretty(&made).unwrap() + "\n").map_err(|e| e.to_string())
+    let made = serde_json::json!({"compilerOptions": {"strict": true, "noUncheckedIndexedAccess": true, "noUnusedLocals": true, "noUnusedParameters": true, "verbatimModuleSyntax": true, "erasableSyntaxOnly": true, "noEmit": true, "target": "es2024", "module": "esnext", "moduleResolution": "bundler", "allowImportingTsExtensions": true, "lib": ["es2024", "dom", "dom.iterable"], "types": [], "paths": {"@surface/*": dirs}}});
+    let dir = if dev { p.build.parent().unwrap_or(&p.build) } else { &p.build };
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    std::fs::write(dir.join("tsconfig.json"), serde_json::to_string_pretty(&made).unwrap() + "\n").map_err(|e| e.to_string())
 }

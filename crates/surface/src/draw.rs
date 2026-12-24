@@ -36,7 +36,7 @@ fn one(b: &Compiled, pages: &[Page], line: &str) -> Result<String, String> {
         .find(|p| p.name == w.view)
         .zip(pages.iter().find(|p| p.name == w.view))
         .ok_or_else(|| format!("there is no view `{}`", w.view))?;
-    if let Some(field) = page.ty.missing(&w.data) {
+    if let Some(field) = page.ty.missing_now(&w.data) {
         return Err(format!("{}: `{field}` is missing or has another type", w.view));
     }
     let r = &b.config.reader;
