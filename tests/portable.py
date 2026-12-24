@@ -163,12 +163,16 @@ def a_component_of_its_own(corner):
 
 
 def names_nothing(corner):
+    kit = corner.framework / "crates/surface-kit"
+    parts = {part for view in kit.rglob("*.view.html") for part in re.findall(r'<part name="([A-Z][\w.]*)"', view.read_text())}
+    named = re.compile(rf'surface-kit|surface_kit|blocks/\w+|examples/\w+|"(?:{"|".join(map(re.escape, parts))})"')
     names = [
-        name
+        f"{file.name}: {name}"
         for crate in ("surface", "surface-view")
-        for file in (corner.framework / "crates" / crate).rglob("*")
+        for folder in ("src", "runtime")
+        for file in (corner.framework / "crates" / crate / folder).rglob("*")
         if file.suffix in (".rs", ".ts", ".json")
-        for name in re.findall(r"surface-kit|surface_kit|blocks/\w+|examples/\w+", file.read_text())
+        for name in named.findall(file.read_text().split("#[cfg(test)]")[0])
     ]
     check("the framework names no app and no part of the kit", not names, names[:5])
 

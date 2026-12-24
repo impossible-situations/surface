@@ -73,6 +73,8 @@ struct Comp<'a> {
     named: Vec<(String, bool, String, Pos)>,
     own: Vec<String>,
     labels: usize,
+    labelled: Vec<Expr>,
+    unlabelled: Vec<(Option<Expr>, Fault)>,
     paragraph: bool,
     ids: usize,
     fresh: usize,
@@ -206,6 +208,8 @@ impl Set {
             posts: vec![],
             named: vec![],
             labels: 0,
+            labelled: vec![],
+            unlabelled: vec![],
             paragraph: false,
             ids: 0,
             fresh: 0,
@@ -234,6 +238,11 @@ impl<'a> Comp<'a> {
                 Some(format!("add <input type=\"hidden\" bind=\"{row}.id\"> to the row")),
             ));
             told.push(l);
+        }
+        for (id, fault) in std::mem::take(&mut self.unlabelled) {
+            if id.is_none_or(|id| !self.labelled.contains(&id)) {
+                self.faults.push(fault)
+            }
         }
         for (i, (n, row, f, pos)) in self.named.iter().enumerate() {
             if *row || self.named[..i].iter().any(|x| x.0 == *n) {
@@ -290,16 +299,13 @@ impl<'a> Comp<'a> {
         self.fault(pos, code, what);
         self.file = was;
     }
-    fn unnamed(&mut self, pos: Pos, what: (String, Option<String>)) {
-        self.reported(pos, "a11y", what)
-    }
-    fn reported(&mut self, pos: Pos, code: &'static str, what: (String, Option<String>)) {
+    fn where_used(&self, pos: Pos, code: &'static str, what: (String, Option<String>)) -> Fault {
         let page = self.p.file.clone();
         let own = if self.file == page { None } else { self.used.iter().rposition(|u| u.0 == page) };
         let (file, pos) = own.map_or((self.file.clone(), pos), |i| self.used[i].clone());
         let inside =
             own.and_then(|i| self.used.get(i + 1)).map(|(f, p)| format!(". It is at {f}:{}:{}", p.line, p.col)).unwrap_or_default();
-        self.faults.push(Fault { file, pos, text: what.0, help: what.1.map(|h| h + &inside), code })
+        Fault { file, pos, text: what.0, help: what.1.map(|h| h + &inside), code }
     }
     fn try_<T>(&mut self, pos: Pos, r: R<T>) -> Option<T> {
         r.map_err(|e| self.fault(pos, "expression", e)).ok()
@@ -950,11 +956,8 @@ impl<'a> Comp<'a> {
             self.fault(e.pos, "markup", (format!("<{}> is not an element", e.tag), hint(&e.tag, parts::TAGS)))
         }
         if self.paragraph && ENDS_A_PARAGRAPH.contains(&e.tag.as_str()) {
-            self.reported(
-                e.pos,
-                "markup",
-                (format!("a browser ends the <p> where this <{}> starts", e.tag), Some("use a <div> in place of the <p>".into())),
-            )
+            let what = (format!("a browser ends the <p> where this <{}> starts", e.tag), Some("use a <div> in place of the <p>".into()));
+            self.faults.push(self.where_used(e.pos, "markup", what))
         }
         let island = e.tag.contains('-');
         let mut t = Tag { tag: e.tag.clone(), ..Default::default() };
@@ -1089,24 +1092,29 @@ impl<'a> Comp<'a> {
             }
         }
         if e.tag == "button" && !named(&t) {
-            self.unnamed(e.pos, ("this button has no name".into(), Some("give it text or an aria-label".into())))
+            let what = ("this button has no name".into(), Some("give it text or an aria-label".into()));
+            self.faults.push(self.where_used(e.pos, "a11y", what))
         }
         let has = |n: &str| t.plain.iter().any(|x| x.0 == n) || t.attrs.iter().any(|x| x.0 == n);
+        let holds = |n: &str| {
+            let plain = t.plain.iter().find(|x| x.0 == n).map(|x| Expr::Str(x.1.clone().unwrap_or_default()));
+            plain.or_else(|| t.attrs.iter().find(|x| x.0 == n).map(|x| x.1.clone()))
+        };
         let quiet = |n: &str| t.plain.iter().any(|x| x.0 == "type" && x.1.as_deref() == Some(n));
         if matches!(e.tag.as_str(), "input" | "select" | "textarea")
             && !quiet("hidden")
             && !has("aria-label")
             && !has("aria-labelledby")
             && self.labels == 0
-            && !self.around.iter().any(|x| x.name == "Field" && x.shared.parts.iter().any(|p| p == "Label"))
         {
-            self.unnamed(
-                e.pos,
-                (
-                    format!("this <{}> has no name", e.tag),
-                    Some("put it in a <Field> with a <Field.Label>, in a <label>, or give it an aria-label".into()),
-                ),
-            )
+            let what = (
+                format!("this <{}> has no name", e.tag),
+                Some("put it in a <label>, name its id in a label's `for`, or give it an aria-label".into()),
+            );
+            self.unlabelled.push((holds("id"), self.where_used(e.pos, "a11y", what)))
+        }
+        if e.tag == "label" {
+            self.labelled.extend(holds("for"))
         }
         self.labels -= (e.tag == "label") as usize;
         if e.tag == "option"

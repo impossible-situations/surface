@@ -117,6 +117,8 @@ fn a_mistake_in_markup_is_refused() {
     refuses("<p>{nme}</p>", "name");
     refuses("<button><Icon name=\"x\" /></button>", "no name");
     refuses("<input name=\"q\">", "has no name");
+    refuses("<label for=\"p\">Q</label><input id=\"q\" name=\"q\">", "has no name");
+    assert!(plan("<label for=\"q\">Q</label><input id=\"q\" name=\"q\">").is_ok());
     refuses("<a href=\"javascript:go()\">x</a>", "could run a script");
     refuses("<p onclick=\"x()\">x</p>", "inline handler");
     refuses("<p style=\"color:red\">x</p>", "inline style");

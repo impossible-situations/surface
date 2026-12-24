@@ -73,6 +73,13 @@ fn a_project_with_tokens_of_its_own_is_told_which_are_missing() {
     assert!(said.contains("add these to your tokens.css") && !said.contains("--line:") && !p.has("app/ui/theme/tokens.css"), "{said}");
 }
 #[test]
+fn a_project_with_icons_of_its_own_is_told_which_are_missing() {
+    let (p, c) = (Project::new("icons", "<main><h1>{name}</h1></main>"), config(&[Path::new("app")]));
+    p.write("app/icons.svg", "<svg><symbol id=\"check\"></symbol></svg>");
+    let said = add(&c, &p.places(), &["dialog".into(), "check".into()]).unwrap();
+    assert!(said.contains("add these to your icons.svg: x\n") && !p.has("app/ui/theme/icons.svg"), "{said}");
+}
+#[test]
 fn a_project_replaces_one_component_whole_and_keeps_the_rest() {
     let (p, c) = (Project::new("own", DIALOG), config(&[&kit(), Path::new("app")]));
     assert!(p.check(&c).unwrap().contains("::backdrop"));
