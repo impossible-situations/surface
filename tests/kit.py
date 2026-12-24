@@ -336,9 +336,7 @@ def menus(app):
     d.pg.mouse.move(x, y)
     right = c["x"] > a["x"]
     end = c["x"] + (20 if right else c["width"] - 20)
-    for k in range(1, 9):
-        d.pg.mouse.move(x + (end - x) * k / 8, y + (c["y"] + c["height"] - 12 - y) * k / 8)
-        d.wait(12)
+    d.pg.mouse.move(end, c["y"] + c["height"] - 12, steps=8)
     d.wait(200)
     check("the pointer can cross other items on its way there", d.js(OPEN, sub))
     d.at(f'#{menu} [role=menuitem]:has-text("Copy version")').hover()
