@@ -40,9 +40,11 @@
   scale: 1;
   translate: 100%;
 }
+.root[data-side="end"]:dir(rtl) { translate: -100%; }
 .root[data-side="end"][open] { translate: 0; }
 @starting-style {
   .root[data-side="end"][open] { translate: 100%; }
+  .root[data-side="end"]:dir(rtl)[open] { translate: -100%; }
 }
 .root[data-side="top"] {
   margin-block-start: 14vh;
@@ -60,6 +62,8 @@
   inline-size: 1px;
   block-size: 1px;
   overflow: clip;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .footer {
   display: flex;

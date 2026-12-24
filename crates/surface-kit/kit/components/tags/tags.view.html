@@ -5,11 +5,11 @@
   <param name="gone" default="removed">
   <param name="id" default="{Field.id}">
   <param name="label" default="">
-  <tag-in class="root" data-gone="{gone}">
+  <ui-tags class="root" data-gone="{gone}">
     <ul class="tags" data-part="chips"><children /></ul>
     <input kind="bare" class="input" data-part="input" id="{id}" name="{name}" placeholder="{placeholder}" autocomplete="off" enterkeyhint="enter" data-keys="Enter|Backspace|ArrowLeft|ArrowRight" aria-label="{label}" aria-describedby="{Field.about}" aria-invalid="{Field.error != ''}">
     <template data-part="blank"><Tags.Tag value="" /></template>
-  </tag-in>
+  </ui-tags>
 </part>
 <part name="Tags.Tag" about="one that is chosen already">
   <param name="value">

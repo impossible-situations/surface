@@ -5,7 +5,7 @@
   <param name="send" takes="bool">
   <param name="id" default="{Field.id}">
   <param name="label" default="">
-  <one-code class="root" data-send="{send}">
+  <ui-code class="root" data-send="{send}">
     <input kind="bare" class="input" data-part="input" data-length="{length}" id="{id}" name="{name}" value="{value}" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]*" minlength="{length}" maxlength="{length}" aria-label="{label}" aria-describedby="{Field.about}" aria-invalid="{Field.error != ''}">
-  </one-code>
+  </ui-code>
 </part>

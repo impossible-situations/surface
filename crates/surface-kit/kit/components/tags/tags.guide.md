@@ -8,7 +8,7 @@ when: several short words that people make up themselves
 
 ## Keys
 - Enter or a comma adds a word.
-- Backspace in an empty field reaches the last word, and again takes it off.
+- Backspace in an empty field takes the last word off.
 - The left and right arrows move along the words.
 
 ## Notes

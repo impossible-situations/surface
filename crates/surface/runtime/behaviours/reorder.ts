@@ -1,15 +1,19 @@
 import { chord } from "@surface/keys";
 
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+
 export const reorder = (list: HTMLElement, moved: (item: HTMLElement, at: number, count: number) => void, done: () => void, signal: AbortSignal) => {
   const items = () => [...list.children] as HTMLElement[];
   const itemOf = (at: EventTarget | null) => {
-    const handle = (at as Element).closest("[data-handle]");
+    if (!(at instanceof Element)) return;
+    const handle = at.closest("[data-handle]");
     return handle && items().find((item) => item.contains(handle));
   };
   let was: HTMLElement[] | undefined;
   let timer = 0;
 
   const slide = (el: HTMLElement, by: number) => {
+    if (calm.matches) return;
     el.style.transition = "none";
     el.style.translate = `0 ${by}px`;
     void el.offsetTop;
@@ -108,4 +112,5 @@ export const reorder = (list: HTMLElement, moved: (item: HTMLElement, at: number
     undo();
     stop();
   }, { signal, capture: true });
+  signal.addEventListener("abort", () => clearTimeout(timer));
 };

@@ -4,10 +4,10 @@
   <param name="label">
   <param name="how" default="Press the up and down arrows to move it">
   <param name="said" default="% of %">
-  <re-order class="root" data-said="{said}">
+  <ui-reorder class="root" data-said="{said}">
     <ol class="list" aria-label="{label}" data-part="list"><children /></ol>
     <p id="{id}-how" hidden>{how}</p>
-  </re-order>
+  </ui-reorder>
 </part>
 <part name="Reorder.Item" required>
   <param name="value">

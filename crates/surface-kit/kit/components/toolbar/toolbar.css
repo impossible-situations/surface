@@ -10,7 +10,7 @@
 }
 .group {
   display: flex;
-  gap: var(--bar);
+  gap: var(--space-1);
 }
 .line {
   align-self: stretch;

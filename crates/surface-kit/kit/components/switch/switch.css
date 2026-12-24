@@ -6,3 +6,31 @@
   cursor: pointer;
 }
 .words { display: grid; }
+.toggle {
+  flex: none;
+  appearance: none;
+  position: relative;
+  inline-size: 2.25em;
+  block-size: 1.375em;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 1em;
+  background: var(--line);
+  transition: background var(--fast), border-color var(--fast);
+}
+.toggle::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  inline-size: calc(1.375em - var(--space-1));
+  border-radius: 1em;
+  background: var(--on-accent);
+  box-shadow: var(--lift);
+  transition: translate var(--fast) var(--ease);
+}
+.toggle:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.toggle:checked::before { translate: 0.875em; }
+.toggle:dir(rtl):checked::before { translate: -0.875em; }

@@ -10,7 +10,7 @@
   anchor-name: --picker;
   anchor-scope: --picker;
 }
-.root:has([aria-invalid="true"]) { border-color: var(--bad); }
+.root:has(:is([aria-invalid="true"], :user-invalid)) { border-color: var(--bad); }
 .root:has(.input:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
@@ -60,11 +60,11 @@
   cursor: default;
 }
 .words { flex: 1; }
-.option svg {
+.option > svg {
   color: var(--accent);
   visibility: hidden;
 }
-.option[aria-selected="true"] svg { visibility: visible; }
+.option[aria-selected="true"] > svg { visibility: visible; }
 .none {
   padding: var(--space-1) var(--space-2);
   color: var(--quiet);

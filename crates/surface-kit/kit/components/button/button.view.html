@@ -2,11 +2,11 @@
   <param name="kind" values="plain primary quiet danger icon row bare" default="plain">
   <param name="type" values="button submit reset" default="button">
   <button if="kind != 'bare'" class="root" type="{type}" data-kind="{kind}" aria-describedby="{Tip.about}"><children /></button>
-  <button if="kind == 'bare'" type="{type}"><children /></button>
+  <button if="kind == 'bare'" type="{type}" aria-describedby="{Tip.about}"><children /></button>
 </part>
 
-<part name="a" about="every link; give it a kind to make it look like a button">
+<part name="a" reads="Tip" about="every link; give it a kind to make it look like a button">
   <param name="kind" values="bare plain primary icon" default="bare">
-  <a if="kind == 'bare'"><children /></a>
-  <a if="kind != 'bare'" class="root" data-kind="{kind}"><children /></a>
+  <a if="kind == 'bare'" aria-describedby="{Tip.about}"><children /></a>
+  <a if="kind != 'bare'" class="root" data-kind="{kind}" aria-describedby="{Tip.about}"><children /></a>
 </part>

@@ -14,8 +14,14 @@
   transition: translate var(--slow) var(--ease), box-shadow var(--fast);
 }
 .item + .item { border-block-start: 1px solid var(--line); }
-.item:first-child { border-radius: var(--radius) var(--radius) 0 0; }
-.item:last-child { border-radius: 0 0 var(--radius) var(--radius); }
+.item:first-child {
+  border-start-start-radius: var(--radius);
+  border-start-end-radius: var(--radius);
+}
+.item:last-child {
+  border-end-start-radius: var(--radius);
+  border-end-end-radius: var(--radius);
+}
 .item[data-dragging] {
   z-index: 1;
   border-radius: var(--radius);

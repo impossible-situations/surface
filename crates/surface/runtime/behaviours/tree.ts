@@ -20,15 +20,22 @@ export const tree = (root: HTMLElement, signal: AbortSignal) => {
     if (!all().some((one) => one.tabIndex === 0 && one.checkVisibility())) item.tabIndex = 0;
   };
 
+  const fix = () => {
+    const here = seen();
+    stop(all(), here.find((item) => item === document.activeElement) ?? here.find((item) => item.ariaCurrent && item.ariaCurrent !== "false") ?? here[0]);
+  };
+
   root.addEventListener("keydown", (event) => {
-    const item = event.target as HTMLElement;
-    if (!item.matches(role) || chord(event)) return;
+    const item = (event.target as Element).closest<HTMLElement>(role);
+    if (!item || !root.contains(item) || chord(event)) return;
     const rows = seen();
     const at = rows.indexOf(item);
     const by = along(root, event.key);
     const open = item.ariaExpanded;
-    if (by > 0) open === "false" ? fold(item, true) : open && go(rows[at + 1]);
-    else if (by < 0) open === "true" ? fold(item, false) : go(over(item));
+    if (by > 0) {
+      if (open === "false") fold(item, true);
+      else if (open === "true" && item.contains(rows[at + 1] ?? null)) go(rows[at + 1]);
+    } else if (by < 0) open === "true" ? fold(item, false) : go(over(item));
     else if (event.key === "ArrowDown") go(rows[at + 1]);
     else if (event.key === "ArrowUp") go(rows[at - 1]);
     else if (event.key === "Home") go(rows[0]);
@@ -48,6 +55,6 @@ export const tree = (root: HTMLElement, signal: AbortSignal) => {
     go(item);
     if (item.ariaExpanded && !(target as Element).closest("a")) fold(item, item.ariaExpanded === "false");
   }, { signal });
-  const here = seen();
-  stop(all(), here.find((item) => item === document.activeElement) ?? here.find((item) => item.ariaCurrent) ?? here[0]);
+  document.addEventListener("surface:shown", fix, { signal });
+  fix();
 };

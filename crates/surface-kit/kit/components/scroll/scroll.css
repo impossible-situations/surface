@@ -24,7 +24,7 @@
 .root[data-fill="true"] { max-block-size: 100%; }
 @supports (animation-timeline: scroll()) {
   .root {
-    mask: linear-gradient(transparent, currentcolor var(--above), currentcolor calc(100% - var(--below)), transparent);
+    mask: linear-gradient(transparent, var(--ink) var(--above), var(--ink) calc(100% - var(--below)), transparent);
     animation: fades linear;
     animation-timeline: scroll(self);
   }

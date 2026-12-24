@@ -4,7 +4,7 @@ type News = { at: number; full: number; css: string; faults: string };
 const seen = +document.documentElement.dataset.dev!;
 let at = seen;
 let reloading = false;
-addEventListener("beforeunload", (event) => reloading && event.stopImmediatePropagation());
+addEventListener("beforeunload", (event) => reloading && event.stopImmediatePropagation(), true);
 
 const sheet = new CSSStyleSheet();
 sheet.replaceSync(
@@ -25,7 +25,10 @@ const listen = async () => {
         return location.reload();
       }
       const link = document.querySelector<HTMLLinkElement>("link[data-sheet]");
-      if (news.at !== at && !link && !news.faults) return location.reload();
+      if (news.at !== at && !link && !news.faults) {
+        reloading = true;
+        return location.reload();
+      }
       if (news.at !== at && link) link.href = `/assets/${news.css}`;
       at = news.at;
     } catch {

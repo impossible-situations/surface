@@ -1,12 +1,18 @@
-const nav = (self as any).navigation;
-let typing = 0;
+import { formParams } from "./shared/form.ts";
 
-export const mount = (form: HTMLFormElement) =>
+const nav = self.navigation;
+
+export const mount = (form: HTMLFormElement) => {
+  let typing = 0;
   form.addEventListener("input", () => {
     clearTimeout(typing);
     typing = setTimeout(() => {
-      const query = new URLSearchParams(new FormData(form) as any);
-      if (nav) nav.navigate(`${form.action}?${query}`, { info: "quiet", history: "replace" });
+      if (!form.isConnected) return;
+      const to = new URL(form.action, location.href);
+      to.search = formParams(new FormData(form)).toString();
+      to.hash = "";
+      if (nav) nav.navigate(to.href, { info: "quiet", history: "replace" });
       else form.requestSubmit();
     }, 120);
   });
+};

@@ -10,9 +10,9 @@
   <param name="more" default="More">
   <param name="odd" default="Enter a number, such as 12.">
   <param name="keyboard" values="numeric decimal text" default="numeric">
-  <step-by class="root" data-keys="Arrow(Up|Down)|Page">
+  <ui-number-field class="root" data-keys="Arrow(Up|Down)|Page">
     <button kind="bare" class="step" tabindex="-1" aria-label="{less}" data-part="less" on-click="less()"><Icon name="minus" /></button>
     <input kind="bare" class="input" data-part="input" inputmode="{keyboard}" autocomplete="off" id="{id}" name="{name}" value="{value}" data-min="{min}" data-max="{max}" data-step="{step}" data-odd="{odd}" aria-label="{label}" aria-describedby="{Field.about}" aria-invalid="{Field.error != ''}">
     <button kind="bare" class="step" tabindex="-1" aria-label="{more}" data-part="more" on-click="more()"><Icon name="plus" /></button>
-  </step-by>
+  </ui-number-field>
 </part>

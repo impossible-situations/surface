@@ -86,7 +86,7 @@ island("site-dock", (host, parts, signal) => {
     if (answer.ok) apply(await answer.text());
   };
   about.addEventListener("toggle", () => about.matches(":popover-open") && void explain(), { signal });
-  document.addEventListener("shown", () => about.matches(":popover-open") && void explain(), { signal });
+  document.addEventListener("surface:shown", () => about.matches(":popover-open") && void explain(), { signal });
   const again = document.getElementById(sessionStorage.getItem("dock-open") ?? "");
   sessionStorage.removeItem("dock-open");
   if (again) {

@@ -1,4 +1,5 @@
 import { composing } from "@surface/keys";
+import { anchor } from "@surface/overlay";
 
 let made = 0;
 
@@ -32,19 +33,28 @@ export const listbox = (input: HTMLInputElement, list: HTMLElement, pick: (value
     at = next;
     mark(true);
     if (at) {
-      at.id ||= `option-${++made}`;
+      at.id ||= `surface-opt-${++made}`;
       at.scrollIntoView({ block: "nearest" });
       input.setAttribute("aria-activedescendant", at.id);
     } else input.removeAttribute("aria-activedescendant");
   };
+  const stop = () => {
+    clearTimeout(timer);
+    asking?.abort();
+    list.ariaBusy = null;
+  };
   const open = (on: boolean) => {
-    if (list.popover) list.togglePopover(on);
+    if (list.popover) {
+      if (on && !list.isConnected) return;
+      list.togglePopover(on);
+      if (on) anchor(list, input, "below", true);
+    }
     input.ariaExpanded = String(on);
     if (!on) point();
   };
   const filter = () => {
     const want = typed ? input.value.trim().toLowerCase() : "";
-    if (!ask) for (const option of options()) option.hidden = !` ${option.textContent!.toLowerCase()}`.includes(` ${want}`);
+    if (!ask) for (const option of options()) option.hidden = !` ${option.textContent!.trim().toLowerCase().replace(/\s+/g, " ")}`.includes(` ${want}`);
     open(shown().length > 0 || !!list.querySelector("[data-none]"));
     paint();
     point((!typed && !many && shown().find((option) => option.ariaSelected === "true")) || shown()[0]);
@@ -56,7 +66,7 @@ export const listbox = (input: HTMLInputElement, list: HTMLElement, pick: (value
     clearTimeout(timer);
     asking?.abort();
     asking = new AbortController();
-    const mine = asking.signal;
+    const mine = AbortSignal.any([signal, asking.signal]);
     list.ariaBusy = "true";
     const go = () => ask(typed ? input.value.trim() : "", mine).catch((error) => mine.aborted || reportError(error)).finally(() => mine.aborted || (list.ariaBusy = null));
     timer = setTimeout(go, typed ? 150 : 0);
@@ -76,7 +86,7 @@ export const listbox = (input: HTMLInputElement, list: HTMLElement, pick: (value
   if (list.popover) {
     open(false);
     input.addEventListener("blur", () => {
-      asking?.abort();
+      stop();
       open(false);
     }, { signal });
     input.addEventListener("click", () => input.ariaExpanded !== "true" && find(), { signal });
@@ -90,7 +100,7 @@ export const listbox = (input: HTMLInputElement, list: HTMLElement, pick: (value
     typed = true;
     find();
   }, { signal });
-  list.addEventListener("filled", () => {
+  list.addEventListener("surface:filled", () => {
     if (list.popover && document.activeElement !== input) return;
     filter();
   }, { signal });
@@ -114,8 +124,9 @@ export const listbox = (input: HTMLInputElement, list: HTMLElement, pick: (value
   }, { signal });
   list.addEventListener("pointerdown", (event) => event.preventDefault(), { signal });
   list.addEventListener("click", (event) => {
-    const option = (event.target as Element).closest<HTMLElement>("[role=option]");
+    const option = (event.target as Element).closest<HTMLElement>("[role=option]:not([data-none])");
     if (option && option.ariaDisabled !== "true") choose(option);
   }, { signal });
+  signal.addEventListener("abort", stop);
   return paint;
 };

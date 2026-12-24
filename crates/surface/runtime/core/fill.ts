@@ -1,5 +1,5 @@
 import { page } from "@surface/core";
-import { apply, request } from "@surface/patch";
+import { apply, fetchPatch } from "@surface/patch";
 
 const doc = document;
 const LONG = 30_000;
@@ -9,13 +9,13 @@ const fill = (url: string, by: Element) => {
   let one = asked.get(url);
   if (!one) {
     const at = performance.now();
-    const answer = request(url, { signal: AbortSignal.timeout(LONG) }).then(async (r) => {
-      const html = await r.text();
-      if (r.status === 401) apply(html);
-      if (!r.ok) throw Error(`${url} answered ${r.status}`);
+    const answer = fetchPatch(url, { signal: AbortSignal.timeout(LONG) }).then((got) => {
+      if (!got) return;
+      if (got.status === 401) apply(got.html);
+      if (!got.ok) throw Error(`${url} answered ${got.status}`);
       if (![...one!.by].some((el) => el.isConnected && (el as HTMLElement).dataset.from === url)) return;
-      apply(html, at);
-      return html;
+      apply(got.html, at);
+      return got.html;
     });
     one = { answer, by: new Set() };
     asked.set(url, one);
@@ -27,8 +27,11 @@ const fill = (url: string, by: Element) => {
 
 const arrived = (href: string) => {
   page.leaving = true;
-  history.replaceState(history.state, "", href);
-  page.leaving = false;
+  try {
+    history.replaceState(history.state, "", href);
+  } finally {
+    page.leaving = false;
+  }
 };
 
 export const mount = (el: HTMLElement) => {
@@ -61,7 +64,7 @@ export const mount = (el: HTMLElement) => {
   const { signal } = gone;
   addEventListener("pageshow", (event) => event.persisted && void go(), { signal });
   doc.addEventListener(
-    "shown",
+    "surface:shown",
     () => {
       if (!el.isConnected) gone.abort();
       else if ((el.dataset.from ?? url) !== url) void go();

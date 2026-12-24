@@ -1,7 +1,9 @@
+/// <reference path="../env.d.ts" />
 const doc = document;
+const timers = new WeakMap<Element, number>();
 
 export const say = (words: string, near: Element) => {
-  if ("ariaNotify" in doc) return (doc as any).ariaNotify(words, { priority: "high" });
+  if (doc.ariaNotify) return doc.ariaNotify(words, { priority: "high" });
   const place = near.closest("dialog") ?? doc.body;
   let box = place.querySelector<HTMLElement>(":scope > [data-say]");
   if (!box) {
@@ -11,6 +13,7 @@ export const say = (words: string, near: Element) => {
     Object.assign(box.style, { position: "fixed", inlineSize: "1px", blockSize: "1px", overflow: "hidden", clipPath: "inset(50%)" });
     place.append(box);
   }
+  clearTimeout(timers.get(box));
   box.textContent = "";
-  setTimeout(() => (box.textContent = words), 100);
+  timers.set(box, setTimeout(() => (box.textContent = words), 100));
 };

@@ -3,7 +3,11 @@ import { along, chord } from "@surface/keys";
 
 const DAY = 86_400_000;
 const text = (day: number) => new Date(day * DAY).toISOString().slice(0, 10);
-const read = (words: string) => (/^\d{4}-\d\d-\d\d$/.test(words) ? Date.parse(words) / DAY : undefined);
+const read = (words: string) => {
+  if (!/^\d{4}-\d\d-\d\d$/.test(words)) return;
+  const ms = Date.parse(words);
+  return Number.isFinite(ms) ? ms / DAY : undefined;
+};
 const month = (day: number, by: number) => {
   const at = new Date(day * DAY);
   const last = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + by + 1, 0)).getUTCDate();
@@ -12,8 +16,8 @@ const month = (day: number, by: number) => {
 const start = (day: number) => day - new Date(day * DAY).getUTCDate() + 1;
 const FIRST: Record<string, number> = { sunday: 0, monday: 1, saturday: 6 };
 
-island("day-pick", (host, parts, signal) => {
-  const { lang } = document.documentElement;
+island("ui-date-range", (host, parts, signal) => {
+  const lang = document.documentElement.lang || undefined;
   const say = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(lang, { timeZone: "UTC", ...options });
   const [named, whole, short, long] = [say({ month: "long", year: "numeric" }), say({ dateStyle: "full" }), say({ weekday: "narrow" }), say({ weekday: "long" })];
   const field = (which: string) => document.getElementById(`${host.dataset.for}-${which}`) as HTMLInputElement;
@@ -33,7 +37,7 @@ island("day-pick", (host, parts, signal) => {
     return row;
   });
   const top = () => start(at) - week(start(at));
-  parts.week.append(
+  parts.week.replaceChildren(
     ...Array.from({ length: 7 }, (_, n) => {
       const head = one("weekday");
       head.textContent = short.format((top() + n) * DAY);
@@ -41,7 +45,7 @@ island("day-pick", (host, parts, signal) => {
       return head;
     }),
   );
-  parts.days.append(...rows);
+  parts.days.replaceChildren(...rows);
 
   const draw = (over?: number) => {
     const [from, to] = half === undefined ? ends() : [Math.min(half, over ?? half), Math.max(half, over ?? half)];
@@ -62,7 +66,7 @@ island("day-pick", (host, parts, signal) => {
   };
   const go = (day: number) => {
     at = day;
-    draw();
+    draw(half !== undefined ? day : undefined);
     cells[at - top()]!.querySelector("button")!.focus();
   };
   const pick = (day: number) => {
@@ -77,7 +81,7 @@ island("day-pick", (host, parts, signal) => {
     field("end").value = text(to);
     known = ends().join();
     draw();
-    for (const type of ["input", "change"]) field("end").dispatchEvent(new Event(type, { bubbles: true }));
+    for (const which of ["start", "end"]) for (const type of ["input", "change"]) field(which).dispatchEvent(new Event(type, { bubbles: true }));
   };
   const hit = (event: Event) => read((event.target as Element).closest<HTMLButtonElement>("button[value]")?.value ?? "");
   const hear = (type: string, run: (event: any) => void, on: EventTarget = parts.days) => on.addEventListener(type, run, { signal });
@@ -89,6 +93,7 @@ island("day-pick", (host, parts, signal) => {
     cells[at - top()]!.querySelector("button")!.focus();
   });
   hear("pointerover", (event) => half !== undefined && draw(hit(event)));
+  hear("pointerleave", () => half !== undefined && draw());
   hear("keydown", (event: KeyboardEvent) => {
     const day = hit(event);
     if (day === undefined || chord(event)) return;
@@ -111,8 +116,10 @@ island("day-pick", (host, parts, signal) => {
     at = ends()[0] ?? at;
     draw();
   };
-  hear("shown", follow, document);
+  hear("surface:shown", follow, document);
   for (const which of ["start", "end"]) hear("change", follow, field(which));
+  const form = field("start").form;
+  if (form) hear("reset", () => setTimeout(() => ((half = undefined), follow())), form);
   draw();
 
   return {

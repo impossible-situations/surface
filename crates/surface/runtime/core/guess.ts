@@ -1,5 +1,6 @@
 import { page } from "@surface/core";
 import { address, apply, request, edited, guesses, holding, outdated, place, put, refresh, toast } from "@surface/patch";
+import { formParams } from "./shared/form.ts";
 
 type Guess = { key: string; parts: HTMLTemplateElement[]; undo: (() => void)[]; adds: boolean; saved: boolean };
 
@@ -76,8 +77,9 @@ const answered = (form: HTMLFormElement, saved: boolean) => {
 const lines = new Map<string, Promise<void>>();
 let told = false;
 
-const sent = async (to: string, body: BodyInit, key: string) => {
+const sent = async (to: string, body: BodyInit, key: string, here: string) => {
   for (let wait = 500; ; wait = Math.min(wait * 2, 10_000)) {
+    if (location.href !== here) return null;
     try {
       const answer = await request(to, { method: "POST", body, headers: { ...(flying === 1 ? holding() : {}), "idempotency-key": key } });
       if (answer.status < 502 || answer.status > 504) {
@@ -87,8 +89,13 @@ const sent = async (to: string, body: BodyInit, key: string) => {
     } catch {}
     if (!told) toast("That has not been sent yet. It will be once the connection is back.");
     told = true;
-    await new Promise((again) => {
-      setTimeout(again, wait);
+    await new Promise<void>((done) => {
+      const again = () => {
+        clearTimeout(timer);
+        removeEventListener("online", again);
+        done();
+      };
+      const timer = setTimeout(again, wait);
       addEventListener("online", again, { once: true });
     });
   }
@@ -96,13 +103,16 @@ const sent = async (to: string, body: BodyInit, key: string) => {
 
 export const guess = async (form: HTMLFormElement, by: HTMLElement | null) => {
   if (form.dataset.guess !== "change" && form.closest('[data-state="pending"]')) return;
+  const here = location.href;
   const data = new FormData(form, by);
   const to = address(form, by);
-  const body = form.enctype.startsWith("multipart") ? data : new URLSearchParams(data as any);
+  const body = form.enctype.startsWith("multipart") ? data : formParams(data);
   const holder = by?.querySelector(":scope > template") ? by : form;
   const parts = [...holder.querySelectorAll<HTMLTemplateElement>(":scope > template")].map((part) => written(part, data));
   const made: Guess = { key: crypto.randomUUID(), parts, undo: [], saved: false, adds: parts.some((p) => p.dataset.into && p.content.firstElementChild) };
-  const typed = [...form.elements].filter(edited).map((el: any) => [el, el.value] as const);
+  const typed = [...form.elements]
+    .filter((el) => edited(el) && ((el.localName === "textarea") || (el.localName === "input" && !["checkbox", "radio", "file", "date", "number"].includes((el as HTMLInputElement).type))))
+    .map((el: any) => [el, el.value] as const);
   unsure ||= flying++ > 0;
   shown.push(made);
   play(made);
@@ -123,11 +133,20 @@ export const guess = async (form: HTMLFormElement, by: HTMLElement | null) => {
       return guesses.on();
     }
     const asked = performance.now();
-    const answer = await sent(to, body, made.key);
+    const answer = await sent(to, body, made.key, here);
+    flying--;
+    if (!answer) {
+      drop(made);
+      if (choice) answered(form, false);
+      return;
+    }
     const html = await answer.text();
     const mine = html.startsWith("<template");
-    flying--;
-    if (outdated(answer) && answer.headers.has("surface-build")) return void refresh();
+    if (outdated(answer) && answer.headers.has("surface-build")) {
+      drop(made);
+      if (choice) answered(form, false);
+      return void refresh();
+    }
     if (/data-(region|into)="[^"]*"[^>]*><(?![^>]*data-version)/.test(html)) unsure ||= flying > 0;
     else if (!flying) unsure = false;
     if (!answer.ok || made.adds || !flying) drop(made);

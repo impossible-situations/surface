@@ -6,13 +6,13 @@
   <param name="to" takes="number">
   <param name="before" default="">
   <param name="after" default="">
-  <slide-ends class="root" role="group" aria-label="{label}" data-load="visible" data-before="{before}" data-after="{after}">
+  <ui-slider class="root" role="group" aria-label="{label}" data-load="visible" data-before="{before}" data-after="{after}">
     <span class="words"><span>{label}</span> <output class="said" data-part="said"><group if="given.from">{before}{from}{after} – </group>{before}{to}{after}</output></span>
     <span class="line" data-track>
       <svg class="track" viewBox="{min} 0 {max - min} 1" preserveAspectRatio="none" aria-hidden="true"><line class="fill" data-part="fill" x1="{from}" x2="{to}" y1="0.5" y2="0.5" /></svg>
       <children />
     </span>
-  </slide-ends>
+  </ui-slider>
 </part>
 <part name="Slider.Thumb" required>
   <param name="name">
