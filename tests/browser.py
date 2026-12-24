@@ -720,6 +720,18 @@ def drafts(app):
         str((names(), pg.input_value("textarea"), pg.get_attribute("#ship", "data-unsaved"))),
     )
     pg.unroute("**/ship/draft")
+    pg.evaluate(
+        "()=>{document.documentElement.style.setProperty('--slow','initial');const real=Element.prototype.animate;window.slid=0;Element.prototype.animate=function(...how){slid++;return real.apply(this,how)}}"
+    )
+    down(pg, "identity").click()
+    wait(400)
+    check(
+        "rows slide to their new places without the kit's tokens",
+        pg.evaluate("slid") == 2 and names() == ["gateway", "identity", "customer"] and not pg.locator("[data-toasts] output").count(),
+        str((pg.evaluate("slid"), names())),
+    )
+    pg.click('button[aria-label="Move identity up"]')
+    wait(400)
     pg.context.set_offline(True)
     down(pg, "identity").click()
     wait(200)

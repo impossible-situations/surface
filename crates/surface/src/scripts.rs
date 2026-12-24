@@ -282,7 +282,7 @@ fn built(libraries: &[Library], work: &Path) -> Result<Vec<(PathBuf, Built)>, St
     let mut framework_files: BTreeMap<String, PathBuf> = std::fs::read_dir(core())
         .map_err(|e| e.to_string())?
         .flatten()
-        .filter_map(|f| f.path().file_stem().map(|s| s.to_string_lossy().into_owned()))
+        .filter_map(|f| Some(f.file_name().to_str()?.strip_suffix(".ts")?.to_string()))
         .filter(|n| n != "core" && !COPIED.contains(&n.as_str()))
         .map(|n| (n.clone(), module(&n)))
         .collect();
