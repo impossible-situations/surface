@@ -761,6 +761,10 @@ def dates(d):
         day("2026-03-02").count() == 1 and q.locator("day-pick td[data-in]").count() > 20,
         q.inner_text("day-pick strong"),
     )
+    q.evaluate("document.documentElement.dir='rtl'")
+    day("2026-03-02").focus()
+    q.keyboard.press("ArrowLeft")
+    check("right to left, the left arrow goes on a day", on() == "2026-03-03", on())
 
 
 SECTIONS = {
