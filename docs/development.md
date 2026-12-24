@@ -26,7 +26,13 @@ The suites use the Chrome that is installed. `BROWSER=webkit` and `BROWSER=firef
 
 ## Suites
 
-Each is a script that takes about a minute or less, and they use different ports.
+Each is a script that takes about a minute or less. `tests/harness.py` compiles the app under test, builds it in a temporary folder and serves it on a free port, so suites can run side by side. `tests/engine.py` holds what differs between browsers.
+
+`tests/browser.py`, `tests/kit.py`, `tests/pressure.py`, `tests/reads.py` and `tests/site.py` have sections that run at the same time, half as many as there are processors. `MANY=3` sets another number, and naming sections runs only those:
+
+```sh
+.venv/bin/python tests/browser.py drafts overlays
+```
 
 | After changing | Run |
 | --- | --- |
@@ -34,6 +40,7 @@ Each is a script that takes about a minute or less, and they use different ports
 | `Cargo.toml` or `Cargo.lock` | `cargo deny check` |
 | `.github/` | `actionlint` |
 | `serve.rs` | `tests/release.py` |
+| Any Python | `ruff format --check` and `ruff check` |
 | Any TypeScript | `npm run types` and `cargo run -p prebuild -- --check` |
 | `runtime/core/`, `feed.rs` or `http.rs` | `tests/pressure.py` |
 | `held.rs`, `patch.ts` or `draft.ts` | `tests/answers.py` |
@@ -47,13 +54,21 @@ Each is a script that takes about a minute or less, and they use different ports
 
 Before a change is done, run `tests/browser.py`, `tests/release.py`, `tests/dev.py` and `tests/layout.py`.
 
-`tests/reads.py` starts and stops nothing itself. Give it a database first:
+`tests/reads.py` needs a database to use:
 
 ```sh
 docker run -d --rm --name surface-try-pg -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:55432:5432 postgres:17-alpine
 ```
 
-`tests/strain.py`, `tests/feel.py` and `tests/scale.py` measure and pass no judgement. The first and last need `cargo build --release -p pressure -p workshop`, and `tests/weigh.py` needs a release build of `site`. `tests/weigh.py` writes the figures for the measures page.
+## Measures
+
+The scripts in `measures/` print figures and pass no judgement. They use release builds and Chrome. Naming parts of one runs only those.
+
+| Script | What it measures |
+| --- | --- |
+| `measures/drawing.py` | How long a browser takes to show a change, on a fast and a slow processor and over a network |
+| `measures/serving.py` | How many requests, open pages and uploads one server carries, and the memory it uses |
+| `measures/weight.py` | What each section of the site sends. It writes `site/measures.json`, which the measures page shows |
 
 ## An example
 

@@ -1,5 +1,6 @@
-import subprocess, sys
+import sys
 from pathlib import Path
+
 from fontTools import subset
 from fontTools.ttLib import TTFont
 from fontTools.varLib import instancer

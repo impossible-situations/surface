@@ -35,6 +35,7 @@ surface/
   examples/workshop/       an app with invented content
   site/                    the public site, and the bar over every example
   tests/                   the suites; apps/ has pressure and workbench, two apps made to be tested
+  measures/                scripts that print sizes, speeds and memory
   tools/                   cut-font.py
 ```
 
@@ -46,6 +47,7 @@ From the repo root:
 - `cargo run -p site -- check` reads every view, and `cargo run -p site -- dev` serves the site on port 4400
 - `npm run types`, and `cargo run -p prebuild -- --check`
 - `actionlint`
+- `ruff format --check` and `ruff check`, from `.venv/bin`
 - The browser suites are in `tests/`. `docs/development.md` says which one each change needs.
 
 ## Conventions

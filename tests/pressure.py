@@ -1,80 +1,32 @@
-import json, os, random, re, signal, subprocess, sys, time, urllib.error, urllib.request
-from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
+import random
+import re
+import time
 from urllib.parse import urlencode
-from playwright.sync_api import sync_playwright
-from engine import MANY, NAME, PORTS, front, launch, result, write
 
-ROOT = Path(__file__).resolve().parent.parent
-SERVER = ROOT / "target/debug/pressure"
-bad = []
+from engine import NAME, OFFLINE, faults, front, write
+from harness import App, check, on_a_server, suite
 
-
-def check(n, c, d=""):
-    said, failed = result(n, c, d)
-    print(said, flush=True)
-    failed and bad.append(n)
+PRICES = "()=>[...document.querySelectorAll('.cell_price')].map(x=>Math.round(+x.textContent.replace(/[^0-9.-]/g,'')*100))"
 
 
-def start(port, server=SERVER):
-    s = subprocess.Popen(
-        [server, "serve"], cwd=ROOT, env={**os.environ, "PORT": str(port), "SURFACE_TEST": "1"}, stdout=subprocess.PIPE, text=True
-    )
-    if not s.stdout.readline():
-        sys.exit(f"port {port} is not free")
-    return s
+class Crowd(App):
+    def person(self, who="ada", **options):
+        page = self.watched(viewport={"width": 1280, "height": 900}, **options)
+        may = {"bo": "read", "cy": "costs"}.get(who, "edit")
+        page.context.add_cookies([{"name": n, "value": v, "url": self.url()} for n, v in (("name", who), ("may", may))])
+        return page
 
+    def chaos(self, delay=0, refuse=0, others=0):
+        self.ask("/chaos", urlencode({"delay": delay, "refuse": refuse, "others": others}).encode(), follow=False)
 
-class Desk:
-    def __init__(s, b, port):
-        s.b, s.port, s.B = b, port, f"http://127.0.0.1:{port}"
-        s.errs = []
+    def truth(self):
+        return self.json("/truth")
 
-    def person(s, who="ada", **k):
-        c = s.b.new_context(viewport={"width": 1280, "height": 900}, **k)
-        c.add_cookies(
-            [
-                {"name": n, "value": v, "url": s.B}
-                for n, v in dict(name=who, may={"bo": "read", "cy": "costs"}.get(who, "edit")).items()
-                if who
-            ]
-        )
-        q = c.new_page()
-        q.set_default_timeout(5000)
-        q.on(
-            "pageerror",
-            lambda e: any(x in str(e) for x in (" answered 503", "Load failed", "NetworkError")) or s.errs.append(f"{e} {e.stack}"),
-        )
-        q.on(
-            "console",
-            lambda m: m.type == "error" and not any(x in m.text for x in ("422", "ERR_", "Failed to load")) and s.errs.append(m.text),
-        )
-        return q
-
-    def chaos(s, delay=0, refuse=0, others=0):
-        post(f"{s.B}/chaos", dict(delay=delay, refuse=refuse, others=others))
-
-    def truth(s):
-        return json.load(urllib.request.urlopen(f"{s.B}/truth"))
-
-    def settle(s, q, within=4000):
-        q.wait_for_function(
+    def settle(self, page, within=4000):
+        page.wait_for_function(
             "()=>!document.querySelector('main [data-state=pending],main [data-held],main [aria-busy=true]')", timeout=within
         )
-        q.wait_for_timeout(250)
-
-
-class Stay(urllib.request.HTTPRedirectHandler):
-    def redirect_request(s, *a):
-        return None
-
-
-def post(url, data):
-    try:
-        urllib.request.build_opener(Stay).open(urllib.request.Request(url, urlencode(data).encode(), {"sec-fetch-site": "same-origin"}))
-    except urllib.error.HTTPError as e:
-        if e.code not in (302, 303, 307):
-            raise
+        page.wait_for_timeout(250)
 
 
 BOARD = "()=>['todo','doing','done'].map(c=>[...document.getElementById(c).children].map(x=>+x.id.slice(5)))"
@@ -84,12 +36,12 @@ GO = "([id,key])=>document.querySelector(`#card-${id} [data-key=${key}]`).click(
 
 def board(d):
     q = d.person()
-    q.goto(f"{d.B}/board")
+    q.goto("/board")
     q.hover("#todo .card_root >> nth=0")
     q.wait_for_timeout(400)
     col = q.evaluate(BOARD)
     d.chaos(delay=1500)
-    a, b, c = col[0][:3]
+    a, b, _c = col[0][:3]
     took = q.evaluate(
         "([id])=>{const t=performance.now();const el=document.getElementById('card-'+id);document.querySelector(`#card-${id} [data-key=on]`).click();return new Promise(r=>{const see=()=>el.parentElement.id==='doing'?r(performance.now()-t):requestAnimationFrame(see);see()})}",
         [a],
@@ -135,19 +87,27 @@ def board(d):
     d.chaos(delay=1500, refuse=1)
     before = q.evaluate(BOARD)
     x, y, z = before[1][2:5]
-    q.evaluate(GO, [x, "on"])
-    q.evaluate(GO, [y, "out"])
-    q.locator(f"#card-{z} .card_box").check()
-    mid = q.evaluate(BOARD)
+    mid = q.evaluate(
+        """async ([x, y, z]) => {
+            document.querySelector(`#card-${x} [data-key=on]`).click();
+            document.querySelector(`#card-${y} [data-key=out]`).click();
+            const star = document.querySelector(`#card-${z} .card_box`);
+            star.click();
+            await new Promise(requestAnimationFrame);
+            const column = (id) => document.getElementById(`card-${id}`)?.parentElement.id;
+            return [column(x), column(y) ?? "gone", star.checked];
+        }""",
+        [x, y, z],
+    )
     d.settle(q)
     q.wait_for_timeout(400)
     check(
         "a refused move, archive and star each go back exactly where they were",
-        mid != before
+        mid == ["done", "gone", True]
         and q.evaluate(BOARD) == before
         and not q.is_checked(f"#card-{z} .card_box")
         and "locked" in q.inner_text("[data-toasts]"),
-        (mid == before, q.evaluate(BOARD) == before),
+        (mid, q.evaluate(BOARD) == before),
     )
     q.fill("[name=title]", "Paint the door")
     shown, empty = q.evaluate(
@@ -190,7 +150,7 @@ def board(d):
 def crowd(d):
     q, bo, cy = d.person(), d.person("bo"), d.person("cy")
     for x in (q, bo, cy):
-        x.goto(f"{d.B}/board")
+        x.goto("/board")
     q.wait_for_timeout(500)
     q.hover("#todo li >> nth=0")
     q.wait_for_timeout(300)
@@ -229,12 +189,12 @@ def crowd(d):
     )
     q.click("#sidebar >> text=Thread")
     q.wait_for_timeout(500)
-    check("leaving the page stops its stream", "Here now: Bo (you), Cy" == bo.inner_text("#here"), bo.inner_text("#here"))
+    check("leaving the page stops its stream", bo.inner_text("#here") == "Here now: Bo (you), Cy", bo.inner_text("#here"))
 
 
 def thread(d):
     q = d.person()
-    q.goto(f"{d.B}/thread")
+    q.goto("/thread")
     q.click("[name=words]")
     q.wait_for_timeout(300)
     d.chaos(delay=350)
@@ -293,7 +253,7 @@ def thread(d):
         d.truth()["lines"][-3:],
     )
     other = d.person("bo")
-    other.goto(f"{d.B}/thread")
+    other.goto("/thread")
     other.wait_for_timeout(300)
     q.fill("[name=words]", "/ask")
     q.keyboard.press("Enter")
@@ -329,16 +289,15 @@ def thread(d):
 
 def desk(d):
     q, cy = d.person(), d.person("cy")
-    q.goto(f"{d.B}/desk")
-    cy.goto(f"{d.B}/desk")
+    q.goto("/desk")
+    cy.goto("/desk")
     q.wait_for_timeout(300)
     d.chaos(others=400)
     q.wait_for_timeout(2500)
     d.chaos()
     q.wait_for_timeout(700)
-    cells = "()=>[...document.querySelectorAll('.cell_price')].map(x=>Math.round(+x.textContent.replace(/[^0-9.-]/g,'')*100))"
     want = d.truth()["cells"]
-    check("every price is the last one sent", q.evaluate(cells) == want and cy.evaluate(cells) == want)
+    check("every price is the last one sent", q.evaluate(PRICES) == want and cy.evaluate(PRICES) == want)
     hide = "v=>{Object.defineProperty(document,'hidden',{value:v,configurable:true});document.dispatchEvent(new Event('visibilitychange'))}"
     n = d.truth()["watching"]
     q.evaluate(hide, True)
@@ -352,7 +311,7 @@ def desk(d):
     q.wait_for_timeout(700)
     check(
         "a hidden page lets go of its stream, and catches up when it is shown",
-        n == 2 and fewer == 1 and q.evaluate(cells) == d.truth()["cells"],
+        n == 2 and fewer == 1 and q.evaluate(PRICES) == d.truth()["cells"],
         (n, fewer),
     )
     q.evaluate(hide, True)
@@ -371,20 +330,19 @@ def desk(d):
     d.chaos()
     q.unroute("**/desk?_format=patch")
     q.wait_for_timeout(900)
-    off = sum(a != b for a, b in zip(q.evaluate(cells), d.truth()["cells"]))
+    off = sum(a != b for a, b in zip(q.evaluate(PRICES), d.truth()["cells"], strict=True))
     check("one away for longer than the feed remembers asks for the page again, and keeps what changed as it came", off == 0, off)
-    d.server.send_signal(signal.SIGTERM)
-    d.server.wait()
+    d.server.stop()
     q.wait_for_timeout(500)
-    d.server = start(d.port)
+    d.server.start()
     d.chaos(others=30)
     q.wait_for_timeout(4500)
     d.chaos()
     q.wait_for_timeout(500)
     check(
         "a page finds its way back after the server restarts",
-        q.evaluate(cells) == d.truth()["cells"] and d.truth()["watching"] == 2,
-        (d.truth()["watching"], sum(a != b for a, b in zip(q.evaluate(cells), d.truth()["cells"]))),
+        q.evaluate(PRICES) == d.truth()["cells"] and d.truth()["watching"] == 2,
+        (d.truth()["watching"], sum(a != b for a, b in zip(q.evaluate(PRICES), d.truth()["cells"], strict=True))),
     )
 
 
@@ -395,14 +353,14 @@ def table(d):
     def press(t):
         return (q.click(f'main >> text="{t}"'), q.wait_for_timeout(350))
 
-    q.goto(f"{d.B}/table?rows=1000")
+    q.goto("/table?rows=1000")
     q.wait_for_timeout(300)
     kept = q.evaluate(
         """async()=>{const {apply}=await import('@surface/patch'); const row=document.querySelector('#rows tr'); const send=(version,words)=>{const next=row.cloneNode(true); next.dataset.version=version; next.querySelector('td:last-child').textContent=words; apply(`<template data-region="${row.id}">${next.outerHTML}</template>`); return row.textContent.includes(words)}; return [send(9,'newer'),send(8,'older')]}"""
     )
     check("a row that arrives late never replaces a newer one", kept == [True, False], kept)
     for whole in ("", "&whole=1"):
-        q.goto(f"{d.B}/table?rows=1000{whole}")
+        q.goto(f"/table?rows=1000{whole}")
         q.wait_for_timeout(300)
         mine = q.evaluate(
             "()=>[...document.querySelectorAll('#rows tr')].filter((_,i)=>[1,5,500].includes(i)).map(x=>{x.querySelector('input').click();return x.id})"
@@ -423,7 +381,7 @@ def table(d):
             (same, picked, mine),
         )
     d.chaos(delay=200)
-    q.goto(f"{d.B}/table?rows=1000")
+    q.goto("/table?rows=1000")
     q.hover("#rows form >> nth=0")
     q.wait_for_timeout(300)
     n = q.evaluate(
@@ -448,9 +406,7 @@ def table(d):
 
 def shop(d):
     def html(who):
-        return urllib.request.urlopen(
-            urllib.request.Request(f"{d.B}/sale/mug", headers={"cookie": f"name={who}; may={'costs' if who == 'cy' else 'edit'}"})
-        )
+        return d.ask("/sale/mug", cookie=f"name={who}; may={'costs' if who == 'cy' else 'edit'}")
 
     a, b = html("ada"), html("cy")
     check(
@@ -459,9 +415,9 @@ def shop(d):
         a.headers.items(),
     )
 
-    def ask(path, **h):
-        r = urllib.request.urlopen(urllib.request.Request(d.B + path, headers={k.replace("_", "-"): v for k, v in h.items()}))
-        return r.read().decode(), r.headers
+    def ask(path, **headers):
+        answer = d.ask(path, **headers)
+        return answer.read().decode(), answer.headers
 
     holds = re.search(r'data-holds="([^"]*)"', ask("/stock", cookie="name=ada")[0])[1]
     one, h = ask("/sale/mug?_format=patch")
@@ -479,9 +435,9 @@ def shop(d):
     got = []
     q.on("request", lambda r: "/yours" in r.url and got.append(r.method))
     d.chaos(delay=250)
-    q.goto(f"{d.B}/sale/mug", wait_until="domcontentloaded")
+    q.goto("/sale/mug", wait_until="domcontentloaded")
     early = q.inner_text("#yours")
-    cy.goto(f"{d.B}/sale/mug")
+    cy.goto("/sale/mug")
     shift = q.locator("nav[aria-label=More]").bounding_box()["y"]
     q.wait_for_selector("#yours >> text=Hello Ada")
     cy.wait_for_selector("#yours >> text=10% off")
@@ -537,7 +493,7 @@ def stock(d):
         x.wait_for_function("([n,v])=>document.querySelector(`#goods [data-key='${n}'] strong`)?.textContent===v", arg=[n, v])
 
     for x in (q, bo):
-        x.goto(f"{d.B}/stock")
+        x.goto("/stock")
     bo.wait_for_timeout(500)
     bo.evaluate(
         "()=>{window.kept=document.querySelector(\"#goods [data-key='5']\");kept.mine=1;window.main=document.querySelector('main').firstElementChild}"
@@ -572,7 +528,7 @@ def stock(d):
     shows(bo, 2, "39")
     check("and it is told of changes again", True)
     late = d.person("cy")
-    late.goto(f"{d.B}/sheet")
+    late.goto("/sheet")
     late.click("#sidebar >> text=Stock")
     late.wait_for_selector("#goods")
     late.wait_for_timeout(1500)
@@ -590,7 +546,7 @@ def stock(d):
     check("two people pressing at once agree on what is left", a == b and int(a) < 40, (a, b))
     if NAME != "firefox":
         c = d.person("cy", java_script_enabled=False)
-        c.goto(f"{d.B}/stock")
+        c.goto("/stock")
         with c.expect_navigation():
             c.click("#goods [data-key='4'] button")
         check(
@@ -620,7 +576,7 @@ def ledger(d):
         "window.moved=0;if(PerformanceObserver.supportedEntryTypes.includes('layout-shift'))new PerformanceObserver(l=>{for(const e of l.getEntries())moved+=e.value}).observe({type:'layout-shift',buffered:true})"
     )
     at = time.time()
-    q.goto(f"{d.B}/ledger")
+    q.goto("/ledger")
     y = q.locator("#entries").bounding_box()["y"]
     ready = (time.time() - at) * 1000
     check(
@@ -660,7 +616,7 @@ def ledger(d):
     check("going back brings the whole list again", q.evaluate(ROWS) == ids, n())
 
     d.chaos(refuse=1)
-    q.goto(f"{d.B}/ledger")
+    q.goto("/ledger")
     q.wait_for_selector("#totals[data-state=failed]")
     check(
         "a slow part that fails says so, and offers another try",
@@ -682,7 +638,7 @@ def ledger(d):
     first = q.evaluate("()=>document.activeElement.id")
     check("focus goes to the first new row", first == f"entry-{q.evaluate(ROWS)[100]}", first)
 
-    q.goto(f"{d.B}/ledger")
+    q.goto("/ledger")
     q.wait_for_function(got)
     q.click("text=Filter")
     q.hover("[name=kind][value=fee]")
@@ -697,29 +653,29 @@ def ledger(d):
     check("rows asked for before a filter do not land after it", kinds == {"Fee"} and "kind=fee" in q.url, (kinds, q.url))
     q.wait_for_function(got)
     check("and the totals follow the filter", "Fee" in q.inner_text("#totals"))
-    q.goto(f"{d.B}/ledger")
+    q.goto("/ledger")
     wait(150)
     q.click('nav a[href="/desk"]')
     q.wait_for_selector(".desk_cells")
     wait(1200)
     check("leaving before the slow part comes leaves nothing behind", q.locator("#totals").count() == 0)
     d.chaos()
-    q.goto(f"{d.B}/ledger?shown=2000")
+    q.goto("/ledger?shown=2000")
     q.evaluate(low)
     wait(300)
     end = q.locator("#entries-more a")
     check("a list stops growing, and goes on as a page", n() == 2000, n())
     last = q.evaluate(ROWS)[-1]
+    first = q.evaluate(ROWS)[0]
     end.click()
-    q.wait_for_url("**begin=*")
-    wait(300)
-    check("which starts where it left off", q.evaluate(ROWS)[0] == last - 1, (last, q.evaluate(ROWS)[:1]))
+    q.wait_for_function("was=>+document.querySelector('#entries li').id.slice(6)!==was", arg=first)
+    first = q.evaluate(ROWS)[0]
+    check("which starts where it left off", first == last - 1 and "begin=" in q.url, (last, first, q.url))
 
     if NAME == "firefox":
         return
-    c = d.b.new_context(java_script_enabled=False)
-    q = c.new_page()
-    q.goto(f"{d.B}/ledger")
+    q = d.page(java_script_enabled=False)
+    q.goto("/ledger")
     with q.expect_navigation():
         q.click("text=Show more")
     check("with no script there is a link to more", q.locator("#entries li").count() == 200 and "shown=200" in q.url, q.url)
@@ -744,7 +700,7 @@ def dates(d):
     def picked():
         return q.locator("day-pick td[aria-selected=true]").count()
 
-    q.goto(f"{d.B}/ledger?from=2026-05-04&to=2026-05-08")
+    q.goto("/ledger?from=2026-05-04&to=2026-05-08")
     q.click("text=Filter")
     q.wait_for_selector("day-pick button[value]")
     check("the calendar opens on the days that are picked", picked() == 2 and q.locator("day-pick td[data-in]").count() == 5, (picked(),))
@@ -820,34 +776,14 @@ SECTIONS = {
 }
 
 
-def one(name, port):
-    with sync_playwright() as p:
-        b = launch(p)
-        d = Desk(b, port)
-        d.server = start(port)
-        t = time.time()
-        try:
-            SECTIONS[name](d)
-            check(f"no page error in {name}", not d.errs, d.errs[:3])
-        finally:
-            b.close()
-            d.server.terminate()
-        print(f"{name} {time.time() - t:.0f} s")
-    sys.exit(bool(bad))
+def whole(name):
+    def run(crowd):
+        SECTIONS[name](crowd)
+        errors = faults(crowd.errors, *OFFLINE, "Failed to load resource", " answered 503")
+        check(f"no page error in {name}", not errors, errors[:3])
+
+    return run
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[2].isdigit():
-        one(sys.argv[1], int(sys.argv[2]))
-    names = sys.argv[1:] or list(SECTIONS)
-    subprocess.run([ROOT / "target/debug/pressure", "build"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
-
-    def run(i):
-        r = subprocess.run([sys.executable, __file__, names[i], str(4610 + PORTS + i)], cwd=ROOT, capture_output=True, text=True)
-        print(r.stdout, r.stderr[-1500:], flush=True)
-        return r.returncode
-
-    with ThreadPoolExecutor(MANY) as pool:
-        codes = list(pool.map(run, range(len(names))))
-    print("every page holds" if not any(codes) else "failed: " + ", ".join(n for n, c in zip(names, codes) if c))
-    sys.exit(any(codes))
+    suite("pressure", {name: on_a_server(whole(name), Crowd) for name in SECTIONS}, "every page holds")

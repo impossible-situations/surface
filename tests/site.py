@@ -1,34 +1,22 @@
-import json, os, subprocess, sys, tempfile
-from pathlib import Path
-from playwright.sync_api import sync_playwright
-from engine import NAME, PORTS, faults, launch, result
+import json
 
-ROOT = Path(__file__).resolve().parent.parent
-PORT = 4871 + PORTS
-B = f"http://127.0.0.1:{PORT}"
-bad = []
+from playwright.sync_api import TimeoutError as TimedOut
 
-
-def check(n, c, d=""):
-    said, failed = result(n, c, d)
-    print(said, flush=True)
-    failed and bad.append(n)
-
+from engine import NAME, faults
+from harness import ROOT, App, check, on_a_server, suite
 
 TOUR = [json.loads(f.read_text()) for f in sorted((ROOT / "site/tour").glob("*.json"))]
 
 
-def use(b):
-    errs = []
+class Visit(App):
+    def person(self, path, **options):
+        page = self.watched(**options)
+        page.goto(path)
+        return page
 
-    def person(path, **k):
-        q = b.new_context(**({"viewport": {"width": 1280, "height": 800}} | k)).new_page()
-        q.set_default_timeout(6000)
-        q.on("pageerror", lambda e: errs.append(f"{q.url} {e}"))
-        q.on("console", lambda m: m.type == "error" and errs.append(f"{q.url} {m.text}"))
-        q.goto(B + path)
-        return q
 
+def dock(site):
+    person = site.person
     q = person("/")
     q.wait_for_function("()=>document.querySelector('[data-part=weight]')?.textContent.includes('kB')")
 
@@ -48,7 +36,7 @@ def use(b):
     )
     q.keyboard.press("Escape")
     asked = []
-    q.on("request", lambda r: asked.append(r.url.replace(B, "")))
+    q.on("request", lambda r: asked.append(r.url.replace(site.url(), "")))
     for _ in range(3):
         for to in ("main >> text=How it works", "#sites li a >> nth=0"):
             q.hover(to)
@@ -60,7 +48,7 @@ def use(b):
     q.click("text=Draw it 1,000 times")
     q.wait_for_selector("#drawn >> text=pages a second", timeout=20000)
     check("the server draws a page a thousand times and says how long it took", True)
-    q.goto(B + "/")
+    q.goto("/")
     spots = [q.locator(f"main nav >> text={x}").bounding_box() for x in ("Measures", "Framework")]
     for s in spots:
         q.mouse.move(s["x"] + 5, s["y"] + 5)
@@ -73,10 +61,10 @@ def use(b):
     q.click("[popovertarget=dock-sites]")
     q.click("#dock-sites >> text=Workshop")
     q.wait_for_load_state()
-    check("the bar moves between sites", q.url.startswith(B + next(t["href"] for t in TOUR if t["site"] == "workshop")), q.url)
+    check("the bar moves between sites", q.url.startswith(site.url() + next(t["href"] for t in TOUR if t["site"] == "workshop")), q.url)
     q.wait_for_selector("#dock-sites:popover-open")
     check("it is still open there", True)
-    q.goto(B + "/jobs")
+    q.goto("/jobs")
     q.click("[popovertarget=dock-about]")
     q.wait_for_selector("#dock-notes nav a")
     q.evaluate("window.shut=0,document.getElementById('dock-about').addEventListener('toggle',e=>{if(e.newState=='closed')window.shut++})")
@@ -87,12 +75,16 @@ def use(b):
         "and never shuts while the page behind it changes",
         q.evaluate("window.shut") == 0 and q.locator("#dock-about:popover-open").count() == 1,
     )
+
+
+def tour(site):
+    person = site.person
     r = person("/")
     lost, mute, silent, wide = [], [], [], []
     for t in TOUR:
         for s in t["stops"]:
             path = s.get("href") or s["path"]
-            answer = r.goto(B + path)
+            answer = r.goto(path)
             if answer.status != 200:
                 lost.append(f"{path} {answer.status}")
                 continue
@@ -103,8 +95,8 @@ def use(b):
             r.click("[popovertarget=dock-about]")
             try:
                 r.wait_for_selector(f"#dock-notes >> text={s['name']}", timeout=4000)
-            except Exception:
-                silent.append(f"{r.url.replace(B, '')} says {r.inner_text('#dock-notes')[:60]}")
+            except TimedOut:
+                silent.append(f"{r.url.replace(site.url(), '')} says {r.inner_text('#dock-notes')[:60]}")
             r.evaluate("document.getElementById('dock-about').hidePopover()")
             over = r.evaluate("document.documentElement.scrollWidth-innerWidth")
             over > 0 and wide.append((path, over))
@@ -113,7 +105,7 @@ def use(b):
     check("none is wider than its screen", not wide, str(wide))
     check(
         "no other site may put these in a frame",
-        "frame-ancestors 'none'" in r.request.get(B + "/measures").headers["content-security-policy"],
+        "frame-ancestors 'none'" in r.request.get("/measures").headers["content-security-policy"],
     )
     m = person("/jobs", viewport={"width": 390, "height": 800})
     m.click("[popovertarget=dock-sites]")
@@ -122,14 +114,16 @@ def use(b):
     m.wait_for_selector("site-dock")
     m.wait_for_timeout(600)
     check("on a phone, where it would cover the page, it closes", m.locator("#dock-sites:popover-open").count() == 0)
-    kit(b, person)
+
+
+def looks(site):
+    person = site.person
     ground = "getComputedStyle(document.body).backgroundColor"
 
     def lit(q):
         return q.evaluate("getComputedStyle(document.documentElement).colorScheme")
 
-    for device in ("light", "dark"):
-        other = {"light": "dark", "dark": "light"}[device]
+    def chosen_over(device, other):
         q = person("/start", color_scheme=device)
         own = q.evaluate(ground)
         q.click("[popovertarget=dock-look]")
@@ -141,21 +135,23 @@ def use(b):
         q.route("**/assets/app.*.css", lambda r: (seen.append(q.evaluate('document.documentElement.dataset.scheme||""')), r.continue_()))
         for path in ("/framework", "/jobs", "/board", "/kit"):
             seen.clear()
-            q.goto(B + path)
+            q.goto(path)
             check(f"{path} is {other} before its styles arrive", seen and set(seen) == {other} and lit(q) == other, str((seen, lit(q))))
         q.unroute("**/assets/app.*.css")
         q.click("[popovertarget=dock-look]")
         q.check('#dock-look input[value=""]')
         q.wait_for_timeout(200)
-        q.goto(B + "/start")
+        q.goto("/start")
         check("and the device can decide again", q.evaluate(ground) == own and not q.evaluate("document.documentElement.dataset.scheme"))
-    plain = [r.request.get(B + "/start", headers={"cookie": c}).text() for c in ("scheme=dark", "scheme=light")]
+
+    chosen_over("light", "dark")
+    chosen_over("dark", "light")
+    plain = [person("/start").request.get("/start", headers={"cookie": c}).text() for c in ("scheme=dark", "scheme=light")]
     check("a page kept for everyone is the same whoever asks", plain[0] == plain[1] and "data-scheme=" not in plain[0])
-    check("no page has an error", not faults(errs), "\n".join(errs[:6]))
 
 
-def kit(b, person):
-    q = person("/", viewport={"width": 1280, "height": 800})
+def calendar(site):
+    q = site.person("/")
 
     def tall():
         return q.evaluate("document.querySelector('day-pick').getBoundingClientRect().height")
@@ -167,6 +163,10 @@ def kit(b, person):
     q.wait_for_selector("day-pick button[value]")
     check("the calendar loads when it is scrolled to", not got)
     check("and the page does not jump for it", abs(tall() - was) < 1, (was, tall()))
+
+
+def editor(site):
+    person = site.person
     q = person("/kit")
     box = q.locator("textarea[name=source]")
     good = box.input_value()
@@ -217,11 +217,16 @@ def kit(b, person):
         "it checks with no script, and keeps what was typed",
         "purple" in plain.inner_text("#tried") and "purple" in plain.input_value("textarea"),
     )
+
+
+def guides(site):
+    person = site.person
+    q = person("/kit")
     names = q.eval_on_selector_all("main dl a", 'a=>a.map(x=>x.getAttribute("href"))')
     blank, over, lost = [], [], []
     r = person("/kit", viewport={"width": 390, "height": 800})
     for n in names:
-        if r.goto(B + n).status != 200:
+        if r.goto(n).status != 200:
             lost.append(n)
             continue
         shown = r.evaluate(
@@ -230,7 +235,7 @@ def kit(b, person):
         shown > 8 or blank.append((n, shown))
         wide = r.evaluate("document.documentElement.scrollWidth-innerWidth")
         wide > 0 and over.append((n, wide))
-        text = r.request.get(f"{B}{n}?_format=md")
+        text = r.request.get(f"{n}?_format=md")
         (text.ok and "Use it for" in text.text() and "## Takes" in text.text()) or lost.append(n + " as markdown")
     check(f"each of the {len(names)} components has a page and a guide as markdown", names and not lost, str(lost))
     check("each shows its example", not blank, str(blank))
@@ -243,33 +248,36 @@ def kit(b, person):
 
     twice = []
     for n in names:
-        r.goto(B + n)
+        r.goto(n)
         ids() and twice.append((n, ids()))
     check("no page has one id twice", not twice, str(twice))
-    q.goto(B + "/kit/picker")
+
+
+def examples(site):
+    q = site.person("/kit/picker")
     q.click("#tried input[placeholder]")
     q.keyboard.type("chl")
     q.wait_for_selector("#readers-list >> text=Chloé Martin")
     check("the picker asks the server", True)
-    q.goto(B + "/kit/hover-card")
+    q.goto("/kit/hover-card")
     q.hover("#tried >> text=Ana Ruiz")
     q.wait_for_selector("#person-ana >> text=winter shelf")
-    q.goto(B + "/kit/late")
+    q.goto("/kit/late")
     q.wait_for_selector("#totals >> text=1,284")
-    q.goto(B + "/kit/more")
+    q.goto("/kit/more")
     q.wait_for_selector("#loans >> text=Salt and Timber")
     check("and so do the card, the late part and the long list", True)
-    q.goto(B + "/kit/notices")
+    q.goto("/kit/notices")
     q.click("text=Save the list")
     q.wait_for_selector("text=List saved")
-    q.goto(B + "/kit/finder")
+    q.goto("/kit/finder")
     q.click("text=Find a component >> nth=0")
     q.wait_for_selector("#palette-list >> text=DateRange")
     q.keyboard.type("daterange")
     q.keyboard.press("Enter")
     q.wait_for_url("**/kit/date-range")
     check("a notice shows, and the finder goes somewhere", True)
-    q.goto(B + "/kit/classes")
+    q.goto("/kit/classes")
     dull = q.eval_on_selector_all(
         "main dt",
         "a=>a.map(x=>x.textContent).filter(c=>![...document.styleSheets].some(s=>[...s.cssRules].some(function f(r){return r.selectorText?.split(',').some(y=>y.trim()==='.'+CSS.escape(c))||[...(r.cssRules||[])].some(f)})))",
@@ -277,27 +285,25 @@ def kit(b, person):
     check("the stylesheet has every layout class", not dull, str(dull))
 
 
-def main(at):
-    env = {k: v for k, v in os.environ.items() if k not in ("OPEN", "PUBLIC_HOST")} | {
-        "PORT": str(PORT),
-        "SURFACE_BUILD": str(at / "build"),
-        "SURFACE_STORE": str(at / "store"),
-    }
-    exe = ROOT / "target/debug/site"
-    subprocess.run([exe, "build"], env=env, check=True, capture_output=True)
-    s = subprocess.Popen([exe, "serve"], env=env, stdout=subprocess.PIPE, text=True)
-    s.stdout.readline()
-    try:
-        with sync_playwright() as p:
-            b = launch(p)
-            use(b)
-            b.close()
-    finally:
-        s.terminate()
+SECTIONS = {
+    "dock": dock,
+    "tour": tour,
+    "looks": looks,
+    "calendar": calendar,
+    "editor": editor,
+    "guides": guides,
+    "examples": examples,
+}
+
+
+def whole(section):
+    def run(site):
+        section(site)
+        errors = faults(site.errors)
+        check("no page has an error", not errors, "\n".join(errors[:6]))
+
+    return run
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(prefix="surface-site-") as t:
-        main(Path(t))
-    print("failed: " + ", ".join(bad) if bad else "every site check passes")
-    sys.exit(bool(bad))
+    suite("site", {name: on_a_server(whole(section), Visit) for name, section in SECTIONS.items()}, "every site check passes")

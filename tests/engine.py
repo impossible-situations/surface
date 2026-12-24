@@ -1,28 +1,37 @@
-import os, shutil
+import os
+import shutil
+from contextlib import contextmanager
 from pathlib import Path
 
+from playwright.sync_api import sync_playwright
+
 NAME = os.environ.get("BROWSER", "chrome")
-MANY = int(os.environ.get("MANY", 6 if NAME == "chrome" else 3))
-os.environ.setdefault("SURFACE_CLOSE_MS", "0")
-PORTS = {"chrome": 0, "webkit": 3000, "firefox": 2000}[NAME]
 
 
-def launch(p):
-    if NAME == "chrome":
-        return p.chromium.launch(channel="chrome")
-    if NAME == "firefox":
-        return p.firefox.launch(channel="moz-firefox", executable_path=shutil.which("firefox"))
-    if Path(p.webkit.executable_path).exists():
-        return p.webkit.launch()
-    kept = sorted(Path(p.webkit.executable_path).parent.parent.glob("webkit-*/pw_run.sh"))
-    return p.webkit.launch(executable_path=kept[-1]) if kept else p.webkit.launch()
+@contextmanager
+def browser(**options):
+    with sync_playwright() as p:
+        if NAME == "chrome":
+            b = p.chromium.launch(channel="chrome", **options)
+        elif NAME == "firefox":
+            b = p.firefox.launch(channel="moz-firefox", executable_path=shutil.which("firefox"), **options)
+        else:
+            b = p.webkit.launch(executable_path=webkit(Path(p.webkit.executable_path)), **options)
+        try:
+            yield b
+        finally:
+            b.close()
+
+
+def webkit(wanted):
+    return wanted if wanted.exists() else max(wanted.parent.parent.glob("webkit-*/pw_run.sh"), default=None)
 
 
 def phone(**size):
     return dict(size, has_touch=True, **({} if NAME == "firefox" else {"is_mobile": True}))
 
 
-_UNTRIED = {
+UNTRIED = {
     "firefox": {
         "less motion means none",
         "on a touch screen the first tap finds its module already there",
@@ -30,12 +39,6 @@ _UNTRIED = {
         "with no script the form posts and the refusal renders",
     }
 }.get(NAME, set())
-
-
-def result(name, passed, detail=""):
-    if name in _UNTRIED:
-        return f"SKIP {name}", False
-    return (f"PASS {name}", False) if passed else (f"FAIL {name} {detail}", True)
 
 
 def front(page):
@@ -50,7 +53,8 @@ def front(page):
 
 def write(field, text):
     if NAME != "firefox":
-        return field.fill(text)
+        field.fill(text)
+        return
     front(field.page)
     field.focus()
     field.evaluate("x=>x.select()")
@@ -77,29 +81,19 @@ def stopped(page, link):
     page.evaluate("location.hash='held'")
 
 
-def faults(errors):
-    cut = {"webkit": "Importing a module script failed", "firefox": "error loading dynamically imported module"}.get(NAME)
-
-    def ended(e):
-        return NAME == "webkit" and "/surface/live" in e and "access control" in e
-
-    def still(e):
-        return NAME == "chrome" and "ViewTransition opt-in disabled" in e
-
-    return [e for e in errors if not (cut and cut in e) and not ended(e) and not still(e)]
+CUT_OFF = {
+    "chrome": ["ViewTransition opt-in disabled"],
+    "firefox": ["error loading dynamically imported module"],
+    "webkit": ["Importing a module script failed", "due to access control checks"],
+}[NAME]
 
 
-ROOT = Path(__file__).resolve().parent.parent
-APP = "tests/apps/workbench"
-KIT = "crates/surface-kit/kit"
+OFFLINE = {
+    "chrome": ["ERR_INTERNET_DISCONNECTED", "Failed to fetch"],
+    "firefox": ["NetworkError"],
+    "webkit": ["internal error", "Load failed"],
+}[NAME]
 
 
-def copied(to):
-    for d in (APP + "/app", "crates/surface-kit/blocks", KIT):
-        shutil.copytree(ROOT / d, to / d)
-    (to / APP / "surface.json").write_text(
-        (ROOT / APP / "surface.json")
-        .read_text()
-        .replace('"@kit"', f'"../../../{KIT}"')
-        .replace('"@blocks"', '"../../../crates/surface-kit/blocks"')
-    )
+def faults(errors, *expected):
+    return [e for e in errors if not any(part in e for part in [*CUT_OFF, *expected])]

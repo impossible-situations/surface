@@ -1,98 +1,101 @@
-import json, os, re, shutil, subprocess, sys, tempfile
-from pathlib import Path
-from playwright.sync_api import sync_playwright
-from engine import PORTS, launch, result
+import json
+import re
+import shutil
+import subprocess
 
-ROOT = Path(__file__).resolve().parent.parent
-PORT = 4901 + PORTS
-B = f"http://127.0.0.1:{PORT}"
-bad = []
+from engine import browser
+from harness import ROOT, App, Server, check, finish, plain_env, tool
+
 STEPS = json.loads((ROOT / "site/start.json").read_text())
-KEEP = ROOT / "target/start"
+SKILLS = ROOT / "crates/cargo-surface/skill"
 
 
-def check(n, c, d=""):
-    said, failed = result(n, c, d)
-    print(said, flush=True)
-    failed and bad.append(n)
+def told(run):
+    return run.stdout + run.stderr
 
 
-def main(at):
-    tool = ROOT / "target/debug/cargo-surface"
-    app = at / "shelf"
-    env = {k: v for k, v in os.environ.items() if k not in ("OPEN", "PUBLIC_HOST")} | {
-        "CARGO_TARGET_DIR": str(KEEP),
-        "CARGO_NET_OFFLINE": "true",
-        "PORT": str(PORT),
-    }
+class Shelf:
+    def __init__(self, at, cargo_surface):
+        self.at, self.cargo_surface, self.app = at, cargo_surface, at / "shelf"
+        self.keep = ROOT / "target/start"
+        self.env = plain_env(CARGO_TARGET_DIR=str(self.keep), CARGO_NET_OFFLINE="true")
 
-    def run(*a, cwd=app):
-        return subprocess.run([tool, *a], cwd=cwd, env=env, capture_output=True, text=True, timeout=300)
+    def run(self, *args):
+        cwd = self.app if self.app.exists() else self.at
+        return subprocess.run([self.cargo_surface, *args], cwd=cwd, env=self.env, capture_output=True, text=True, timeout=300, check=False)
 
-    where = re.search(r'repository = "(.*)"', (ROOT / "Cargo.toml").read_text())[1]
-    skill = (ROOT / "crates/cargo-surface/skill/SKILL.md").read_text()
-    check("the skill installs from the repository this is", STEPS["install"].replace("{from}", where) in skill)
-    run(*STEPS["make"][0].split()[1:], "--path", ROOT, cwd=at)
-    shutil.copy(ROOT / "Cargo.lock", app)
-    kit = (ROOT / "crates/cargo-surface/skill/kit/SKILL.md").read_text()
-    run("skill")
+    def step(self, line, *more):
+        return self.run(*line.split()[1:], *more)
+
+
+def skills_are_written(shelf):
+    said = shelf.run("skill")
+    skill, kit = ((SKILLS / name).read_text() for name in ("SKILL.md", "kit/SKILL.md"))
+    source = re.search(r'repository = "(.*)"', (ROOT / "Cargo.toml").read_text())[1]
+    check("the skill installs from the repository this is", STEPS["install"].replace("{from}", source) in skill)
     check(
         "both skills can be put in a project",
-        all((app / f".claude/skills/{n}/SKILL.md").read_text() == s for n, s in (("surface", skill), ("surface-kit", kit))),
+        all(
+            (shelf.app / f".claude/skills/{name}/SKILL.md").read_text() == text for name, text in (("surface", skill), ("surface-kit", kit))
+        ),
+        told(said),
     )
-    for name, code in re.findall(r"```\w+ (app/ui/stages/\S+)\n(.*?)```", kit, re.S):
-        (app / name).parent.mkdir(parents=True, exist_ok=True)
-        (app / name).write_text(code)
-    said = run("check")
-    told = run("parts", "stages")
+    for name, code in re.findall(r"```\w+ (app/ui/stages/\S+)\n(.*?)```", kit, re.DOTALL):
+        (shelf.app / name).parent.mkdir(parents=True, exist_ok=True)
+        (shelf.app / name).write_text(code)
+    said, guide = shelf.run("check"), shelf.run("parts", "stages")
     check(
         "the component the skill writes holds, and has its own guide",
-        said.returncode == 0 and "<Stages" in told.stdout,
-        said.stdout + said.stderr + told.stdout,
+        said.returncode == 0 and "<Stages" in guide.stdout,
+        told(said) + told(guide),
     )
-    b = STEPS["broken"]
-    f = app / b["file"]
-    good = f.read_text()
-    assert b["find"] in good
-    f.write_text(good.replace(b["find"], b["put"]))
-    said = run("check")
-    f.write_text(good)
-    told = (said.stdout + said.stderr).replace(str(app) + "/", "")
-    check("the mistake is told of in the words the page has", said.returncode != 0 and "\n".join(b["says"]) in told and b["says"], told)
-    for e in STEPS["edits"]:
-        f = app / e["file"]
-        was = f.read_text()
-        near = e.get("after") or e["before"]
-        code = "\n".join(e["code"]) + "\n"
-        assert was.count(near) == 1, (e["file"], near)
-        f.write_text(was.replace(near, near + code if "after" in e else code + near))
-    said = run("check")
-    check("the views hold after every step", said.returncode == 0, said.stdout + said.stderr)
-    for line in STEPS["release"][:1]:
-        said = run(*line.split()[1:])
-        print("  " + said.stdout.strip().splitlines()[-1] if said.stdout else "")
-    check("it makes a release", said.returncode == 0, said.stdout + said.stderr)
-    s = subprocess.Popen([KEEP / "debug/shelf", "serve"], cwd=app, env=env, stdout=subprocess.PIPE, text=True)
-    s.stdout.readline()
-    try:
-        with sync_playwright() as p:
-            q = launch(p).new_page()
-            q.set_default_timeout(5000)
-            q.goto(B)
-            q.click("text=Kindred")
-            q.fill("[name=lent]", "Priya")
-            q.click("text=Save")
-            q.wait_for_timeout(300)
-            q.click("text=Reading list")
-            q.wait_for_selector("text=Lent to Priya")
-            check("and the new field does what the page says", True)
-    finally:
-        s.terminate()
-        s.wait()
+
+
+def the_mistake(shelf):
+    step = STEPS["broken"]
+    file = shelf.app / step["file"]
+    good = file.read_text()
+    file.write_text(good.replace(step["find"], step["put"]))
+    said = shelf.run("check")
+    file.write_text(good)
+    words = told(said).replace(f"{shelf.app}/", "")
+    check("the mistake is told of in the words the page has", said.returncode != 0 and "\n".join(step["says"]) in words, words)
+
+
+def the_edits(shelf):
+    for step in STEPS["edits"]:
+        file = shelf.app / step["file"]
+        near, code = step.get("after") or step["before"], "\n".join(step["code"]) + "\n"
+        was = file.read_text()
+        check(f"there is one place {step['place']}", was.count(near) == 1, near)
+        file.write_text(was.replace(near, near + code if "after" in step else code + near))
+    said = shelf.run("check")
+    check("the views hold after every step", said.returncode == 0, told(said))
+
+
+def the_release(shelf):
+    said = shelf.step(STEPS["release"][0])
+    check("it makes a release", said.returncode == 0, told(said))
+    with Server([shelf.keep / "debug/shelf", "serve"], shelf.at / "serve.txt", shelf.env, shelf.app) as server, browser() as b:
+        page = App(b, server).page()
+        page.goto("/")
+        page.click("text=Snow Diaries")
+        page.fill("[name=lent]", "Priya")
+        page.click("text=Save")
+        page.wait_for_timeout(300)
+        page.click("text=Reading list")
+        page.wait_for_selector("text=Lent to Priya")
+        check("and the new field does what the page says", True)
 
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory(prefix="surface-start-") as t:
-        main(Path(t).resolve())
-    print("failed: " + ", ".join(bad) if bad else "every step of getting started works")
-    sys.exit(bool(bad))
+    with tool() as (cargo_surface, at):
+        shelf = Shelf(at, cargo_surface)
+        said = shelf.step(STEPS["make"][0], "--path", ROOT)
+        check("a new app is written", said.returncode == 0, told(said))
+        shutil.copy(ROOT / "Cargo.lock", shelf.app)
+        skills_are_written(shelf)
+        the_mistake(shelf)
+        the_edits(shelf)
+        the_release(shelf)
+    finish("every step of getting started works")

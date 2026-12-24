@@ -1,104 +1,90 @@
-import os, re, subprocess, sys, time
-from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
-from playwright.sync_api import sync_playwright
-from engine import MANY, NAME, PORTS, faults, front, launch, phone, result
+import re
+from contextlib import suppress
 
-ROOT = Path(__file__).resolve().parent.parent
-PORT = 4788 + PORTS
-B = f"http://127.0.0.1:{PORT}"
-bad = []
+from playwright.sync_api import Error
 
-
-def check(n, c, d=""):
-    said, failed = result(n, c, d)
-    print(said, flush=True)
-    failed and bad.append(n)
-
+from engine import NAME, faults, front, phone
+from harness import check, on_a_server, suite
 
 SPOKEN = """()=>{window.said=[];window.sent=[];const send=window.fetch;window.fetch=(to,how)=>{how?.method?.toUpperCase()==='POST'&&sent.push(String(how.body));return send(to,how)};const real=document.ariaNotify;if(real)document.ariaNotify=function(w){said.push(w);return real.apply(this,arguments)};
 new MutationObserver(all=>all.forEach(m=>{const el=m.target.closest?.('[data-say]')??m.target.parentElement?.closest('[data-say]');if(el&&el.textContent)said.push(el.textContent)})).observe(document,{subtree:true,childList:true,characterData:true})}"""
 
 
-class Desk:
-    def __init__(s, b, **how):
-        s.b = b
-        s.ctx = b.new_context(**{"viewport": {"width": 1280, "height": 900}, **how})
-        s.pg = s.ctx.new_page()
-        s.pg.set_default_timeout(5000)
-        s.errs = []
-        s.pg.on("pageerror", lambda e: s.errs.append(str(e)))
-        s.open()
+class Bench:
+    def __init__(self, app, **options):
+        self.errs = app.errors
+        self.pg = app.watched(**{"viewport": {"width": 1280, "height": 900}} | options)
+        self.open()
 
-    def open(s):
-        s.pg.goto(f"{B}/parts")
-        s.pg.wait_for_load_state("load")
-        front(s.pg)
-        s.pg.evaluate(SPOKEN)
+    def open(self):
+        self.pg.goto("/parts")
+        self.pg.wait_for_load_state("load")
+        front(self.pg)
+        self.pg.evaluate(SPOKEN)
 
-    def at(s, sel):
-        return s.pg.locator(sel).first
+    def at(self, sel):
+        return self.pg.locator(sel).first
 
-    def focus(s, sel):
-        s.at(sel).scroll_into_view_if_needed()
-        s.at(sel).focus()
+    def focus(self, sel):
+        self.at(sel).scroll_into_view_if_needed()
+        self.at(sel).focus()
 
-    def key(s, *keys):
+    def key(self, *keys):
         for k in keys:
-            s.pg.keyboard.press(k)
-        s.wait(30)
+            self.pg.keyboard.press(k)
+        self.wait(30)
 
-    def wait(s, ms):
-        s.pg.wait_for_timeout(ms)
+    def wait(self, ms):
+        self.pg.wait_for_timeout(ms)
 
-    def js(s, code, arg=None):
-        return s.pg.evaluate(code, arg)
+    def js(self, code, arg=None):
+        return self.pg.evaluate(code, arg)
 
-    def on(s):
-        return s.js("()=>{const e=document.activeElement;return (e.ariaLabel||e.textContent||'').trim()}")
+    def on(self):
+        return self.js("()=>{const e=document.activeElement;return (e.ariaLabel||e.textContent||'').trim()}")
 
-    def attr(s, sel, name):
-        return s.at(sel).get_attribute(name)
+    def attr(self, sel, name):
+        return self.at(sel).get_attribute(name)
 
-    def value(s, sel):
-        return s.at(sel).input_value()
+    def value(self, sel):
+        return self.at(sel).input_value()
 
     @property
-    def posts(s):
-        return s.js("sent")
+    def posts(self):
+        return self.js("sent")
 
-    def said(s):
-        s.wait(200)
-        return s.js("said")
+    def said(self):
+        self.wait(200)
+        return self.js("said")
 
-    def until(s, code, ms=3000):
+    def until(self, code, ms=3000):
         for _ in range(ms // 50):
-            if s.js(code):
+            if self.js(code):
                 return True
-            s.wait(50)
+            self.wait(50)
         return False
 
-    def middle(s, sel):
-        b = s.at(sel).bounding_box()
+    def middle(self, sel):
+        b = self.at(sel).bounding_box()
         return b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
 
-    def drag(s, sel, dx, dy, steps=8, let_go=True):
-        x, y = s.middle(sel)
-        s.pg.mouse.move(x, y)
-        s.pg.mouse.down()
-        s.pg.mouse.move(x + dx, y + dy, steps=steps)
-        let_go and s.pg.mouse.up()
+    def drag(self, sel, dx, dy, steps=8, let_go=True):
+        x, y = self.middle(sel)
+        self.pg.mouse.move(x, y)
+        self.pg.mouse.down()
+        self.pg.mouse.move(x + dx, y + dy, steps=steps)
+        let_go and self.pg.mouse.up()
 
-    def done(s, name):
-        check(f"{name}: no script failed", not faults(s.errs), s.errs[:3])
-        s.ctx.close()
+    def done(self, name):
+        check(f"{name}: no script failed", not faults(self.errs), self.errs[:3])
+        self.pg.context.close()
 
 
 OPEN = "(id)=>document.getElementById(id).matches(':popover-open')"
 
 
-def fields(b):
-    d = Desk(b)
+def fields(app):
+    d = Bench(app)
     n = "input[name=demo-copies]"
     d.focus(n)
     d.key("ArrowUp")
@@ -199,8 +185,8 @@ def fields(b):
     d.done("fields")
 
 
-def pickers(b):
-    d = Desk(b)
+def pickers(app):
+    d = Bench(app)
     i = "pick-from input[role=combobox]"
     L = "document.querySelector('pick-from [role=listbox]')"
     d.focus(i)
@@ -269,13 +255,11 @@ def pickers(b):
     d.pg.keyboard.type("o")
     d.wait(500)
     for r in slow:
-        try:
+        with suppress(Error):
             r.fulfill(
                 body='<template data-region="readers-list"><ul id="readers-list" role="listbox"><li role="option" data-value="late">late</li></ul></template>',
                 content_type="text/html",
             )
-        except Exception:
-            pass
     d.wait(200)
     check(
         "an older answer is never shown",
@@ -310,8 +294,8 @@ def pickers(b):
     d.done("pickers")
 
 
-def menus(b):
-    d = Desk(b)
+def menus(app):
+    d = Bench(app)
     opener = '[aria-haspopup=menu]:has-text("Options")'
     menu = d.attr(opener, "popovertarget")
     d.focus(opener)
@@ -381,7 +365,7 @@ def menus(b):
     d.done("menus")
     if NAME == "firefox":
         return
-    t = Desk(b, **phone(viewport={"width": 390, "height": 800}))
+    t = Bench(app, **phone(viewport={"width": 390, "height": 800}))
     t.wait(400)
     a = t.at("[data-area]")
     a.scroll_into_view_if_needed()
@@ -396,8 +380,8 @@ def menus(b):
     t.done("menus on a phone")
 
 
-def choices(b):
-    d = Desk(b)
+def choices(app):
+    d = Bench(app)
     d.focus("[role=tab]")
     d.key("ArrowRight")
     check(
@@ -459,8 +443,8 @@ def choices(b):
     d.done("choices")
 
 
-def places(b):
-    d = Desk(b)
+def places(app):
+    d = Bench(app)
     d.focus("[role=treeitem]")
     d.key("ArrowDown")
     check("arrows move down a tree", d.until("document.activeElement.ariaLabel==='pages'"), d.on())
@@ -514,7 +498,7 @@ def places(b):
     sent = d.posts[-1] if d.posts else ""
     check(
         "the new order is sent once",
-        len(d.posts) == n + 1 == 2 and [m for m in re.findall(r"canary|store|live|test", sent)] == ["canary", "store", "live", "test"],
+        len(d.posts) == n + 1 == 2 and re.findall(r"canary|store|live|test", sent) == ["canary", "store", "live", "test"],
         d.posts,
     )
     d.key("Home", "Escape")
@@ -532,8 +516,8 @@ def places(b):
     d.done("places")
 
 
-def layers(b):
-    d = Desk(b)
+def layers(app):
+    d = Bench(app)
     T = ".parts_set tip-over"
     shown = f"document.querySelector('{T} [role=tooltip]').matches(':popover-open')"
     d.at(f"{T} button").hover()
@@ -584,8 +568,8 @@ def layers(b):
     d.done("layers")
 
 
-def narrow(b):
-    d = Desk(b, viewport={"width": 390, "height": 700})
+def narrow(app):
+    d = Bench(app, viewport={"width": 390, "height": 700})
     SHIFT = "(el,x)=>{const own=el.closest('link-peek');if(own)own.style.flexBasis='100%';el.style.marginInlineStart=x-el.getBoundingClientRect().left+'px'}"
 
     def fits(opener, panel, x, y, open):
@@ -614,8 +598,8 @@ def narrow(b):
     d.done("a narrow window")
 
 
-def mirrored(b):
-    d = Desk(b)
+def mirrored(app):
+    d = Bench(app)
     d.js("document.documentElement.dir='rtl'")
     d.focus("[role=tab]")
     d.key("ArrowLeft")
@@ -655,7 +639,7 @@ def mirrored(b):
     d.done("right to left")
 
 
-ALL = {
+SECTIONS = {
     "fields": fields,
     "pickers": pickers,
     "menus": menus,
@@ -667,55 +651,5 @@ ALL = {
 }
 
 
-def one(name):
-    with sync_playwright() as p:
-        b = launch(p)
-        ALL[name](b)
-        b.close()
-
-
-def main(names):
-    subprocess.run(["cargo", "run", "-q", "-p", "workbench", "--", "build"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
-    t = time.time()
-    s = subprocess.Popen(
-        [ROOT / "target/debug/workbench", "serve"],
-        cwd=ROOT,
-        env={**os.environ, "PORT": str(PORT), "SURFACE_TEST": "1"},
-        stdout=subprocess.PIPE,
-        text=True,
-    )
-    if not s.stdout.readline():
-        sys.exit(f"port {PORT} is not free")
-    try:
-
-        def each(n):
-            try:
-                r = subprocess.run(
-                    [sys.executable, __file__, "--one", n],
-                    cwd=ROOT,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                    text=True,
-                    timeout=180,
-                )
-                return r.stdout, r.returncode
-            except subprocess.TimeoutExpired as e:
-                return (e.stdout or b"").decode() + "FAIL stuck for three minutes\n", 1
-
-        failed = 0
-        with ThreadPoolExecutor(MANY) as pool:
-            for n, (out, code) in zip(names, pool.map(each, names)):
-                print(f"{n}\n{out}", end="", flush=True)
-                failed += out.count("FAIL ") + (code != 0 and "FAIL " not in out)
-        print(f"{failed} failed, {time.time() - t:.0f} s")
-        sys.exit(bool(failed))
-    finally:
-        s.terminate()
-        s.wait()
-
-
 if __name__ == "__main__":
-    if sys.argv[1:2] == ["--one"]:
-        one(sys.argv[2])
-        sys.exit(bool(bad))
-    main(sys.argv[1:] or list(ALL))
+    suite("workbench", {name: on_a_server(section) for name, section in SECTIONS.items()}, "every part works")

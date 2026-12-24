@@ -1,21 +1,10 @@
-import json, os, random, re, subprocess, sys, time, urllib.error, urllib.request
-from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
-from playwright.sync_api import sync_playwright
-from engine import MANY, NAME, PORTS, clipboard, launch, phone, result, stopped
+import json
+import random
+import re
+import time
 
-ROOT = Path(__file__).resolve().parent.parent
-PORT = int(os.environ.get("PORT", "4400"))
-B = f"http://127.0.0.1:{PORT}"
-
-
-def render(n, m):
-    return (
-        urllib.request.urlopen(urllib.request.Request(f"{B}/render/{n}", json.dumps(m).encode(), {"sec-fetch-site": "same-origin"}))
-        .read()
-        .decode()
-    )
-
+from engine import NAME, OFFLINE, clipboard, faults, phone, stopped
+from harness import check, on_a_server, suite
 
 R = random.Random(7)
 W = ["", "iss", " sub ", "tier", 'a<b&"c"', "store.code", "\u00a0iss", "ünï"]
@@ -34,7 +23,7 @@ def uniq(f, n):
 
 
 def pair():
-    return dict(id=rid(), key=R.choice(W), value=R.choice(W))
+    return {"id": rid(), "key": R.choice(W), "value": R.choice(W)}
 
 
 def rule():
@@ -52,67 +41,81 @@ G = ["authorization_code", "refresh_token", "client_credentials"]
 
 
 def client():
-    return dict(
-        title="Reader portal",
-        reserved=["iss", "sub"],
-        grant_types=G,
-        draft=dict(
-            name=R.choice(W),
-            public=R.random() < 0.5,
-            auth=R.choice(["client_secret_basic", "private_key_jwt"]),
-            grants=[g for g in G if R.random() < 0.5],
-            id_token_on_refresh=R.random() < 0.5,
-            rules=uniq(rule, 6),
-            error=R.choice(["", "No"]),
-        ),
-    )
+    return {
+        "title": "Reader portal",
+        "reserved": ["iss", "sub"],
+        "grant_types": G,
+        "draft": {
+            "name": R.choice(W),
+            "public": R.random() < 0.5,
+            "auth": R.choice(["client_secret_basic", "private_key_jwt"]),
+            "grants": [g for g in G if R.random() < 0.5],
+            "id_token_on_refresh": R.random() < 0.5,
+            "rules": uniq(rule, 6),
+            "error": R.choice(["", "No"]),
+        },
+    }
 
 
 def build():
-    return dict(id=rid(), service=R.choice(W), version="1", change="", config=R.random() < 0.5)
+    return {"id": rid(), "service": R.choice(W), "version": "1", "change": "", "config": R.random() < 0.5}
 
 
 def ship():
-    return dict(
-        title="New ship",
-        zone="Sydney",
-        ship=dict(
-            zone="Australia/Sydney",
-            placement=R.choice(["test", "live_north", "live_south"]),
-            reason=R.choice(W),
-            scheduled=R.random() < 0.5,
-            at="",
-            builds=uniq(build, 7),
-            error=R.choice(["", "No"]),
-        ),
-    )
+    return {
+        "title": "New ship",
+        "zone": "Sydney",
+        "ship": {
+            "zone": "Australia/Sydney",
+            "placement": R.choice(["test", "live_north", "live_south"]),
+            "reason": R.choice(W),
+            "scheduled": R.random() < 0.5,
+            "at": "",
+            "builds": uniq(build, 7),
+            "error": R.choice(["", "No"]),
+        },
+    }
 
 
 NORM = """(root)=>{const f=n=>{if(n.nodeType===3)return n.data;if(n.nodeType!==1)return '';if(n.localName==='template'||n.localName==='script')return '';
  const a=[...n.attributes].filter(x=>!['value','checked','selected','data-l','data-unsaved','data-island','data-load'].includes(x.name)).map(x=>x.name+'='+x.value).sort().join('|');
  const p=n.localName==='input'?(n.type==='checkbox'?'c'+n.checked:'v'+n.value):n.localName==='select'||n.localName==='textarea'?'v'+n.value:'';
  return '<'+n.localName+' '+a+' '+p+'>'+(n.localName==='textarea'?[]:[...n.childNodes]).map(f).filter(Boolean).join('')+'</>'};return f(root)}"""
-ok = []
-bad = []
 
 
-def check(n, c, d=""):
-    said, failed = result(n, c, d)
-    print(said, flush=True)
-    failed and bad.append(n)
+def loaded(page):
+    names = []
+    page.on("request", lambda r: r.url.endswith(".js") and names.append(r.url.split("/")[-1].split(".")[0]))
+    return names
 
 
-def parity(b, ctx, pg, errs, which):
+def fresh(app, path):
+    page = app.page()
+    page.goto(path)
+    page.wait_for_timeout(500)
+    return page
+
+
+def late(page, name):
+    page.route(f"**/assets/{name}.*.js", lambda r: (time.sleep(0.4), r.continue_()))
+
+
+def saved(app, name):
+    return [x["key"] for x in app.json("/log") if "client" in x and x["client"]["name"] == name]
+
+
+def parity(app, which):
+    pg = app.watched()
     make = {"client": client, "ship-live": ship}[which]
     n = 150
     miss = 0
     first = ""
-    drawn = pg.context.new_page()
-    pg.goto(f"{B}/{which.replace('-', '/')}")
+    drawn = app.page()
+    pg.goto("/" + which.replace("-", "/"))
     pg.wait_for_timeout(200)
     pg.evaluate("()=>import('@surface/core').then(m=>{window.L=m})")
     for _ in range(n):
-        html = render(which, make())
+        html = app.ask(f"/render/{which}", json.dumps(make()).encode()).read().decode()
         pg.evaluate(
             """([sy])=>{const el=document.querySelector('[data-live]');L.views.get(el)(sy)}""",
             [html.split('<script type="application/json">')[1].split("</script>")[0].replace("&lt;", "<")],
@@ -123,14 +126,15 @@ def parity(b, ctx, pg, errs, which):
         if got != want:
             miss += 1
             if not first:
-                k = next((i for i, (a, c) in enumerate(zip(got, want)) if a != c), 0)
+                k = next((i for i, (a, c) in enumerate(zip(got, want, strict=False)) if a != c), 0)
                 first = f"\n GOT {got[max(0, k - 80) : k + 120]}\nWANT {want[max(0, k - 80) : k + 120]}"
     drawn.close()
     check(f"parity {which}: browser reaches the server's DOM for {n} random states", miss == 0, f"{miss} differ {first}")
 
 
-def forms(b, ctx, pg, errs):
-    pg.goto(f"{B}/client")
+def forms(app):
+    pg = app.watched()
+    pg.goto("/client")
     pg.wait_for_timeout(200)
     pg.click("text=Add claim rule")
     pg.locator(".client_rule").nth(2).locator("input").first.type("iss")
@@ -160,9 +164,8 @@ def forms(b, ctx, pg, errs):
     pg.wait_for_timeout(100)
     st = pg.get_attribute("#client", "data-state")
     pg.wait_for_timeout(700)
-    log = [l for l in json.loads(urllib.request.urlopen(f"{B}/log").read()) if "client" in l]
-    last = log[-1]["client"]
-    check("three presses send one request, marked pending", st == "pending" and len([l for l in log if l["client"]["name"] == "slow"]) == 1)
+    last = [x for x in app.json("/log") if "client" in x][-1]["client"]
+    check("three presses send one request, marked pending", st == "pending" and len(saved(app, "slow")) == 1)
     check(
         "the posted form decodes to the typed draft",
         last["public"]
@@ -182,7 +185,7 @@ def forms(b, ctx, pg, errs):
         pg.locator(".client_rule").nth(2).locator("input").first.get_attribute("name") == "rules[102].claim",
     )
     pg.fill("input[name=name]", "offline")
-    ctx.set_offline(True)
+    pg.context.set_offline(True)
     pg.click("main button[type=submit]")
     pg.wait_for_timeout(200)
     check(
@@ -195,17 +198,14 @@ def forms(b, ctx, pg, errs):
     pg.on("request", lambda r: keys.append(r.headers.get("idempotency-key")) if r.method == "POST" else None)
     pg.click("main button[type=submit]")
     pg.wait_for_timeout(100)
-    ctx.set_offline(False)
+    pg.context.set_offline(False)
     pg.click("main button[type=submit]")
     pg.wait_for_timeout(300)
     check("a retry of the same body carries the same key", len(keys) == 2 and keys[0] == keys[1] and keys[0], str(keys))
 
-    def saves():
-        return [l["key"] for l in json.loads(urllib.request.urlopen(f"{B}/log").read()) if "client" in l and l["client"]["name"] == "once"]
-
     pg.fill("input[name=name]", "once")
     for status, of in ((502, None), (500, None), (503, "another")):
-        before = len(saves())
+        before = len(saved(app, "once"))
         pg.evaluate(
             """([status,of])=>{window.__here=1;const real=fetch;window.fetch=async(...asked)=>{window.fetch=real;await real(...asked);return new Response('',{status,headers:of?{'surface-build':of}:{}})}}""",
             [status, of],
@@ -214,12 +214,12 @@ def forms(b, ctx, pg, errs):
         pg.wait_for_timeout(400)
         check(
             f"a {status} in place of a saved answer is not sent again" + (" by another release" if of else ""),
-            len(saves()) == before + 1 and pg.evaluate("window.__here") == 1 and pg.input_value("input[name=name]") == "once",
-            str(saves()),
+            len(saved(app, "once")) == before + 1 and pg.evaluate("window.__here") == 1 and pg.input_value("input[name=name]") == "once",
+            str(saved(app, "once")),
         )
     pg.click("main button[type=submit]")
     pg.wait_for_timeout(300)
-    check("and the next press carries the same key", len(set(saves())) == 1 and saves()[0], str(saves()))
+    check("and the next press carries the same key", len(set(saved(app, "once"))) == 1 and saved(app, "once")[0], str(saved(app, "once")))
     pg.evaluate("window.__doc=1")
     pg.click('nav a[href="/ship"]')
     pg.wait_for_selector("#ship")
@@ -262,35 +262,30 @@ def forms(b, ctx, pg, errs):
     )
     check(
         "no page error in the forms",
-        not [
-            e
-            for e in errs
-            if not any(
-                x in e for x in ("ERR_INTERNET", "fetch", "422", "500", "502", "503", "internal error", "Load failed", "NetworkError")
-            )
-        ],
-        str(errs[:4]),
+        not faults(app.errors, *OFFLINE, "422", "500", "502", "503"),
+        app.errors[:4],
     )
 
 
-def rollout(b, ctx, pg, errs):
-    pg.goto(f"{B}/ship")
+def rollout(app):
+    pg = app.watched()
+    pg.goto("/ship")
     pg.wait_for_timeout(400)
     pg.locator("[data-builds] li").first.locator("button").nth(1).click()
-    late = b.new_context().new_page()
-    late.route("**/ship/draft*", lambda r: (late.wait_for_timeout(500), r.continue_()))
-    late.goto(f"{B}/ship")
-    late.wait_for_timeout(400)
-    late.locator("[data-builds] li").first.locator("button").nth(1).click(no_wait_after=True)
-    stopped(late, 'nav a[href="/rollout"]')
+    slow = app.page()
+    slow.route("**/ship/draft*", lambda r: (slow.wait_for_timeout(500), r.continue_()))
+    slow.goto("/ship")
+    slow.wait_for_timeout(400)
+    slow.locator("[data-builds] li").first.locator("button").nth(1).click(no_wait_after=True)
+    stopped(slow, 'nav a[href="/rollout"]')
 
     def asked():
-        return late.locator("dialog[data-leave]").count() == 1 and late.locator("dialog[data-leave]").evaluate("d=>d.open")
+        return slow.locator("dialog[data-leave]").count() == 1 and slow.locator("dialog[data-leave]").evaluate("d=>d.open")
 
     soon = asked()
-    late.wait_for_timeout(700)
-    check("a new order counts as unsaved before its answer arrives, and the question stays", soon and asked(), str((soon, late.url)))
-    late.close()
+    slow.wait_for_timeout(700)
+    check("a new order counts as unsaved before its answer arrives, and the question stays", soon and asked(), str((soon, slow.url)))
+    slow.close()
     stopped(pg, 'nav a[href="/rollout"]')
     pg.click("button[value=leave]")
     pg.wait_for_timeout(300)
@@ -306,7 +301,7 @@ def rollout(b, ctx, pg, errs):
         and pg.evaluate("document.activeElement.localName") == "textarea"
         and pg.locator("details p").nth(1).inner_text() != note,
     )
-    copied = clipboard(ctx, pg)
+    copied = clipboard(pg.context, pg)
     pg.click("text=Copy status")
     pg.wait_for_timeout(100)
     check(
@@ -328,18 +323,14 @@ def rollout(b, ctx, pg, errs):
     pg.wait_for_timeout(1500)
     st = pg.evaluate("said")
     check("an unchanged page answers 304", st and set(st) == {304}, str(st))
-    check(
-        "no policy violation and no page error",
-        not [e for e in errs if "ERR_INTERNET" not in e and "fetch" not in e and "surface2" not in e and "422" not in e],
-        str([e for e in errs if "ERR_INTERNET" not in e and "422" not in e][:6]),
-    )
+    check("no policy violation and no page error", not faults(app.errors), app.errors[:4])
 
 
-def policy(b, ctx, pg, errs):
-    ctx2 = b.new_context()
-    q = ctx2.new_page()
+def policy(app):
+    pg = app.watched()
+    q = app.page()
     q.route("**/assets/live.*.js", lambda r: (time.sleep(0.6), r.continue_()))
-    q.goto(f"{B}/client", wait_until="commit")
+    q.goto("/client", wait_until="commit")
     q.wait_for_selector(".client_rule")
     q.locator(".client_rule").first.locator("input").first.fill("sub")
     q.wait_for_timeout(1300)
@@ -348,21 +339,16 @@ def policy(b, ctx, pg, errs):
         q.locator(".client_rule").first.locator("[role=alert].field_error").count() == 1
         and q.locator(".client_rule").first.locator("input").first.input_value() == "sub",
     )
-    ctx3 = b.new_context(java_script_enabled=False)
-    q = ctx3.new_page()
-    q.goto(f"{B}/client")
+    q = app.page(java_script_enabled=False)
+    q.goto("/client")
     q.fill("input[name=name]", "taken")
     q.click("main button[data-kind=primary]")
     check(
         "with no script the form posts and the refusal renders",
         q.locator("main .alert_root").inner_text().startswith("That name") and q.locator(".client_rule").count() >= 2,
     )
-    check(
-        "no policy violation and no page error",
-        not [e for e in errs if "ERR_INTERNET" not in e and "fetch" not in e and "surface2" not in e and "422" not in e],
-        str([e for e in errs if "ERR_INTERNET" not in e and "422" not in e][:6]),
-    )
-    pg.goto(f"{B}/client")
+    check("no policy violation and no page error", not faults(app.errors), app.errors[:4])
+    pg.goto("/client")
     pg.wait_for_timeout(300)
     check(
         "a utility outranks the component it sits on",
@@ -394,8 +380,9 @@ def policy(b, ctx, pg, errs):
     )
 
 
-def shell(b, ctx, pg, errs):
-    pg.goto(f"{B}/services")
+def shell(app):
+    pg = app.watched()
+    pg.goto("/services")
     pg.wait_for_timeout(300)
 
     def wait(n=350):
@@ -422,7 +409,7 @@ def shell(b, ctx, pg, errs):
     row("orders").click(button="right", position={"x": 300, "y": 20})
     wait()
     check("a quick right click asks for its own row", pg.get_attribute("#row-menu", "aria-label") == "Actions for orders")
-    pg.goto(f"{B}/services/identity")
+    pg.goto("/services/identity")
     pg.wait_for_timeout(300)
     pg.click(".panel_root button[command=show-modal]")
     wait()
@@ -435,7 +422,7 @@ def shell(b, ctx, pg, errs):
         and row("identity").locator(".track_root").get_attribute("data-stage") == "live"
         and row("identity").locator(".track_live").inner_text() == "26.52.1",
     )
-    pg.goto(f"{B}/services")
+    pg.goto("/services")
     pg.wait_for_timeout(300)
     h0 = pg.evaluate("history.length")
     pg.locator(".services_query").press_sequentially("pay", delay=60)
@@ -469,8 +456,9 @@ def shell(b, ctx, pg, errs):
     pg.keyboard.press("Control+b")
 
 
-def shell_look(b, ctx, pg, errs):
-    pg.goto(f"{B}/ship/live")
+def shell_look(app):
+    pg = app.watched()
+    pg.goto("/ship/live")
     pg.wait_for_timeout(300)
     pg.evaluate(
         "()=>{window.moving=0;const see=()=>{moving=Math.max(moving,[...document.querySelectorAll('[data-builds] li')].filter(l=>l.getAnimations().length).length);requestAnimationFrame(see)};see()}"
@@ -478,9 +466,8 @@ def shell_look(b, ctx, pg, errs):
     pg.locator("[data-builds] li").first.locator("button").nth(1).click()
     pg.wait_for_timeout(400)
     check("a moved row animates from where it was", pg.evaluate("moving") > 0)
-    cr = b.new_context(reduced_motion="reduce")
-    q = cr.new_page()
-    q.goto(f"{B}/ship/live")
+    q = app.page(reduced_motion="reduce")
+    q.goto("/ship/live")
     q.wait_for_timeout(300)
     q.evaluate(
         "()=>{window.turns=0;const f=Document.prototype.startViewTransition;if(f)Document.prototype.startViewTransition=function(c){window.turns++;return f.call(this,c)}}"
@@ -499,20 +486,23 @@ def shell_look(b, ctx, pg, errs):
     )
 
 
-def parts(b, ctx, pg, errs):
+def parts(app):
+    pg = app.watched()
+
     def wait(n=300):
         return pg.wait_for_timeout(n)
 
     def active():
         return pg.evaluate("document.activeElement.textContent.trim()||document.activeElement.ariaLabel")
 
-    pg.goto(f"{B}/services")
+    pg.goto("/services")
     wait()
     row = pg.locator("tr", has_text="orders")
     button = row.locator("[aria-haspopup=menu]")
 
     def edge(l):
-        return (lambda x: x["x"] + x["width"])(l.bounding_box())
+        box = l.bounding_box()
+        return box["x"] + box["width"]
 
     row.click(button="right", position={"x": 300, "y": 20})
     wait()
@@ -523,7 +513,7 @@ def parts(b, ctx, pg, errs):
     check("a menu opens at its button after a right click elsewhere", abs(edge(pg.locator("#row-menu")) - edge(button)) < 12)
     pg.keyboard.press("Escape")
     wait()
-    pg.click('button[aria-label="Jarred, your account"]')
+    pg.click('button[aria-label="Robin, your account"]')
     wait()
     pg.keyboard.type("same as")
     check("typing with a space finds a menu item", active() == "Same as this device", active())
@@ -581,7 +571,7 @@ def parts(b, ctx, pg, errs):
     wait(600)
     check("following a link closes the drawer", pg.url.endswith("/parts") and not pg.locator("#sidebar").is_visible())
     pg.set_viewport_size({"width": 1280, "height": 800})
-    pg.goto(f"{B}/client")
+    pg.goto("/client")
     wait()
     pg.locator(".client_rule").first.locator("input").first.fill("iss")
     wait(100)
@@ -589,39 +579,29 @@ def parts(b, ctx, pg, errs):
     check("an error stays out of its field's name", name == "Claim name", name)
 
 
-def lazy(b, ctx, pg, errs):
-    def fresh(path, **k):
-        c = b.new_context(viewport={"width": 1280, "height": 800}, **k)
-        q = c.new_page()
-        q.set_default_timeout(5000)
-        got = []
-        q.on("request", lambda r: r.url.endswith(".js") and got.append(r.url.split("/")[-1].split(".")[0]))
-        q.goto(f"{B}/{path}")
-        q.wait_for_timeout(500)
-        return c, q, got
-
+def lazy(app):
     loads = {}
-    for path in ("services", "services/identity", "findings", "parts"):
-        c, _, got = fresh(path)
+    for path in ("/services", "/services/identity", "/findings", "/parts"):
+        q = app.page()
+        got = loaded(q)
+        q.goto(path)
+        q.wait_for_timeout(500)
         loads[path] = set(got)
-        c.close()
+        q.context.close()
     check(
         "a page with nothing live on it loads only the core before anyone touches it",
         all(v == {"core"} for v in loads.values()),
         str(loads),
     )
-    c = b.new_context(**phone(viewport={"width": 390, "height": 800}))
-    q = c.new_page()
-    q.set_default_timeout(5000)
-    got = []
-    q.on("request", lambda r: r.url.endswith(".js") and got.append(r.url.split("/")[-1].split(".")[0]))
-    q.goto(f"{B}/parts")
+    q = app.page(**phone(viewport={"width": 390, "height": 800}))
+    got = loaded(q)
+    q.goto("/parts")
     q.wait_for_timeout(500)
     got.clear()
     q.tap("#release-checks-tab")
     q.wait_for_timeout(200)
     check("on a touch screen the first tap finds its module already there", q.locator("#release-checks").is_visible() and not got, str(got))
-    q.goto(f"{B}/client")
+    q.goto("/client")
     q.wait_for_timeout(300)
     check(
         "fields on a touch screen are large enough that Safari does not zoom",
@@ -629,35 +609,22 @@ def lazy(b, ctx, pg, errs):
             "[...document.querySelectorAll('input:not([type=hidden],[type=checkbox],[type=radio]),select,textarea')].every(e=>parseFloat(getComputedStyle(e).fontSize)>=16)"
         ),
     )
-    c.close()
+    q.context.close()
 
 
-def early(b, ctx, pg, errs):
-    def fresh(path, **k):
-        c = b.new_context(viewport={"width": 1280, "height": 800}, **k)
-        q = c.new_page()
-        q.set_default_timeout(5000)
-        got = []
-        q.on("request", lambda r: r.url.endswith(".js") and got.append(r.url.split("/")[-1].split(".")[0]))
-        q.goto(f"{B}/{path}")
-        q.wait_for_timeout(500)
-        return c, q, got
-
-    def late(q, name):
-        return q.route(f"**/assets/{name}.*.js", lambda r: (time.sleep(0.4), r.continue_()))
-
-    c, q, got = fresh("services")
+def early(app):
+    q = fresh(app, "/services")
     late(q, "side-toggle")
     q.click("side-toggle button")
     q.wait_for_timeout(900)
     check("a click made before its module arrives still counts, once", q.evaluate("document.documentElement.hasAttribute('data-rail')"))
-    c.close()
-    c, q, got = fresh("parts")
+    q.context.close()
+    q = fresh(app, "/parts")
     late(q, "tab-set")
     q.click("#release-checks-tab")
     q.wait_for_timeout(900)
-    c.close()
-    c, q, got = fresh("parts")
+    q.context.close()
+    q = fresh(app, "/parts")
     late(q, "tab-set")
     q.focus("#release-changes-tab")
     q.keyboard.press("ArrowRight")
@@ -666,8 +633,8 @@ def early(b, ctx, pg, errs):
         "an arrow key pressed before its module arrives still moves",
         q.locator("#release-checks").is_visible() and q.evaluate("document.activeElement.id") == "release-checks-tab",
     )
-    c.close()
-    c, q, got = fresh("services")
+    q.context.close()
+    q = fresh(app, "/services")
     late(q, "pop-menu")
     t = q.locator("tr", has_text="orders").locator("[aria-haspopup=menu]")
     t.click()
@@ -678,12 +645,10 @@ def early(b, ctx, pg, errs):
         and q.evaluate("document.activeElement.textContent.trim()") == "Open"
         and t.get_attribute("aria-expanded") == "true",
     )
-    c.close()
-    c, q, got = fresh("ship/live")
-    q.close()
-    q = c.new_page()
+    q.context.close()
+    q = fresh(app, "/ship/live").context.new_page()
     late(q, "ship-live")
-    q.goto(f"{B}/ship/live", wait_until="commit")
+    q.goto("/ship/live", wait_until="commit")
     q.locator("[data-builds] li").nth(2).locator("button").first.click()
     q.wait_for_timeout(1200)
     check(
@@ -691,24 +656,24 @@ def early(b, ctx, pg, errs):
         [x.split()[0] for x in q.locator("[data-builds] li").all_inner_texts()] == ["identity", "customer", "gateway"],
         str(q.locator("[data-builds] li").all_inner_texts()),
     )
-    c.close()
-    c, q, got = fresh("client")
-    q.close()
-    q = c.new_page()
+    q.context.close()
+    q = fresh(app, "/client").context.new_page()
     late(q, "unsaved")
-    q.goto(f"{B}/client", wait_until="commit")
+    q.goto("/client", wait_until="commit")
     q.fill("input[name=name]", "Early")
     q.wait_for_timeout(1000)
     check("a change made before the guard arrives counts as unsaved", q.get_attribute("#client", "data-unsaved") == "yes")
-    c.close()
+    q.context.close()
 
 
-def drafts(b, ctx, pg, errs):
+def drafts(app):
+    pg = app.watched()
+
     def names(q=pg):
         return [x.split()[0] for x in q.locator("[data-builds] li").all_inner_texts()]
 
     wait = pg.wait_for_timeout
-    pg.goto(f"{B}/ship")
+    pg.goto("/ship")
     wait(400)
 
     def down(q, n):
@@ -751,10 +716,10 @@ def drafts(b, ctx, pg, errs):
         str((names(), pg.input_value("textarea"), pg.get_attribute("#ship", "data-unsaved"))),
     )
     pg.unroute("**/ship/draft")
-    ctx.set_offline(True)
+    pg.context.set_offline(True)
     down(pg, "identity").click()
     wait(200)
-    ctx.set_offline(False)
+    pg.context.set_offline(False)
     check(
         "a draft that fails says so and changes nothing",
         names() == ["identity", "gateway", "customer"] and "did not go through" in pg.inner_text("[data-toasts]"),
@@ -764,7 +729,7 @@ def drafts(b, ctx, pg, errs):
     pg.click("main button[data-kind=primary]")
     wait(500)
     check("saving waits for the draft before it", pg.url.endswith("/rollout"), pg.url)
-    pg.goto(f"{B}/ship")
+    pg.goto("/ship")
     wait(300)
     pg.fill("textarea", "x")
     box = pg.locator("main button[data-kind=primary]").bounding_box()
@@ -782,9 +747,8 @@ def drafts(b, ctx, pg, errs):
     wait(100)
     check("nothing moves while a button is held down", held is None and pg.evaluate("window.drawn") == 1, str(held))
     if NAME != "firefox":
-        c = b.new_context(java_script_enabled=False)
-        q = c.new_page()
-        q.goto(f"{B}/ship")
+        q = app.page(java_script_enabled=False)
+        q.goto("/ship")
         q.fill("textarea", "Kept")
         with q.expect_navigation():
             down(q, "identity").click()
@@ -793,29 +757,12 @@ def drafts(b, ctx, pg, errs):
             names(q) == ["gateway", "identity", "customer"] and q.input_value("textarea") == "Kept",
             str(names(q)),
         )
-        c.close()
-    check(
-        "no page error in the drafts",
-        not [e for e in errs if not any(x in e for x in ("ERR_INTERNET", "fetch", "internal error", "Load failed", "NetworkError"))],
-        str(errs[:4]),
-    )
+        q.context.close()
+    check("no page error in the drafts", not faults(app.errors, *OFFLINE), app.errors[:4])
 
 
-def lost(b, ctx, pg, errs):
-    def fresh(path, **k):
-        c = b.new_context(viewport={"width": 1280, "height": 800}, **k)
-        q = c.new_page()
-        q.set_default_timeout(5000)
-        got = []
-        q.on("request", lambda r: r.url.endswith(".js") and got.append(r.url.split("/")[-1].split(".")[0]))
-        q.goto(f"{B}/{path}")
-        q.wait_for_timeout(500)
-        return c, q, got
-
-    def late(q, name):
-        return q.route(f"**/assets/{name}.*.js", lambda r: (time.sleep(0.4), r.continue_()))
-
-    c, q, got = fresh("services")
+def lost(app):
+    q = fresh(app, "/services")
     late(q, "patch")
     q.click("text=gateway")
     q.wait_for_timeout(1200)
@@ -823,15 +770,15 @@ def lost(b, ctx, pg, errs):
         "a link followed before the patch module arrives still swaps in place",
         q.url.endswith("/gateway") and q.locator("aside.panel_root h2").inner_text() == "gateway",
     )
-    c.close()
-    c, q, got = fresh("client")
+    q.context.close()
+    q = fresh(app, "/client")
     q.route("**/assets/patch.*.js", lambda r: r.abort())
     q.fill("input[name=name]", "taken")
     q.click("main button[data-kind=primary]")
     q.wait_for_timeout(700)
     check("a form posts by itself when the patch module cannot load", q.locator("main .alert_root").inner_text().startswith("That name"))
-    c.close()
-    c, q, got = fresh("rollout")
+    q.context.close()
+    q = fresh(app, "/rollout")
     field = "main [role=combobox]"
     late(q, "pick-one")
     q.focus(field)
@@ -839,8 +786,8 @@ def lost(b, ctx, pg, errs):
     q.keyboard.press("Enter")
     q.wait_for_timeout(900)
     check("typing and Enter before the combobox arrives still picks", q.input_value(field) == "gateway", q.input_value(field))
-    c.close()
-    c, q, got = fresh("rollout")
+    q.context.close()
+    q = fresh(app, "/rollout")
     q.focus(field)
     q.wait_for_timeout(300)
     for h in ("/services", "/rollout"):
@@ -856,12 +803,12 @@ def lost(b, ctx, pg, errs):
     )
     q.keyboard.press("Enter")
     check("and still picks", q.input_value(field) == "gateway")
-    c.close()
-    c, q, got = fresh("services/identity")
+    q.context.close()
+    q = fresh(app, "/services/identity")
     q.locator(".panel_root button[command=show-modal]").click()
     q.wait_for_timeout(300)
     q.fill(".panel_root dialog textarea", "x")
-    c.set_offline(True)
+    q.context.set_offline(True)
     q.click(".panel_root dialog button[type=submit]")
     q.wait_for_timeout(300)
     check(
@@ -869,23 +816,25 @@ def lost(b, ctx, pg, errs):
         q.locator("[data-toasts]").inner_text().startswith("That did not go through")
         and q.locator("[data-toasts]").evaluate("t=>t.matches(':popover-open')"),
     )
-    c.set_offline(False)
+    q.context.set_offline(False)
     q.click(".panel_root dialog button[type=submit]")
     q.wait_for_timeout(500)
     check(
         "a lost request in a dialog can be sent again",
         q.locator("tr", has_text="identity").locator(".track_root").get_attribute("data-stage") == "live",
     )
-    c.close()
-    c, q, got = fresh("services/orders")
+    q.context.close()
+    q = fresh(app, "/services/orders")
     q.keyboard.press("Control+k")
     q.wait_for_timeout(300)
     q.evaluate("import('@surface/patch').then(m=>m.toast('Over'))")
     q.wait_for_timeout(300)
-    c.close()
+    q.context.close()
 
 
-def overlays(b, ctx, pg, errs):
+def overlays(app):
+    pg = app.watched()
+
     def wait(n=300):
         return pg.wait_for_timeout(n)
 
@@ -898,7 +847,7 @@ def overlays(b, ctx, pg, errs):
     def name():
         return pg.evaluate("document.activeElement.ariaLabel")
 
-    pg.goto(f"{B}/services")
+    pg.goto("/services")
     wait()
     pg.click('nav a[href="/findings"]')
     wait(400)
@@ -907,7 +856,7 @@ def overlays(b, ctx, pg, errs):
     pg.go_back()
     wait(500)
     check("going back closes what was open over the page", pg.url.endswith("/services") and not shown("#palette"))
-    pg.goto(f"{B}/findings/wide-role")
+    pg.goto("/findings/wide-role")
     wait()
     pg.click("text=Mark as fixed")
     wait(600)
@@ -916,7 +865,7 @@ def overlays(b, ctx, pg, errs):
         "wide-role" not in pg.url and shown("[data-toasts]") and "Off your list" in pg.inner_text("[data-toasts]"),
         pg.url,
     )
-    pg.goto(f"{B}/services")
+    pg.goto("/services")
     wait()
     button("orders").click()
     wait()
@@ -931,7 +880,7 @@ def overlays(b, ctx, pg, errs):
         "what opened a layer has the focus when it closes, though a press gave it none",
         opened and pg.evaluate("document.activeElement.matches('[commandfor=palette],[popovertarget=palette]')"),
     )
-    pg.goto(f"{B}/services")
+    pg.goto("/services")
     wait()
     asked = []
 
@@ -947,7 +896,7 @@ def overlays(b, ctx, pg, errs):
     wait()
     pg.remove_listener("request", note)
     check("a page fetched on hover is not asked for again by the press", early == 1 and len(asked) == 1, asked)
-    pg.goto(f"{B}/services")
+    pg.goto("/services")
     wait()
     dialog = "#release-row"
     for n, by in (("identity", "click"), ("orders", "keys")):
@@ -1000,35 +949,38 @@ def overlays(b, ctx, pg, errs):
     )
     wait(100)
     for act in (
-        "pg.click('#leave button[value=leave]')",
-        "pg.keyboard.press('Escape')",
-        "pg.click('#leave >> text=Stay')",
-        "pg.evaluate('ask()&&0')",
+        lambda: pg.click("#leave button[value=leave]"),
+        lambda: pg.keyboard.press("Escape"),
+        lambda: pg.click("#leave >> text=Stay"),
+        lambda: pg.evaluate("ask()&&0"),
     ):
         pg.evaluate("ask()&&0")
         wait(150)
-        eval(act, {"pg": pg})
+        act()
         wait(200)
     check(
         "a script is told how each dialog ended, and an old answer never counts again",
         pg.evaluate("said") == [{"cancelled": False, "value": "leave"}] + [{"cancelled": True}] * 3,
         str(pg.evaluate("said")),
     )
-    pg.goto(f"{B}/services")
+    pg.goto("/services")
     wait()
     pg.evaluate("document.querySelector('[data-toasts]').remove();import('@surface/patch').then(m=>m.toast('Kept','bad'))")
     wait()
-    check("no page error from what opens over a page", not errs, str(errs[:4]))
+    check("no page error from what opens over a page", not faults(app.errors), app.errors[:4])
 
 
-def reader(b, ctx, pg, errs):
+def reader(app):
+    pg = app.watched()
     got = []
-    pg.on("request", lambda r: got.append(re.sub("[?&]_format=patch", "", r.url.replace(B, ""))) if "/assets/" not in r.url else None)
+    pg.on(
+        "request", lambda r: got.append(re.sub("[?&]_format=patch", "", r.url.replace(app.url(), ""))) if "/assets/" not in r.url else None
+    )
 
     def wait(n=300):
         return pg.wait_for_timeout(n)
 
-    pg.goto(f"{B}/services")
+    pg.goto("/services")
     wait()
     got.clear()
 
@@ -1068,7 +1020,8 @@ def reader(b, ctx, pg, errs):
     button("orders").click()
     wait(700)
     button("search").dispatch_event("pointerenter")
-    pg.mouse.move(*(lambda x: (x["x"] + 20, x["y"] + 20))(pg.locator("tr", has_text="search").bounding_box()))
+    box = pg.locator("tr", has_text="search").bounding_box()
+    pg.mouse.move(box["x"] + 20, box["y"] + 20)
     wait(700)
     check(
         "pointing at another row leaves an open menu alone, with focus in it",
@@ -1078,16 +1031,14 @@ def reader(b, ctx, pg, errs):
     wait()
     times = {}
     for zone in ("Australia/Perth", "Europe/London"):
-        c = b.new_context(timezone_id=zone)
-        q = c.new_page()
-        q.set_default_timeout(5000)
-        q.goto(f"{B}/parts")
+        q = app.page(timezone_id=zone)
+        q.goto("/parts")
         first = q.locator("time").first.inner_text()
         q.wait_for_timeout(200)
-        q.goto(f"{B}/parts")
+        q.goto("/parts")
         times[zone] = (first, q.locator("time").first.inner_text(), q.locator("time").first.get_attribute("datetime"))
         if zone == "Europe/London":
-            q.goto(f"{B}/ship")
+            q.goto("/ship")
             q.wait_for_timeout(500)
             q.fill("textarea", "x")
             q.locator("[role=switch]").check()
@@ -1102,7 +1053,7 @@ def reader(b, ctx, pg, errs):
             q.click("main button[data-kind=primary]")
             q.wait_for_timeout(500)
             starts = q.inner_text("[data-toasts]")
-        c.close()
+        q.context.close()
     x, y = times.values()
     check(
         "a time is written in the reader's zone, and names the zone until it is known",
@@ -1114,26 +1065,20 @@ def reader(b, ctx, pg, errs):
         "London time" in said and "never happens" in skipped and "Starts 28 March 2027, 9:00 am" in starts,
         str((skipped, starts)),
     )
-    check("no page error for a reader", not [e for e in errs if "422" not in e], str(errs[:4]))
+    check("no page error for a reader", not faults(app.errors, "422"), app.errors[:4])
 
 
-def shop(b, ctx, pg, errs):
-    def ask(path, **h):
-        r = urllib.request.urlopen(urllib.request.Request(f"{B}/{path}", headers={k.replace("_", "-"): v for k, v in h.items()}))
-        return r.headers, r.read().decode()
+def shop(app):
+    pg = app.watched()
 
-    h, html = ask("shop/tide-mug")
-    m, text = ask("shop/tide-mug", accept="text/markdown")
-    n, named = ask("shop/tide-mug?_format=md")
-    plain = urllib.request.build_opener(type("Stay", (urllib.request.HTTPRedirectHandler,), {"redirect_request": lambda *a: None}))
+    def ask(path, **headers):
+        answer = app.ask(path, **headers)
+        return answer.headers, answer.read().decode()
 
-    def stay(path, **h):
-        try:
-            return plain.open(urllib.request.Request(f"{B}/{path}", headers={k.replace("_", "-"): v for k, v in h.items()}))
-        except urllib.error.HTTPError as e:
-            return e
-
-    sent = stay("shop/tide-mug", accept="text/markdown")
+    h, html = ask("/shop/tide-mug")
+    _m, text = ask("/shop/tide-mug", accept="text/markdown")
+    n, named = ask("/shop/tide-mug?_format=md")
+    sent = app.ask("/shop/tide-mug", follow=False, accept="text/markdown")
     check(
         "each format has its own address, and an agent that only sends a header is sent there",
         h["content-type"].startswith("text/html")
@@ -1150,39 +1095,33 @@ def shop(b, ctx, pg, errs):
         and 'rel="alternate"' in html,
         str(h.items()),
     )
-    odd, _ = ask("services", accept="text/vnd.surface-patch.html")
-    p, body = ask("services?q=a&_format=patch")
+    odd, _ = ask("/services", accept="text/vnd.surface-patch.html")
+    p, body = ask("/services?q=a&_format=patch")
     check(
         "only the address decides what comes back, and no link repeats it",
         odd["surface-build"] is None and p["surface-build"] and body.startswith("<template") and "_format" not in body,
     )
-    away = stay("services?q=a&_format=patch", sec_fetch_dest="document")
+    away = app.ask("/services?q=a&_format=patch", follow=False, sec_fetch_dest="document")
     check("opening a patch in a tab gives its page", away.headers["location"] == "/services?q=a", str(away.headers.items()))
-    zip_ = "br, gzip"
-    css = re.search(r'/assets/(app[^"]+css)', ask("services")[1])[1]
+    css = re.search(r'/assets/(app[^"]+css)', ask("/services")[1])[1]
     got = {}
     for path, data in (
-        ("services", None),
-        ("services?_format=patch", None),
-        ("client?_format=patch", b"name=taken&rules[1].id=1"),
-        ("nothing-here", None),
-        ("shop/tide-mug?_format=md", None),
-        ("assets/" + css, None),
+        ("/services", None),
+        ("/services?_format=patch", None),
+        ("/client?_format=patch", b"name=taken&rules[1].id=1"),
+        ("/nothing-here", None),
+        ("/shop/tide-mug?_format=md", None),
+        ("/assets/" + css, None),
     ):
-        try:
-            a = urllib.request.urlopen(
-                urllib.request.Request(f"{B}/{path}", data, {"accept-encoding": zip_, "sec-fetch-site": "same-origin"})
-            )
-        except urllib.error.HTTPError as e:
-            a = e
+        a = app.ask(path, data, accept_encoding="br, gzip")
         got[path] = (a.status, a.headers["content-encoding"], len(a.read()))
     check(
         "every answer is compressed here, a refusal included",
-        got["client?_format=patch"][0] == 422 and all(e == "br" or n < 256 for _, e, n in got.values()),
+        got["/client?_format=patch"][0] == 422 and all(e == "br" or n < 256 for _, e, n in got.values()),
         str(got),
     )
-    check("the same words whoever asks", ask("shop/tide-mug", cookie="zone=Europe/London")[1] == html)
-    page, shop = ask("services")[1], ask("shop/tide-mug")[1]
+    check("the same words whoever asks", ask("/shop/tide-mug", cookie="zone=Europe/London")[1] == html)
+    page, shop = ask("/services")[1], ask("/shop/tide-mug")[1]
 
     def listed(t):
         return json.loads(re.search(r'type="importmap">(.*?)</script>', t)[1])["imports"]
@@ -1207,7 +1146,7 @@ def shop(b, ctx, pg, errs):
         and faces(page) == ["allo"],
         str((listed(shop)["@surface/core"], faces(page), faces(shop))),
     )
-    pg.goto(f"{B}/services")
+    pg.goto("/services")
     pg.wait_for_timeout(400)
     pg.evaluate("window.__doc=1")
     pg.click("text=gateway")
@@ -1221,12 +1160,12 @@ def shop(b, ctx, pg, errs):
         same == 1 and pg.evaluate("window.__doc") is None and pg.url.endswith("/findings"),
         str((same, pg.url)),
     )
-    check("no page error in the shop", not errs, str(errs[:4]))
+    check("no page error in the shop", not faults(app.errors), app.errors[:4])
 
 
 SECTIONS = {
-    "parity-client": lambda *a: parity(*a, "client"),
-    "parity-ship": lambda *a: parity(*a, "ship-live"),
+    "parity-client": lambda app: parity(app, "client"),
+    "parity-ship": lambda app: parity(app, "ship-live"),
     "forms": forms,
     "drafts": drafts,
     "rollout": rollout,
@@ -1242,56 +1181,5 @@ SECTIONS = {
     "lost": lost,
 }
 
-
-def one(name):
-    with sync_playwright() as p:
-        b = launch(p)
-        ctx = b.new_context(viewport={"width": 1280, "height": 800})
-        pg = ctx.new_page()
-        pg.set_default_timeout(5000)
-        errs = []
-        pg.on("console", lambda m: errs.append(m.text) if m.type == "error" else None)
-        pg.on("pageerror", lambda e: errs.append(str(e)))
-        t = time.time()
-        SECTIONS[name](b, ctx, pg, errs)
-        print(f"{time.time() - t:.0f} s")
-        b.close()
-    sys.exit(bool(bad))
-
-
-def start(name, port):
-    env = {**os.environ, "PORT": str(port), "SURFACE_TEST": "1"}
-    server = subprocess.Popen([ROOT / "target/debug/workbench", "serve"], cwd=ROOT, env=env, stdout=subprocess.PIPE, text=True)
-    if not server.stdout.readline():
-        sys.exit(f"port {port} is not free")
-    return server, subprocess.Popen([sys.executable, __file__, name], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-
-
-def run(names, port):
-    def each(i):
-        server, job = start(names[i], port + i)
-        try:
-            out, _ = job.communicate(timeout=180)
-        except subprocess.TimeoutExpired:
-            job.kill()
-            out = job.communicate()[0] + "stuck for three minutes"
-        server.terminate()
-        return f"{names[i]}\n" + "".join(f"  {l}\n" for l in out.splitlines()), job.returncode
-
-    failed = []
-    with ThreadPoolExecutor(MANY) as pool:
-        for name, (said, code) in zip(names, pool.map(each, range(len(names)))):
-            print(said, end="", flush=True)
-            if code:
-                failed.append(name)
-    return failed
-
-
 if __name__ == "__main__":
-    if len(sys.argv) == 2 and "PORT" in os.environ:
-        one(sys.argv[1])
-    subprocess.run(["cargo", "run", "-q", "-p", "workbench", "--", "build"], cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
-    names = sys.argv[1:] or list(SECTIONS)
-    failed = run(names, 4410 + PORTS)
-    print("failed: " + ", ".join(failed) if failed else "every section passes")
-    sys.exit(bool(failed))
+    suite("workbench", {name: on_a_server(section) for name, section in SECTIONS.items()}, "every section passes")
