@@ -71,9 +71,4 @@ mod tests {
             assert!(read(bad).is_err(), "{bad}");
         }
     }
-
-    #[test]
-    fn an_app_that_remembers_nothing_sends_no_script() {
-        assert!(Remembers::default().script().is_none());
-    }
 }

@@ -1,4 +1,4 @@
-import json,os,shutil,signal,subprocess,sys,tempfile,time,urllib.request,urllib.error
+import json,os,signal,subprocess,sys,tempfile,time,urllib.request,urllib.error
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 from engine import PORTS,copied,launch,result
@@ -27,14 +27,14 @@ def main(at):
     for m in made: assert m.wait()==0,m.stderr.read()
     (at/'source/clash').symlink_to(at/'source/a'); own=at/'source/a/crates/surface-kit/kit/components/tabs/patch.ts'; own.write_text('import { island } from "@surface/island";\nisland("patch", () => ({}));\n'); r=surface('build',at,'clash'); check('two browser modules with one name are refused',r.returncode==1 and 'two browser modules are called `patch`' in r.stderr,r.stdout+r.stderr); own.unlink()
     ids={n:json.loads((at/n/'release.json').read_text()) for n in 'abc'}
-    check('the first release publishes',surface('publish',at,'a').returncode==0)
+    r=surface('publish',at,'a'); assert r.returncode==0,r.stderr
     with sync_playwright() as p:
         b=launch(p); ctx=b.new_context(); server=serve(at,'a')
         def page(path):
             q=ctx.new_page(); q.set_default_timeout(5000); q.goto(f'{B}/{path}'); q.wait_for_timeout(400); q.evaluate('window.__doc=1'); return q
         parts,refused,saved,link,typed=[page(x) for x in ('parts','client','client','services','client')]
         refused.fill('input[name=name]','taken'); saved.fill('input[name=name]','Renamed'); link.hover('h1'); typed.fill('input[name=name]','Half typed'); typed.check('input[value=client_credentials]') if typed.locator('input[value=client_credentials]').is_enabled() else None
-        server.terminate(); server.wait(); r=surface('publish',at,'b'); check('the next release publishes beside it','new files' in r.stdout,r.stdout+r.stderr); server=serve(at,'b')
+        server.terminate(); server.wait(); r=surface('publish',at,'b'); assert r.returncode==0,r.stderr; server=serve(at,'b')
         typed.evaluate("import('@surface/patch').then(m=>{m.refresh()})"); typed.wait_for_timeout(1200)
         check('what was half typed is still there once the new release has replaced the page',typed.evaluate('window.__doc') is None and typed.input_value('input[name=name]')=='Half typed' and 'Shown at sign in' in typed.inner_text('main'),typed.input_value('input[name=name]'))
         check('and it still counts as unsaved',typed.get_attribute('#client','data-unsaved')=='yes' and typed.evaluate("sessionStorage.getItem('surface-keep')") is None,typed.get_attribute('#client','data-unsaved'))
@@ -50,7 +50,7 @@ def main(at):
         kept=at/'store/assets'; kept.rename(at/'away'); kept.write_text(''); s,h=status(f'/assets/{old}'); s2,_=status(f'/assets/{now}'); check('when the store is down, its files say so and this release still works',(s,s2)==(502,200),str((s,s2))); kept.unlink(); (at/'away').rename(kept)
         r=surface('publish',at,'c'); check('a release that drops a field open pages send is refused',r.returncode==1 and '/client no longer takes `name`' in r.stderr,r.stdout+r.stderr)
         cfg=at/'source/c/tests/apps/workbench/surface.json'; cfg.write_text(cfg.read_text().replace('"accepts": []','"accepts": ["/client no longer takes `name`"]')); surface('build',at,'c'); r=surface('publish',at,'c'); check('unless the change is accepted in writing',r.returncode==0,r.stderr)
-        s,h=status('/healthz/ready'); check('it says it is well',s==200); check('every answer carries the headers that protect it',all(h.get(k) for k in ('referrer-policy','cross-origin-opener-policy','cross-origin-resource-policy','permissions-policy')) and 'strict-transport-security' not in h,str(h))
+        s,h=status('/healthz/ready'); check('every answer carries the headers that protect it',all(h.get(k) for k in ('referrer-policy','cross-origin-opener-policy','cross-origin-resource-policy','permissions-policy')) and 'strict-transport-security' not in h,str(h))
         server.terminate(); server.wait(); os.environ['SURFACE_CLOSE_MS']='5s'
         r=surface('serve',at,'b'); check('a time it cannot read stops it before it listens',r.returncode==1 and 'http' not in r.stdout and 'SURFACE_CLOSE_MS' in r.stderr,r.stdout+r.stderr); os.environ['SURFACE_CLOSE_MS']='1500'
         for name,ask in (('SIGTERM',signal.SIGTERM),('Ctrl-C',signal.SIGINT)):

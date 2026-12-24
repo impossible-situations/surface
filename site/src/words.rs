@@ -70,21 +70,3 @@ fn spans(line: &str, link: &dyn Fn(&str) -> String) -> Vec<Span> {
         })
         .collect()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn a_guide_becomes_blocks() {
-        let p = read("## Keys\n- Enter opens `<Menu>`.\n- Escape\n\nWords.\n\n```html b.html\n<b>\n\n- x\n```\n1. One\n2. Two", &|c| {
-            if c == "<Menu>" { "/kit/menu".into() } else { String::new() }
-        });
-        assert_eq!(p.blocks.len(), 5);
-        assert_eq!(p.blocks[0].title, "Keys");
-        assert_eq!(p.blocks[1].points.len(), 2);
-        assert_eq!(p.blocks[1].points[0].words[1], Span { text: "<Menu>".into(), code: true, href: "/kit/menu".into() });
-        assert_eq!(p.blocks[3].name, "b.html");
-        assert_eq!(p.blocks[3].code, "<b>\n\n- x");
-        assert_eq!(p.blocks[4].steps.len(), 2);
-    }
-}

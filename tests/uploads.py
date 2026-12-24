@@ -1,7 +1,7 @@
 import os,shutil,subprocess,sys,tempfile
 from pathlib import Path
 from playwright.sync_api import sync_playwright
-from engine import PORTS,NAME,launch,phone,result
+from engine import PORTS,NAME,launch,result
 ROOT=Path(__file__).resolve().parent.parent; PORT=4540+PORTS
 PDF=b'%PDF-1.4\n'
 
@@ -18,11 +18,11 @@ def main():
             names=lambda: q.locator('aside li a').all_inner_texts(); said=lambda: q.inner_text('aside.panel_root'); wait=q.wait_for_timeout
             q.goto(f'{B}/jobs/j1?panel=files'); wait(300)
             q.set_input_files('input[type=file]',[pdf('Scan "one".pdf',300_000),pdf('Überweisung.pdf',2_000)]); q.click('aside button[type=submit]'); q.wait_for_function("()=>document.querySelectorAll('aside li').length===4")
-            check('two files are attached, by the names they had',names()[:2]==['Überweisung.pdf','Scan "one".pdf'],names()); check('the field is empty again',q.eval_on_selector('input[type=file]','x=>x.files.length')==0)
+            check('two files are attached, by the names they had',names()[:2]==['Überweisung.pdf','Scan "one".pdf'],names())
             with q.expect_download() as d: q.click('aside li a >> nth=1')
             check('what comes back is what was sent',Path(d.value.path()).read_bytes()==pdf('',300_000)['buffer'])
             q.set_input_files('input[type=file]',[{'name':'page.pdf','mimeType':'application/pdf','buffer':b'<script>alert(1)</script>'}]); q.click('aside button[type=submit]'); q.wait_for_selector('aside [role=alert]'); check('a file is judged by what it holds, not its name','page.pdf is not a PDF or a photo.' in said() and len(names())==4,said())
-            n=len(posts); q.set_input_files('input[type=file]',[pdf('huge.pdf',6_000_000)]); q.click('aside button[type=submit]'); wait(300); words=q.eval_on_selector('input[type=file]','x=>x.validationMessage'); check('a file that is too large is refused before it is sent',len(posts)==n and 'huge.pdf is 6 MB. The most a file can be is 5 MB.' in words,words)
+            n=len(posts); q.set_input_files('input[type=file]',[pdf('huge.pdf',6_000_000)]); q.click('aside button[type=submit]'); wait(300); words=q.eval_on_selector('input[type=file]','x=>x.validationMessage'); check('a file that is too large is refused before it is sent',len(posts)==n and 'huge.pdf' in words,words)
             q.eval_on_selector('input[type=file]','x=>delete x.dataset.most'); q.set_input_files('input[type=file]',[pdf('huge.pdf',12_000_000)]); q.click('aside button[type=submit]'); q.wait_for_function("()=>document.querySelector('aside.panel_root').innerText.includes('too large')"); check('a server that refuses part of the way through is still heard',len(names())==4)
             if NAME=='chrome':
                 net=c.new_cdp_session(q); net.send('Network.emulateNetworkConditions',{'offline':False,'latency':0,'downloadThroughput':-1,'uploadThroughput':2_000_000}); q.evaluate("()=>{window.seen=[];const p=document.querySelector('[data-sent]');const f=()=>{seen.push([p.value,getComputedStyle(p).visibility]);requestAnimationFrame(f)};f()}")

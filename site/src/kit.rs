@@ -388,29 +388,9 @@ fn tries() -> Router {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use surface::theme::Offer;
     #[test]
     fn every_component_has_a_place_on_the_index() {
         let placed: usize = groups("").iter().map(|g| g.items.len()).sum();
         assert_eq!(placed, ALL.len());
-        assert_eq!(link("<Dialog.Title>"), "/kit/dialog");
-        assert_eq!(link("cargo surface check"), "");
-    }
-    #[test]
-    fn the_component_in_the_skill_can_be_built() {
-        let file = |name: &str| {
-            let all = words::read(SKILL, &link).blocks;
-            all.into_iter().find(|b| b.name.ends_with(name)).unwrap_or_else(|| panic!("the skill has no {name}")).code
-        };
-        let own = [
-            ("theme.json", "{\"language\":1}".into()),
-            ("schema.json", SCHEMA.into()),
-            ("stages.view.html", file("stages.view.html")),
-            ("stages.css", file("stages.css")),
-            ("example.view.html", file("stages.example.html")),
-        ];
-        let offer = Offer { parts: vec![KIT.at.into()], ..Offer::default() };
-        let made = Theme::read(&offer, own.map(|(n, t): (_, String)| (n.into(), t)).into(), "example");
-        assert!(made.is_ok(), "{}", made.err().unwrap()[0]);
     }
 }

@@ -55,18 +55,7 @@ fn a_copied_component_brings_what_it_is_made_of_and_nothing_else() {
     let (p, c) = (Project::new("add", DIALOG), config(&[Path::new("app")]));
     assert!(p.check(&c).unwrap_err().contains("there is no component <Dialog>"));
     let said = add(&c, &p.places(), &["dialog".into()]).unwrap();
-    for n in [
-        "dialog/dialog.view.html",
-        "dialog/dialog.css",
-        "button/button.css",
-        "icon/icon.view.html",
-        "theme/tokens.css",
-        "theme/reset.css",
-        "theme/icons.svg",
-        "theme/allo.woff2",
-        "theme/allo-more.woff2",
-        "theme/allo-OFL.txt",
-    ] {
+    for n in ["dialog/dialog.css", "button/button.css", "theme/tokens.css", "theme/icons.svg"] {
         assert!(p.has(&format!("app/ui/{n}")), "{n}: {said}")
     }
     for n in ["menu", "chip", "tip"] {

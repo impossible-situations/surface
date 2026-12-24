@@ -192,9 +192,4 @@ mod tests {
         r.done.await.unwrap().unwrap();
         assert!(from.elapsed() < Duration::from_secs(2));
     }
-    #[test]
-    fn a_window_that_is_not_a_number_is_refused() {
-        assert!(Window::read(|_| Some("5s".into())).is_err());
-        assert_eq!(Window::read(|_| Some("0".into())), Ok(Window { close: Duration::ZERO, drain: Duration::ZERO }));
-    }
 }

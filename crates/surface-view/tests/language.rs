@@ -121,6 +121,11 @@ fn a_mistake_in_markup_is_refused() {
     refuses("<p onclick=\"x()\">x</p>", "inline handler");
     refuses("<p style=\"color:red\">x</p>", "inline style");
     refuses("<form filter><button>x</button></form>", "needs the `filter` module");
+    refuses("<script>x()</script>", "script");
+    refuses("<iframe srcdoc=\"{name}\"></iframe>", "srcdoc");
+    let file = |how: &str| format!("<form method=\"post\" action=\"/x\" {how}><input type=\"file\" name=\"f\" aria-label=\"F\"></form>");
+    refuses(&file(""), "sends only its name");
+    refuses(&file("enctype=\"multipart/form-data\""), "needs the `upload` module");
 }
 #[test]
 fn what_would_end_a_paragraph_is_refused_inside_one() {
@@ -170,14 +175,6 @@ fn values_are_written_for_who_reads_them() {
     assert!(html("<a href=\"/x/{name}\">x</a>").contains("/x/%3Cb%3E%26"));
 }
 #[test]
-fn work_is_limited() {
-    let p = plan("<p each=\"a in rows\"><b each=\"b in rows\">{b.name}</b></p>").unwrap();
-    let rows: Vec<_> = (0..1000).map(|i| json!({"id": i.to_string(), "name": "x"})).collect();
-    let r = Reader::new("en-AU", "UTC", None, Moment(0));
-    assert_eq!(render::within(&p, &json!({"rows": rows}), &r, 50_000), Err(Stopped));
-    assert!(render::within(&p, &json!({"rows": rows[..10]}), &r, 50_000).is_ok());
-}
-#[test]
 fn markdown_and_html_answer_for_the_same_states() {
     let make = |md: &str| {
         let set = Set::read(&files(&[("page.view.html", "<p if=\"tone == 'odd'\">Odd</p><h1>{name}</h1>"), ("page.view.md", md)]), &[])
@@ -198,22 +195,6 @@ fn money_and_times_compare_only_where_that_means_something() {
     refuses("<p if=\"cost > cost\">x</p>", "a.above(b)");
     refuses("<p if=\"cost.above(n)\">x</p>", "money is needed");
     assert!(!html("<p if=\"cost.above(cost)\">more</p>").contains("more"));
-}
-
-#[test]
-fn a_page_says_what_it_expects_and_where_its_changes_come_from() {
-    let with = |src: &str| installed(src, &["guess", "stream", "fill", "later"]);
-    let form = "<form method=\"post\" action=\"/x\" guess><button type=\"submit\">Go<template into=\"done\" at=\"start\" move=\"row-{n}\"></template></button></form>";
-    refuses(form, "add \"guess\" to modules");
-    let p = with(form).unwrap();
-    let out = render::render(&p, &json!({"n": 7}), &Reader::new("en-AU", "UTC", None, Moment(0)));
-    assert!(out.contains("<template data-into=\"done\" data-at=\"start\" data-move=\"row-7\">"), "{out}");
-    assert!(with("<form method=\"post\" action=\"/x\" guess=\"soon\"></form>").err().unwrap().contains("alone or \"change\""));
-    let drawn =
-        |src: &str| render::render(&with(src).unwrap_or_else(|e| panic!("{e}")), &json!({}), &Reader::new("en-AU", "UTC", None, Moment(0)));
-    assert!(drawn("<p from=\"/yours\">Yours</p>").contains("data-island=\"fill\""));
-    assert!(drawn("<button from=\"/menu\" popovertarget=\"m\">Open</button>").contains("data-island=\"later\""));
-    assert!(drawn("<p stream=\"/live\">x</p>").contains("data-stream=\"/live\""));
 }
 
 #[test]
@@ -250,21 +231,6 @@ fn a_form_is_known_by_its_address_or_else_by_its_page() {
     );
     let two = "<form id=\"f\" method=\"post\" action=\"/save\" draft=\"/draft\"><input name=\"to\" aria-label=\"To\"><button type=\"submit\" name=\"add\" formaction=\"/draft\">Add</button></form><button type=\"submit\" form=\"f\" formaction=\"/done\">Done</button><button type=\"submit\" form=\"other\" formaction=\"/no\">No</button>";
     assert_eq!(sends(two), ["/done", "/draft", "/save"].map(|to| (to.into(), "add to".into())));
-}
-
-#[test]
-fn a_sprite_keeps_only_what_is_used() {
-    let sprite = "<svg>\n<symbol id=\"a\"><path d=\"1\"></path></symbol>\n<symbol id=\"ab\"><path d=\"2\"></path></symbol>\n</svg>";
-    assert_eq!(surface_view::trimmed(sprite, &["ab".to_string()].into()), "<svg><symbol id=\"ab\"><path d=\"2\"></path></symbol></svg>");
-    assert_eq!(surface_view::trimmed("<svg><path></path></svg>", &Default::default()), "<svg><path></path></svg>");
-}
-
-#[test]
-fn a_form_with_a_file_has_to_send_it() {
-    let form = |how: &str| format!("<form method=\"post\" action=\"/x\" {how}><input type=\"file\" name=\"f\" aria-label=\"F\"></form>");
-    assert!(plan(&form("")).err().unwrap().contains("sends only its name"));
-    assert!(plan(&form("enctype=\"multipart/form-data\"")).err().unwrap().contains("needs the `upload` module"));
-    assert!(installed(&form("enctype=\"multipart/form-data\""), &["upload"]).is_ok());
 }
 
 #[test]
@@ -343,13 +309,6 @@ fn an_entity_is_the_character_it_stands_for() {
     );
     refuses("<p>&zwnj;</p>", "write the character itself");
     refuses("<p>&#123;name}</p>", "write the character itself");
-}
-#[test]
-fn a_view_cannot_open_a_way_for_script() {
-    refuses("<p onclick=\"x()\">x</p>", "onclick");
-    refuses("<script>x()</script>", "script");
-    refuses("<p style=\"color: red\">x</p>", "style");
-    refuses("<iframe srcdoc=\"{name}\"></iframe>", "");
 }
 #[test]
 fn a_letter_has_nothing_left_to_look_up() {

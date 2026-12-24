@@ -228,20 +228,12 @@ mod tests {
         }
     }
     #[tokio::test]
-    async fn a_field_can_be_passed_over() {
-        let mut u = form(SENT, 7).await;
-        let mut names = vec![];
-        while let Some(p) = u.next().await.unwrap() {
-            names.push(p.name)
-        }
-        assert_eq!(names, ["words", "file", "none"]);
-    }
-    #[tokio::test]
     async fn too_much_and_cut_short_are_told_apart() {
         async fn all(mut u: Upload) -> Result<(), Spoiled> {
             while u.next().await?.is_some() {}
             Ok(())
         }
+        assert_eq!(all(form(SENT, 16).await).await, Ok(()));
         assert_eq!(all(form(SENT, 16).await.most(100)).await, Err(Spoiled::TooLarge));
         assert_eq!(all(form(&SENT[..200], 16).await).await, Err(Spoiled::Broken));
         assert_eq!(all(form(&vec![b'x'; 20_000], 512).await).await, Err(Spoiled::Broken));

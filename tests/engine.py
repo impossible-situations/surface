@@ -16,9 +16,11 @@ def phone(**size):
     return dict(size,has_touch=True,**({} if NAME=='firefox' else {'is_mobile':True}))
 
 _UNTRIED={'firefox':{
-    'less motion means none','and does so with no script','on a touch screen the first tap finds its module already there','fields on a touch screen are large enough that Safari does not zoom',
-    'someone with no script can book','with no script a build still moves','with no script a draft is a page','with no script the form posts and the refusal renders','filters work with no script','with no script, a note is added and a row brings the form up to date'}}.get(NAME,set())
-if NAME!='chrome': _UNTRIED.add('the outline follows the scroll with no script')
+    'less motion means none',
+    'on a touch screen the first tap finds its module already there',
+    'fields on a touch screen are large enough that Safari does not zoom',
+    'with no script a draft is a page',
+    'with no script the form posts and the refusal renders'}}.get(NAME,set())
 
 def result(name,passed,detail=''):
     if name in _UNTRIED: return f'SKIP {name}',False

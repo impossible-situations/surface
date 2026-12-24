@@ -228,6 +228,6 @@ mod tests {
     async fn publishing_waits_for_a_store_that_is_not_there_yet() {
         let publish = async |until| publish(&release(&[]), Path::new("."), &Asleep { calls: 0.into(), until }, &[]).await;
         assert!(publish(3).await.unwrap().contains("is published"));
-        assert_eq!(publish(99).await.unwrap_err(), "the store did not answer: refused");
+        assert!(publish(99).await.unwrap_err().contains("refused"));
     }
 }

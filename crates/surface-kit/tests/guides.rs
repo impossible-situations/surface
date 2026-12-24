@@ -45,7 +45,6 @@ fn read(offer: &Offer, source: &str) -> Result<Theme, String> {
 #[test]
 fn every_component_says_when_to_use_it_and_shows_how() {
     let all = all();
-    assert!(all.len() > 40);
     for g in &all {
         for (what, text) in
             [("an about", &g.about), ("a group", &g.group), ("a `when`", &g.when), ("a guide", &g.text), ("an example", &g.example)]

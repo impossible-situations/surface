@@ -1,4 +1,4 @@
-import os,statistics,subprocess,sys
+import os,statistics,subprocess
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 ROOT=Path(__file__).resolve().parent.parent; PORT=int(os.environ.get('FEEL_PORT','4490')); B=f'http://127.0.0.1:{PORT}'

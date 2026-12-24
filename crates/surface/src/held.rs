@@ -263,10 +263,7 @@ mod tests {
         let said = turn(&h, &page(&[("a", "1"), ("b", "2")], ""), &page(&[("a", "1"), ("b", "3")], ""));
         assert!(said.contains("<li data-key=\"a\" data-same></li>"), "{said}");
         assert!(said.contains("</b>3</li>") && !said.contains("data-key=\"b\" data-same"), "{said}");
-    }
-    #[test]
-    fn nothing_new_is_one_empty_element() {
-        let (h, a) = (held(), page(&[("a", "1")], ""));
+        let a = page(&[("a", "1")], "");
         assert_eq!(turn(&h, &a, &a), "<main id=\"main\" data-same></main>");
     }
     #[test]
@@ -287,8 +284,7 @@ mod tests {
         assert!(sent(&h, &a, Some(&was.is)).unwrap().short.is_none());
     }
     #[test]
-    fn what_changes_by_itself_and_what_is_small_are_left_alone() {
-        assert!(sent(&held(), "<main id=\"main\"></main>", None).is_none());
+    fn what_changes_by_itself_is_never_held() {
         assert!(sent(&held(), &page(&[("a", "<i data-stream=\"/x\"></i>")], ""), None).is_none());
     }
     #[test]

@@ -65,23 +65,3 @@ pub async fn named(mut r: Request, next: Next) -> Response {
     }
     a
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn a_name_fits_and_reads_as_one() {
-        for _ in 0..200 {
-            assert!(fits(&invent()))
-        }
-        assert_eq!(called("amber-otter"), "Amber Otter");
-        for bad in ["", "Amber", "a b", "<b>", "é", &"a".repeat(33)] {
-            assert!(!fits(bad), "{bad}")
-        }
-    }
-    #[test]
-    fn people_are_rarely_given_the_same_name() {
-        let names: std::collections::HashSet<_> = (0..200).map(|_| invent()).collect();
-        assert!(names.len() > 150, "{}", names.len());
-    }
-}

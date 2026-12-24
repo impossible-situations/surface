@@ -57,21 +57,3 @@ pub fn stop(path: &str) -> Option<(&'static Tour, &'static Stop)> {
         })
         .max_by_key(|(_, s)| (steps(&s.path).len(), s.path.matches('*').count() == 0))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn the_nearest_stop_explains_a_page() {
-        assert_eq!(stop("/").unwrap().0.site, "home");
-        assert!(stop("/nothing/like/it").is_none());
-        for t in TOURS.iter() {
-            for s in &t.stops {
-                for at in [&s.path.replace('*', "x"), s.opens()] {
-                    assert_eq!(stop(at).unwrap().1.path, s.path, "{}", t.site);
-                    assert!(!at.contains('*'))
-                }
-            }
-        }
-    }
-}

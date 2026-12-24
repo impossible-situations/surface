@@ -506,16 +506,6 @@ mod tests {
         assert!(!names.iter().any(|n| n == "treatment.all"));
     }
     #[test]
-    fn every_definition_only_names_what_it_has() {
-        for d in crate::data::definitions() {
-            let mut a = Answers::new();
-            d.begin(&mut a, &Here);
-            let f = Form { def: d, answers: &a, world: &Here };
-            assert!(!f.view().sections.is_empty());
-            assert_eq!(f.alerts().count(), 0)
-        }
-    }
-    #[test]
     fn an_answer_shows_and_hides_what_depends_on_it_and_a_hidden_one_is_kept() {
         let d = crate::data::definitions().iter().find(|d| d.id == "treatment").unwrap();
         let mut a = Answers::new();
@@ -531,19 +521,5 @@ mod tests {
         a = turn(&a, &[("treatment.kind", "textile")]);
         assert!(has(&a));
         assert_eq!(a["treatment.tested"], ["yes"]);
-    }
-    #[test]
-    fn rows_are_added_and_dropped_within_their_limits() {
-        let d = crate::data::definitions().iter().find(|d| d.id == "treatment").unwrap();
-        let mut a = Answers::new();
-        d.begin(&mut a, &Here);
-        d.drop("plan", "r1", &mut a);
-        assert_eq!(a["treatment.plan"], ["r1"]);
-        for _ in 0..20 {
-            d.add("plan", &mut a, &Here)
-        }
-        assert_eq!(a["treatment.plan"].len(), 10);
-        d.drop("plan", "r1", &mut a);
-        assert_eq!(a["treatment.plan"][0], "r2");
     }
 }

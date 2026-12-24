@@ -1,4 +1,4 @@
-import json,os,shutil,subprocess,sys,tempfile,time
+import json,os,subprocess,sys,tempfile,time
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 from engine import PORTS,copied,launch,result

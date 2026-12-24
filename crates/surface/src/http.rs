@@ -1144,12 +1144,7 @@ pub(crate) mod tests {
         let inside =
             Router::new().route("/ask", get(async |ask: Ask| ask.address().to_string()).post(async || "done")).route("/fails", get(failed));
         let inside = s.around(inside);
-        inside.merge(
-            Router::new()
-                .route("/hook", axum::routing::post(async || "heard"))
-                .route("/bare", get(async |_: Ask| ""))
-                .route("/bare/fails", get(failed)),
-        )
+        inside.merge(Router::new().route("/hook", axum::routing::post(async || "heard")))
     }
 
     #[tokio::test]
@@ -1169,13 +1164,6 @@ pub(crate) mod tests {
         assert_eq!((status, said.as_str()), (StatusCode::NOT_FOUND, "/fails"));
         let (status, _, said) = asks(&app, "GET", "/fails?_format=patch", &[]).await;
         assert!(status == StatusCode::UNPROCESSABLE_ENTITY && said.contains("data-toast"), "{status} {said}");
-    }
-    #[tokio::test]
-    async fn an_address_outside_the_layer_says_what_it_is_missing() {
-        for at in ["/bare", "/bare/fails"] {
-            let (status, _, said) = asks(&app(), "GET", at, &[]).await;
-            assert_eq!((status, said.as_str()), (StatusCode::INTERNAL_SERVER_ERROR, BARE));
-        }
     }
     #[test]
     fn a_policy_names_only_hosts_the_app_knows() {
