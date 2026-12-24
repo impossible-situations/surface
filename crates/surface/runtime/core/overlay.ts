@@ -32,9 +32,12 @@ export const open = (el: HTMLElement, by?: HTMLElement) => {
 };
 
 const returnFocus = (el: Element) => {
-  let by = openers.get(el);
+  const from = openers.get(el);
+  let by = from;
   for (let over; (over = by?.closest("[popover],dialog")) && !isOpen(over); ) by = openers.get(over);
-  if (by?.isConnected && (doc.activeElement ?? doc.body).contains(by)) (by as HTMLElement).focus();
+  by ??= from;
+  const at = doc.activeElement ?? doc.body;
+  if (by?.isConnected && (at.contains(by) || el.contains(at))) (by as HTMLElement).focus();
 };
 const expand = (el: Element, on: boolean) => {
   const by = openers.get(el);

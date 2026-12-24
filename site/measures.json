@@ -3,33 +3,33 @@
   {
    "site": "workshop",
    "path": "/jobs",
-   "page": 1837,
+   "page": 1838,
    "styles": 4727,
-   "scripts": 1895,
+   "scripts": 1898,
    "fonts": 21704
   },
   {
    "site": "home",
    "path": "/",
-   "page": 6202,
+   "page": 6199,
    "styles": 6245,
-   "scripts": 2569,
+   "scripts": 2573,
    "fonts": 21704
   },
   {
    "site": "pressure",
    "path": "/board",
-   "page": 6049,
+   "page": 6101,
    "styles": 5262,
-   "scripts": 6518,
+   "scripts": 6521,
    "fonts": 21704
   },
   {
    "site": "kit",
    "path": "/kit",
-   "page": 5902,
+   "page": 5870,
    "styles": 8690,
-   "scripts": 6861,
+   "scripts": 6868,
    "fonts": 21704
   }
  ],
@@ -38,7 +38,7 @@
   "command-palette.js": 1262,
   "copy-code.js": 388,
   "copy-text.js": 387,
-  "core.js": 1895,
+  "core.js": 1898,
   "day-pick.js": 1495,
   "draft.js": 869,
   "fill.js": 678,
@@ -50,7 +50,7 @@
   "link-peek.js": 1029,
   "live.js": 1769,
   "one-code.js": 535,
-  "overlay.js": 507,
+  "overlay.js": 525,
   "patch.js": 4196,
   "pick-from.js": 2515,
   "pick-one.js": 1216,
