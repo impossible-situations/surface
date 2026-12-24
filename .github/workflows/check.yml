@@ -1,54 +1,141 @@
 name: Check
+
 on:
+  pull_request:
+    branches: [main]
   push:
     branches: [main]
-  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: check-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
   code:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
       - run: npm ci
+      - run: cargo install cargo-deny --locked --version 0.22.3
       - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - run: cargo clippy -p workshop --no-default-features --locked -- -D warnings
+      - run: cargo deny check
       - run: cargo test --workspace --locked
-      - run: cargo check -p workshop --no-default-features --locked
       - run: cargo run -p prebuild --locked -- --check
       - run: cargo run -p site --locked -- check
       - run: npm run types
 
+  oldest-rust:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          oldest=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          rustup toolchain install "$oldest" --profile minimal
+          cargo "+$oldest" check --workspace --locked
+
+  actionlint:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          mkdir -p /tmp/actionlint
+          curl -sSfL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_arm64.tar.gz -o /tmp/actionlint/actionlint.tar.gz
+          echo "325e971b6ba9bfa504672e29be93c24981eeb1c07576d730e9f7c8805afff0c6  /tmp/actionlint/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/actionlint/actionlint.tar.gz -C /tmp/actionlint actionlint
+          /tmp/actionlint/actionlint -color
+
   suites:
-    runs-on: ubuntu-latest
+    # Google Chrome has no Linux build for Arm.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
         browser: [chrome, webkit, firefox]
-        suite: [tests/browser.py, tests/kit.py, tests/pressure.py, tests/answers.py, tests/uploads.py, tests/site.py, examples/workshop/checks.py]
-        include:
-          - { browser: chrome, suite: tests/release.py }
-          - { browser: chrome, suite: tests/dev.py }
-          - { browser: chrome, suite: tests/layout.py }
-          - { browser: chrome, suite: tests/portable.py }
-          - { browser: chrome, suite: tests/start.py }
-          - { browser: chrome, suite: tests/reads.py }
     env:
       BROWSER: ${{ matrix.browser }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.13", cache: pip, cache-dependency-path: tests/requirements.txt }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: tests/requirements.txt
       - run: npm ci
       - run: pip install -r tests/requirements.txt
       - if: matrix.browser == 'webkit'
         run: playwright install --with-deps webkit
-      - if: matrix.suite == 'tests/reads.py'
+      - if: matrix.browser == 'chrome'
         run: docker run -d --name surface-try-pg -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:55432:5432 postgres:17-alpine
       - run: cargo build --workspace --locked
-      - run: python ${{ matrix.suite }}
+      - name: Run the suites
+        env:
+          EVERYWHERE: tests/browser.py tests/kit.py tests/pressure.py tests/answers.py tests/uploads.py tests/site.py examples/workshop/checks.py
+          ONCE: ${{ matrix.browser == 'chrome' && 'tests/release.py tests/dev.py tests/layout.py tests/portable.py tests/start.py tests/reads.py' || '' }}
+        run: |
+          failed=()
+          for suite in $EVERYWHERE $ONCE; do
+            echo "::group::$suite"
+            python "$suite" || failed+=("$suite")
+            echo "::endgroup::"
+          done
+          if ((${#failed[@]})); then echo "::error::failed: ${failed[*]}"; exit 1; fi
+
+  image:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [site, workshop]
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build --target "$TARGET" -t "surface-$TARGET" .
+      - name: Start it, ask it to stop, and read its exit code
+        run: |
+          docker run -d --name try --read-only -e SURFACE_CLOSE_MS=500 -p 127.0.0.1:8080:8080 "surface-$TARGET"
+          curl -sSf --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/healthz/ready
+          curl -sSf -o /dev/null http://127.0.0.1:8080/
+          docker stop --time 30 try
+          test "$(docker inspect -f '{{.State.ExitCode}}' try)" = 0
