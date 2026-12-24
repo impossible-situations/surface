@@ -22,7 +22,7 @@ struct Changed {
 }
 
 fn main() {
-    let books = [("The Waves", "Virginia Woolf"), ("Invisible Cities", "Italo Calvino"), ("Kindred", "Octavia E. Butler")];
+    let books = [("The Tide Tables", "Ana Ruiz"), ("Salt and Timber", "Jonas Berg"), ("Snow Diaries", "Mira Holt")];
     let books = books.iter().enumerate().map(|(i, (title, author))| Book { id: (i + 1).to_string(), title: title.to_string(), author: author.to_string(), read: i == 0, ..Default::default() });
     let books: Arc<Mutex<Vec<Book>>> = Arc::new(Mutex::new(books.collect()));
     let app = App::new(env!("CARGO_MANIFEST_DIR"), 4400, vec![page::<Shelf>("shelf"), page::<Book>("book")], |_| {
