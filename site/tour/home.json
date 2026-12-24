@@ -13,7 +13,7 @@
         {
           "title": "Scripts on first use",
           "text": "Each control names its script in the markup. The runtime fetches the script when a pointer or focus first arrives, then replays the press.",
-          "code": "<tab-set>  loads  tab-set.js"
+          "code": "<ui-tabs>  loads  ui-tabs.js"
         },
         {
           "title": "Shared page",
@@ -23,7 +23,7 @@
         {
           "title": "The bar",
           "text": "The bar is a separate surface with its own styles and script. Its size is left out of the figures above.",
-          "code": "Sites::new(..).add(\"workshop\", workshop::app()).frame(bar::frame)"
+          "code": "Sites::new(..).add(\"workshop\", workshop::app()).chrome(bar::frame)"
         }
       ]
     },

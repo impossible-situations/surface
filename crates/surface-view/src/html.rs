@@ -98,7 +98,20 @@ impl Src<'_> {
                 return Ok(out);
             }
             if self.t[self.i..].starts_with("<!--") {
-                self.i += self.t[self.i..].find("-->").map_or(self.s.len() - self.i, |n| n + 3);
+                let Some(n) = self.t[self.i..].find("-->") else {
+                    return Err((self.at(self.i), "this comment is never closed".into()));
+                };
+                self.i += n + 3;
+                continue;
+            }
+            if self.s[self.i] == b'<'
+                && self.s.get(self.i + 1) == Some(&b'!')
+                && self.t[self.i + 2..].get(..7).is_some_and(|d| d.eq_ignore_ascii_case("doctype"))
+            {
+                let Some(n) = self.t[self.i..].find('>') else {
+                    return Err((self.at(self.i), "<!doctype> is never closed".into()));
+                };
+                self.i += n + 1;
                 continue;
             }
             if self.opens() {
@@ -111,9 +124,10 @@ impl Src<'_> {
                 self.i += 1
             }
             let raw = &self.t[a..self.i];
+            let keep = self.raw || parent.is_some_and(|(t, _)| matches!(t, "pre" | "textarea"));
             let lead = raw.len() - raw.trim_start().len();
-            if self.raw {
-                out.push(Node::Text(raw.into(), self.at(a)))
+            if keep {
+                out.push(Node::Text(if self.raw { raw.into() } else { self.said(raw, a)? }, self.at(a)))
             } else if !raw.trim().is_empty() {
                 out.push(Node::Text(self.said(&squeeze(raw), a + lead)?, self.at(a + lead)))
             } else if !raw.contains('\n') {
@@ -158,7 +172,7 @@ impl Src<'_> {
     }
     fn word(&mut self) -> String {
         let a = self.i;
-        while self.i < self.s.len() && !b" \n\t/>=".contains(&self.s[self.i]) {
+        while self.i < self.s.len() && !b" \r\n\t/>=".contains(&self.s[self.i]) {
             self.i += 1
         }
         self.t[a..self.i].into()
@@ -169,8 +183,12 @@ impl Src<'_> {
         }
     }
     fn line(&mut self, tag: usize) {
-        if self.raw && self.t[self.i..].starts_with('\n') && self.t[..tag].rsplit('\n').next().unwrap_or("").trim().is_empty() {
-            self.i += 1
+        if self.raw && self.t[..tag].rsplit('\n').next().unwrap_or("").trim().is_empty() {
+            if self.t[self.i..].starts_with("\r\n") {
+                self.i += 2
+            } else if self.t[self.i..].starts_with('\n') {
+                self.i += 1
+            }
         }
     }
     fn el(&mut self) -> R<El> {

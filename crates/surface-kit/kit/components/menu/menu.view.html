@@ -9,7 +9,7 @@
 <part name="Menu.Content" required once>
   <param name="label">
   <param name="side" values="end start up" default="end">
-  <pop-menu class="root" id="{Menu.id}" popover role="menu" aria-label="{label}" data-side="{side}"><children /></pop-menu>
+  <ui-menu class="root" id="{Menu.id}" popover role="menu" aria-label="{label}" data-side="{side}"><children /></ui-menu>
 </part>
 <part name="Menu.Item" about="a button, or a link when it has an href">
   <param name="tone" values="plain bad" default="plain">
@@ -27,7 +27,7 @@
   <param name="id" auto>
   <param name="label">
   <button kind="bare" class="item" role="menuitem" popovertarget="{id}" aria-haspopup="menu" aria-expanded="false"><span class="grow">{label}</span> <Icon name="chevron-right" /></button>
-  <pop-menu class="root" id="{id}" popover role="menu" aria-label="{label}" data-beside><children /></pop-menu>
+  <ui-menu class="root" id="{id}" popover role="menu" aria-label="{label}" data-beside><children /></ui-menu>
 </part>
 <part name="Menu.Check" about="an item that is on or off; what it sends turns it over">
   <param name="on" takes="bool">

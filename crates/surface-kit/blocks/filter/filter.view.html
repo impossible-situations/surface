@@ -1,12 +1,15 @@
 <part name="Filter" about="narrows a list; every choice is in the address">
   <param name="action">
+  <param name="id" default="filter">
+  <param name="label" default="Filter">
+  <param name="show" default="Show">
   <param name="count" takes="number" default="0">
-  <Popover id="filter">
-    <Popover.Trigger aria-keyshortcuts="F" title="Filter (F)"><Icon name="list-filter" /> Filter <span if="count > 0">{count}</span></Popover.Trigger>
-    <Popover.Content label="Filter">
+  <Popover id="{id}">
+    <Popover.Trigger aria-keyshortcuts="F" title="{label} (F)"><Icon name="list-filter" /> {label} <span if="count > 0">{count}</span></Popover.Trigger>
+    <Popover.Content label="{label}">
       <form class="form" method="get" action="{action}" filter>
         <children />
-        <noscript><button type="submit" kind="primary">Show</button></noscript>
+        <noscript><button type="submit" kind="primary">{show}</button></noscript>
       </form>
     </Popover.Content>
   </Popover>

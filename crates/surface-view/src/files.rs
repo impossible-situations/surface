@@ -56,10 +56,11 @@ impl Files {
         Files(all.into_iter().map(|(n, t)| (n.clone(), File { path: n.into(), bytes: t.into_bytes(), over: None })).collect())
     }
     pub fn put(&mut self, next: Files) {
-        let layer = self.0.keys().filter(|n| n.contains(':')).count();
+        let mut layer = self.0.keys().filter_map(|n| n.split_once(':')?.0.parse::<usize>().ok()).max().map_or(0, |m| m + 1);
         for (n, mut f) in next.0 {
             if LAYERED.contains(&n.as_str()) && self.0.contains_key(&n) {
                 self.0.insert(format!("{layer:03}:{n}"), f);
+                layer += 1;
                 continue;
             }
             if n == "icons.svg"
@@ -67,10 +68,19 @@ impl Files {
             {
                 f.bytes = merged(&String::from_utf8_lossy(&was.bytes), &String::from_utf8_lossy(&f.bytes)).into_bytes()
             }
-            if n.ends_with(".view.html")
+            if let Some(stem) = n.strip_suffix(".view.html")
                 && let Some(at) = self.0.get(&n).and_then(|was| was.path.parent()).map(Path::to_path_buf)
             {
-                self.0.retain(|_, f| f.path.parent() != Some(&at) || f.over.is_some());
+                let shared_dir = self.0.iter().any(|(k, file)| k != &n && k.ends_with(".view.html") && file.path.parent() == Some(&at));
+                if shared_dir {
+                    self.0.retain(|k, file| {
+                        file.path.parent() != Some(&at)
+                            || file.over.is_some()
+                            || (k != &n && !k.strip_prefix(stem).is_some_and(|r| r.starts_with('.')))
+                    });
+                } else {
+                    self.0.retain(|_, file| file.path.parent() != Some(&at) || file.over.is_some());
+                }
                 f.over = Some(at);
             }
             self.0.insert(n, f);
@@ -126,6 +136,8 @@ pub fn digest(b: &[u8]) -> String {
     sha2::Sha256::digest(b).iter().take(6).map(|x| format!("{x:02x}")).collect()
 }
 pub fn hashed(name: &str, b: &[u8]) -> String {
-    let (stem, end) = name.rsplit_once('.').unwrap_or((name, ""));
-    format!("{stem}.{}.{end}", digest(b))
+    match name.rsplit_once('.') {
+        Some((stem, end)) => format!("{stem}.{}.{end}", digest(b)),
+        None => format!("{name}.{}", digest(b)),
+    }
 }

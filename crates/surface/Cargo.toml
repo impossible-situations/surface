@@ -24,7 +24,7 @@ memchr = "2"
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-tokio = { workspace = true, features = ["full"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal", "fs", "io-util"] }
 tokio-util = "0.7"
 tower = { version = "0.5", default-features = false, features = ["util"] }
 tower-http = { version = "0.7", features = ["compression-br", "compression-gzip"] }

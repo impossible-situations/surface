@@ -3,7 +3,7 @@ import { island } from "@surface/island";
 import { listbox } from "@surface/listbox";
 import { say } from "@surface/say";
 
-island("pick-from", (host, parts, signal) => {
+island("ui-picker", (host, parts, signal) => {
   const input = parts.input as HTMLInputElement;
   const { list, value, chips: box, blank } = parts;
   const { ask: from, gone } = host.dataset;
@@ -11,7 +11,7 @@ island("pick-from", (host, parts, signal) => {
   let words = input.value;
   const one = (next: string, text: string) => {
     input.value = words = text;
-    if (value.value === next) return;
+    if (!value || value.value === next) return;
     value.value = next;
     value.dispatchEvent(new Event("change", { bubbles: true }));
   };
@@ -31,7 +31,7 @@ island("pick-from", (host, parts, signal) => {
   }, signal, {
     ...(from && { ask: search }),
     many: !!many,
-    chosen: () => (many ? many.values() : [value.value]),
+    chosen: () => (many ? many.values() : value ? [value.value] : []),
     found(count) {
       if (!count && !none) say(list.querySelector("[data-none]").textContent, host);
       none = !count;
@@ -39,6 +39,6 @@ island("pick-from", (host, parts, signal) => {
   });
   host.addEventListener("change", paint, { signal });
   if (!many) input.addEventListener("blur", () => (input.value.trim() ? (input.value = words) : one("", "")), { signal });
+  input.form?.addEventListener("reset", () => setTimeout(() => ((words = input.value), paint())), { signal });
   host.addEventListener("click", ({ target }) => target === host && input.focus(), { signal });
-  return {};
 });

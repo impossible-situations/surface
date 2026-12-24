@@ -12,7 +12,7 @@
       <Field id="{id}-start" error="{error}"><Field.Label>From</Field.Label><input type="date" name="{from}" value="{start}"></Field>
       <Field id="{id}-end"><Field.Label>To</Field.Label><input type="date" name="{to}" value="{end}"></Field>
     </div>
-    <day-pick class="calendar" data-load="visible" data-for="{id}" data-today="{today}" data-week="{week}">
+    <ui-date-range class="calendar" data-load="visible" data-for="{id}" data-today="{today}" data-week="{week}">
       <div class="bar">
         <button kind="icon" aria-label="Month before" on-click="before()"><Icon name="chevron-left" /></button>
         <strong id="{id}-month" data-part="name" aria-live="polite"></strong>
@@ -21,6 +21,6 @@
       <table class="month" role="grid" aria-multiselectable="true" aria-labelledby="{id}-month"><thead><tr data-part="week"></tr></thead><tbody data-part="days"></tbody></table>
       <template data-part="weekday"><th class="weekday" scope="col"></th></template>
       <template data-part="day"><td class="cell" role="gridcell" aria-selected="false"><button kind="bare" class="day" tabindex="-1" aria-label="Day"></button></td></template>
-    </day-pick>
+    </ui-date-range>
   </div>
 </part>

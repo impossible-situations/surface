@@ -7,13 +7,20 @@ license.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+examples = ["dep:serde"]
+
 [dependencies]
 surface.workspace = true
-serde.workspace = true
+serde = { workspace = true, optional = true }
 
 [dev-dependencies]
 surface = { workspace = true, features = ["tools"] }
 serde_json.workspace = true
+
+[[test]]
+name = "guides"
+required-features = ["examples"]
 
 [lints]
 workspace = true

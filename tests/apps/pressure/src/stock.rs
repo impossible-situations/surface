@@ -40,7 +40,7 @@ pub enum Failed {
 }
 impl IntoResponse for Failed {
     fn into_response(self) -> Response {
-        surface::later(move |ask| match self {
+        surface::defer(move |ask| match self {
             Failed::None => ask.answer().toast("There are none left.").refused().send(),
             Failed::Down => {
                 let mut r = ask.answer().toast("The stock did not answer. Try again.").send();
@@ -207,7 +207,7 @@ impl App {
 }
 fn known(ask: Ask) -> Ask {
     let who = me(&ask).to_string();
-    ask.known_as(who)
+    ask.as_user(who)
 }
 pub async fn page(State(a): S, ask: Ask) -> Result<Response, Failed> {
     a.stock(&known(ask)).await
@@ -216,8 +216,8 @@ pub async fn change(State(a): S, ask: Ask, Path((id, act)): Path<(usize, String)
     let ask = known(ask);
     a.stock.change(me(&ask), id, act == "return").await?;
     if cfg!(debug_assertions) && std::env::var_os("STOCK_QUIET").is_some() {
-        return Ok(ask.answer().again("/stock").await);
+        return Ok(ask.answer().refresh_or("/stock").await);
     }
     ask.changed(["goods", "moves", &format!("picked/{}", me(&ask))]).await;
-    Ok(ask.answer().again("/stock").await)
+    Ok(ask.answer().refresh_or("/stock").await)
 }

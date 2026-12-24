@@ -4,13 +4,9 @@ import shutil
 import subprocess
 
 from engine import browser
-from harness import ROOT, App, Server, check, finish, plain_env, tool
+from harness import ROOT, App, Server, check, finish, plain_env, told, tool
 
 STEPS = json.loads((ROOT / "site/start.json").read_text())
-
-
-def told(run):
-    return run.stdout + run.stderr
 
 
 class Shelf:

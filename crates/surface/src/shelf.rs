@@ -14,8 +14,13 @@ impl<K: Eq + Hash, V: Clone> Shelf<K, V> {
         self.new.get(key).or_else(|| self.old.get(key)).map(|x| x.0.clone())
     }
     pub(crate) fn keep(&mut self, key: K, value: V, weight: usize) {
+        if self.most == 0 || weight > self.most {
+            return;
+        }
+        let weight = weight.max(1);
+        self.old.remove(&key);
         let was = self.new.insert(key, (value, weight)).map_or(0, |x| x.1);
-        self.weight = self.weight + weight - was;
+        self.weight = self.weight.saturating_sub(was).saturating_add(weight);
         if self.weight > self.most / 2 {
             self.old = std::mem::take(&mut self.new);
             self.weight = 0

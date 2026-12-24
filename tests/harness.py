@@ -28,14 +28,25 @@ BLOCKS = Path("crates/surface-kit/blocks")
 failed = []
 
 
-def check(name, passed, detail=""):
+def skipped(name):
     if name in UNTRIED:
         print(f"SKIP {name}", flush=True)
-    elif passed:
+        return True
+    return False
+
+
+def check(name, passed, detail=""):
+    if skipped(name):
+        return
+    if passed:
         print(f"PASS {name}", flush=True)
     else:
         print(f"FAIL {name} {detail}", flush=True)
         failed.append(name)
+
+
+def told(run):
+    return run.stdout + run.stderr
 
 
 def finish(said):
@@ -62,7 +73,7 @@ class Server:
         if not self.heard("http://", within=90):
             self.stop()
             sys.exit(f"{self.command} did not start\n{self.said()}")
-        self.url = re.search(r"^http://\S+", self.said(), re.MULTILINE)[0]
+        self.url = re.search(r"^http://[^\s]+:\d+", self.said(), re.MULTILINE)[0]
         self.port = int(self.url.rsplit(":", 1)[1])
 
     def said(self):
@@ -162,7 +173,7 @@ class App:
         named = {k.replace("_", "-"): v for k, v in headers.items()}
         asked = urllib.request.Request(self.url(path), data, {"sec-fetch-site": "same-origin"} | named)
         try:
-            return urllib.request.build_opener(*([] if follow else [Stay])).open(asked)
+            return urllib.request.build_opener(*([] if follow else [Stay])).open(asked, timeout=30)
         except urllib.error.HTTPError as answer:
             return answer
 

@@ -5,41 +5,52 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use futures_util::StreamExt;
-use std::time::Duration;
+use std::{fmt, time::Duration};
 
 pub struct Upload {
     body: BodyDataStream,
     held: Vec<u8>,
     mark: Vec<u8>,
     left: usize,
-    place: Place,
+    place: State,
 }
 #[derive(PartialEq)]
-enum Place {
+enum State {
     Start,
     Inside,
     Between,
     Over,
+    Failed(UploadError),
 }
 
-#[derive(Debug, PartialEq)]
-pub struct Part {
+#[derive(Debug, PartialEq, Eq)]
+pub struct Field {
     pub name: String,
     pub file: Option<String>,
 }
 
-#[derive(Debug, PartialEq, Clone, Copy)]
-pub enum Spoiled {
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+pub enum UploadError {
     TooLarge,
     Broken,
     Slow,
 }
-impl IntoResponse for Spoiled {
+impl fmt::Display for UploadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            UploadError::TooLarge => "upload exceeds the size limit",
+            UploadError::Broken => "upload stream ended or was malformed",
+            UploadError::Slow => "upload timed out waiting for data",
+        })
+    }
+}
+impl std::error::Error for UploadError {}
+impl IntoResponse for UploadError {
     fn into_response(self) -> Response {
         match self {
-            Spoiled::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
-            Spoiled::Broken => StatusCode::BAD_REQUEST,
-            Spoiled::Slow => StatusCode::REQUEST_TIMEOUT,
+            UploadError::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            UploadError::Broken => StatusCode::BAD_REQUEST,
+            UploadError::Slow => StatusCode::REQUEST_TIMEOUT,
         }
         .into_response()
     }
@@ -65,8 +76,11 @@ impl<S: Send + Sync> FromRequest<S> for Upload {
             .ok_or(StatusCode::UNSUPPORTED_MEDIA_TYPE)?;
         let mark = kind
             .split(';')
-            .find_map(|p| p.trim().strip_prefix("boundary="))
-            .map(|b| b.trim_matches('"'))
+            .find_map(|p| {
+                let p = p.trim();
+                let (k, v) = p.split_once('=')?;
+                k.trim().eq_ignore_ascii_case("boundary").then(|| v.trim().trim_matches('"'))
+            })
             .filter(|b| !b.is_empty() && b.len() <= 70)
             .ok_or(StatusCode::BAD_REQUEST)?;
         Ok(Upload {
@@ -74,48 +88,82 @@ impl<S: Send + Sync> FromRequest<S> for Upload {
             body: r.into_body().into_data_stream(),
             held: b"\r\n".to_vec(),
             left: MOST,
-            place: Place::Start,
+            place: State::Start,
         })
     }
 }
 
 impl Upload {
-    pub fn most(mut self, bytes: usize) -> Upload {
+    pub fn max_bytes(mut self, bytes: usize) -> Upload {
         self.left = bytes;
         self
     }
 
-    async fn more(&mut self) -> Result<(), Spoiled> {
-        let next = tokio::time::timeout(QUIET, self.body.next()).await.map_err(|_| Spoiled::Slow)?;
-        let b = next.ok_or(Spoiled::Broken)?.map_err(|_| Spoiled::Broken)?;
-        self.left = self.left.checked_sub(b.len()).ok_or(Spoiled::TooLarge)?;
+    async fn more(&mut self) -> Result<(), UploadError> {
+        if let State::Failed(e) = self.place {
+            return Err(e);
+        }
+        let next = tokio::time::timeout(QUIET, self.body.next()).await.map_err(|_| {
+            self.place = State::Failed(UploadError::Slow);
+            UploadError::Slow
+        })?;
+        let b = next.ok_or(UploadError::Broken).and_then(|r| r.map_err(|_| UploadError::Broken)).inspect_err(|&e| {
+            self.place = State::Failed(e);
+        })?;
+        let Some(left) = self.left.checked_sub(b.len()) else {
+            self.place = State::Failed(UploadError::TooLarge);
+            return Err(UploadError::TooLarge);
+        };
+        self.left = left;
         self.held.extend_from_slice(&b);
         Ok(())
     }
 
-    pub async fn next(&mut self) -> Result<Option<Part>, Spoiled> {
-        while self.place == Place::Inside {
+    fn find_boundary(&self) -> Option<usize> {
+        let mut from = 0;
+        while let Some(rel) = find(&self.held[from..], &self.mark) {
+            let at = from + rel;
+            let after = at + self.mark.len();
+            if self.held.len() < after + 2 {
+                return None;
+            }
+            if matches!(&self.held[after..after + 2], b"\r\n" | b"--") {
+                return Some(at);
+            }
+            from = at + 1;
+        }
+        None
+    }
+
+    pub async fn next(&mut self) -> Result<Option<Field>, UploadError> {
+        if let State::Failed(e) = self.place {
+            return Err(e);
+        }
+        while self.place == State::Inside {
             self.chunk().await?;
         }
-        if self.place == Place::Start {
-            while find(&self.held, &self.mark).is_none() {
+        if self.place == State::Start {
+            let at = loop {
+                if let Some(i) = self.find_boundary() {
+                    break i + self.mark.len();
+                }
                 if self.held.len() > HEAD {
-                    return Err(Spoiled::Broken);
+                    self.place = State::Failed(UploadError::Broken);
+                    return Err(UploadError::Broken);
                 }
                 self.more().await?
-            }
-            let at = find(&self.held, &self.mark).unwrap() + self.mark.len();
+            };
             self.held.drain(..at);
-            self.place = Place::Between;
+            self.place = State::Between;
         }
-        if self.place == Place::Over {
+        if self.place == State::Over {
             return Ok(None);
         }
         while self.held.len() < 2 {
             self.more().await?
         }
         if self.held.starts_with(b"--") {
-            self.place = Place::Over;
+            self.place = State::Over;
             return Ok(None);
         }
         let end = loop {
@@ -123,33 +171,57 @@ impl Upload {
                 break i;
             }
             if self.held.len() > HEAD {
-                return Err(Spoiled::Broken);
+                self.place = State::Failed(UploadError::Broken);
+                return Err(UploadError::Broken);
             }
             self.more().await?;
         };
         let head = String::from_utf8_lossy(&self.held[..end]).into_owned();
         self.held.drain(..end + 4);
-        self.place = Place::Inside;
-        let says = head.lines().find(|l| l.to_ascii_lowercase().starts_with("content-disposition:")).ok_or(Spoiled::Broken)?;
+        self.place = State::Inside;
+        let says = head.lines().find(|l| l.to_ascii_lowercase().starts_with("content-disposition:")).ok_or(UploadError::Broken)?;
         let value = |n: &str| {
-            let from = says.find(&format!("; {n}=\""))? + n.len() + 4;
-            Some(says[from..].split('"').next()?.replace("%22", "\"").replace("%0D", "\r").replace("%0A", "\n"))
+            let mut rest = says.split_once(':')?.1;
+            while let Some((_, after)) = rest.split_once(';') {
+                rest = after.trim_start();
+                let Some((k, v)) = rest.split_once('=') else { continue };
+                let v = v.trim_start();
+                let (val, tail) = if let Some(quoted) = v.strip_prefix('"') {
+                    quoted.split_once('"')?
+                } else {
+                    match v.split_once(';') {
+                        Some((val, tail)) => (val.trim_end(), tail),
+                        None => (v.trim_end(), ""),
+                    }
+                };
+                if k.trim().eq_ignore_ascii_case(n) {
+                    return Some(
+                        val.replace("%22", "\"").replace("%0D", "\r").replace("%0d", "\r").replace("%0A", "\n").replace("%0a", "\n"),
+                    );
+                }
+                rest = tail;
+            }
+            None
         };
-        Ok(Some(Part { name: value("name").ok_or(Spoiled::Broken)?, file: value("filename") }))
+        Ok(Some(Field { name: value("name").ok_or(UploadError::Broken)?, file: value("filename") }))
     }
 
-    pub async fn chunk(&mut self) -> Result<Option<Bytes>, Spoiled> {
-        if self.place != Place::Inside {
+    pub async fn chunk(&mut self) -> Result<Option<Bytes>, UploadError> {
+        if let State::Failed(e) = self.place {
+            return Err(e);
+        }
+        if self.place != State::Inside {
             return Ok(None);
         }
         loop {
-            if let Some(i) = find(&self.held, &self.mark) {
+            if let Some(i) = self.find_boundary() {
                 let b = Bytes::copy_from_slice(&self.held[..i]);
                 self.held.drain(..i + self.mark.len());
-                self.place = Place::Between;
+                self.place = State::Between;
                 return Ok(Some(b).filter(|b| !b.is_empty()));
             }
-            let sure = self.held.len().saturating_sub(self.mark.len() - 1);
+            let keep = self.mark.len() + 1;
+            let sure = self.held.len().saturating_sub(keep);
             if sure > 0 {
                 return Ok(Some(self.held.drain(..sure).collect::<Vec<_>>().into()));
             }
@@ -157,29 +229,33 @@ impl Upload {
         }
     }
 
-    pub async fn text(&mut self) -> Result<String, Spoiled> {
+    pub async fn text(&mut self) -> Result<String, UploadError> {
         let mut all = vec![];
         while let Some(b) = self.chunk().await? {
             all.extend_from_slice(&b);
             if all.len() > TEXT {
-                return Err(Spoiled::TooLarge);
+                return Err(UploadError::TooLarge);
             }
         }
-        String::from_utf8(all).map_err(|_| Spoiled::Broken)
+        String::from_utf8(all).map_err(|_| UploadError::Broken)
     }
 
     pub async fn dismiss(mut self) {
-        self.left = 64 * MOST;
-        loop {
-            self.held.clear();
-            if self.more().await.is_err() {
-                return;
+        self.place = State::Inside;
+        self.left = 4 * MOST;
+        let _ = tokio::time::timeout(QUIET, async {
+            loop {
+                self.held.clear();
+                if self.more().await.is_err() {
+                    return;
+                }
             }
-        }
+        })
+        .await;
     }
 }
 
-pub fn looks_like(start: &[u8]) -> Option<&'static str> {
+pub fn detect_mime(start: &[u8]) -> Option<&'static str> {
     let kinds: [(&[u8], &str); 5] = [
         (b"%PDF-", "application/pdf"),
         (b"\xff\xd8\xff", "image/jpeg"),
@@ -215,9 +291,9 @@ mod tests {
     async fn a_form_reads_the_same_however_it_is_cut_up() {
         for size in 1..SENT.len() + 1 {
             let mut u = form(SENT, size).await;
-            assert_eq!(u.next().await, Ok(Some(Part { name: "words".into(), file: None })));
+            assert_eq!(u.next().await, Ok(Some(Field { name: "words".into(), file: None })));
             assert_eq!(u.text().await.as_deref(), Ok("héllo"));
-            assert_eq!(u.next().await, Ok(Some(Part { name: "file".into(), file: Some("a \"b\".pdf".into()) })));
+            assert_eq!(u.next().await, Ok(Some(Field { name: "file".into(), file: Some("a \"b\".pdf".into()) })));
             let mut all = vec![];
             while let Some(b) = u.chunk().await.unwrap() {
                 all.extend_from_slice(&b)
@@ -229,19 +305,19 @@ mod tests {
     }
     #[tokio::test]
     async fn too_much_and_cut_short_are_told_apart() {
-        async fn all(mut u: Upload) -> Result<(), Spoiled> {
+        async fn all(mut u: Upload) -> Result<(), UploadError> {
             while u.next().await?.is_some() {}
             Ok(())
         }
         assert_eq!(all(form(SENT, 16).await).await, Ok(()));
-        assert_eq!(all(form(SENT, 16).await.most(100)).await, Err(Spoiled::TooLarge));
-        assert_eq!(all(form(&SENT[..200], 16).await).await, Err(Spoiled::Broken));
-        assert_eq!(all(form(&vec![b'x'; 20_000], 512).await).await, Err(Spoiled::Broken));
+        assert_eq!(all(form(SENT, 16).await.max_bytes(100)).await, Err(UploadError::TooLarge));
+        assert_eq!(all(form(&SENT[..200], 16).await).await, Err(UploadError::Broken));
+        assert_eq!(all(form(&vec![b'x'; 20_000], 512).await).await, Err(UploadError::Broken));
     }
     #[test]
     fn a_file_is_known_by_what_it_holds() {
         assert_eq!(
-            [looks_like(b"%PDF-1.7"), looks_like(b"\0\0\0\x18ftypheic"), looks_like(b"<script>")],
+            [detect_mime(b"%PDF-1.7"), detect_mime(b"\0\0\0\x18ftypheic"), detect_mime(b"<script>")],
             [Some("application/pdf"), Some("image/heic"), None]
         );
     }

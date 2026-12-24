@@ -50,7 +50,8 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-1) var(--space-2);
-    padding: var(--space-3) var(--space-8) var(--space-3) var(--space-4);
+    padding-block: var(--space-3);
+    padding-inline: var(--space-4) var(--space-8);
   }
   .main {
     flex: 1 0 100%;
@@ -60,7 +61,8 @@
   .cell:empty { display: none; }
   .act {
     position: absolute;
-    inset: var(--space-2) var(--space-1) auto auto;
+    inset-block-start: var(--space-2);
+    inset-inline-end: var(--space-1);
     padding: 0;
   }
 }

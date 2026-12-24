@@ -35,10 +35,13 @@ const HELP: &str = "Starts, runs and checks a Surface app
   cargo surface dev              runs the app, and compiles it again when its Rust changes
   cargo surface check            reads every view and names what is wrong
   cargo surface build            makes a release
+  cargo surface publish          uploads the last release to the store
   cargo surface serve            runs the last release
+  cargo surface draw             draws views from JSON lines on stdin
   cargo surface parts | styles   lists the components, or the classes
   cargo surface parts <name>     says when to use a component, what it takes, and shows an example
   cargo surface add <component>  copies one of the kit's components into the app
+  cargo surface theme <dir> <p>  checks a theme for page <p> (or `themes` for a folder of themes)
   cargo surface skill [folder]   writes two skills for coding agents, in .claude/skills unless told
   cargo surface version          says which version of the command this is
 
@@ -46,15 +49,25 @@ const HELP: &str = "Starts, runs and checks a Surface app
 
 Any other command goes to the app's own program.";
 
+fn take_package(args: &mut Vec<String>) -> Result<Option<String>, String> {
+    let Some(i) = args.iter().position(|a| a == "-p" || a == "--package" || a.starts_with("--package=")) else {
+        return Ok(None);
+    };
+    let flag = args.remove(i);
+    if let Some(pkg) = flag.strip_prefix("--package=") {
+        if pkg.is_empty() {
+            return Err("--package needs a package name".into());
+        }
+        return Ok(Some(pkg.to_string()));
+    }
+    if i < args.len() { Ok(Some(args.remove(i))) } else { Err(format!("{flag} needs a package name")) }
+}
+
 fn main() -> ExitCode {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "surface") {
         args.remove(0);
     }
-    let package = args.iter().position(|a| a == "-p" || a == "--package").filter(|i| i + 1 < args.len()).map(|i| {
-        args.remove(i);
-        args.remove(i)
-    });
     let Some(act) = args.first().cloned() else {
         println!("{HELP}");
         return ExitCode::SUCCESS;
@@ -69,9 +82,24 @@ fn main() -> ExitCode {
             Ok(0)
         }
         "new" => new(&args[1..]).map(|()| 0),
-        "skill" => skill(args.get(1).map_or(".claude/skills", |a| a)).map(|()| 0),
-        "dev" => dev(package.as_deref(), &args[1..]),
-        _ => cargo(&["run", "-q"], package.as_deref(), &args, false),
+        "skill" => {
+            if args.len() > 2 {
+                Err("skill takes at most one folder path".into())
+            } else {
+                skill(args.get(1).map_or(".claude/skills", String::as_str)).map(|()| 0)
+            }
+        }
+        _ => match take_package(&mut args) {
+            Err(e) => Err(e),
+            Ok(package) => match args.first().map(String::as_str) {
+                Some("dev") => dev(package.as_deref(), &args[1..]),
+                Some(_) => cargo(&["run", "-q"], package.as_deref(), &args, false),
+                None => {
+                    println!("{HELP}");
+                    Ok(0)
+                }
+            },
+        },
     };
     match done {
         Ok(code) => ExitCode::from(code),
@@ -98,7 +126,8 @@ fn cargo(act: &[&str], package: Option<&str>, rest: &[String], open: bool) -> Re
         c.env("OPEN", "1");
     }
     let s = c.status().map_err(|e| format!("cargo did not start: {e}"))?;
-    Ok(s.code().unwrap_or(1) as u8)
+    let code = s.code().unwrap_or(1);
+    Ok(u8::try_from(code).unwrap_or(1))
 }
 
 fn new(args: &[String]) -> Result<(), String> {
@@ -196,16 +225,17 @@ fn dev(package: Option<&str>, rest: &[String]) -> Result<u8, String> {
     let mut open = cfg!(target_os = "macos") && std::env::var_os("OPEN").is_none();
     let act: Vec<String> = std::iter::once("dev".to_string()).chain(rest.iter().cloned()).collect();
     loop {
-        let before = rust(&mine());
+        let dirs = mine();
+        let before = rust(&dirs);
         if cargo(&["build"], package, &[], false)? == 0 {
             let code = cargo(&["run", "-q"], package, &act, open)?;
-            if i32::from(code) != AGAIN && rust(&mine()) == before {
+            if i32::from(code) != AGAIN && rust(&dirs) == before {
                 return Ok(code);
             }
             open = false;
         } else {
             println!("waiting for a .rs file to change");
-            while rust(&mine()) == before {
+            while rust(&dirs) == before {
                 sleep(Duration::from_millis(500))
             }
         }

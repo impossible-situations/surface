@@ -4,7 +4,7 @@ import re
 import time
 
 from engine import NAME, OFFLINE, clipboard, faults, phone, stopped
-from harness import check, on_a_server, suite
+from harness import check, on_a_server, skipped, suite
 
 R = random.Random(7)
 W = ["", "iss", " sub ", "tier", 'a<b&"c"', "store.code", "\u00a0iss", "ünï"]
@@ -255,7 +255,6 @@ def forms(app):
     pg.evaluate("delete Element.prototype.moveBefore")
     pg.click('nav a[href="/ship"]')
     pg.wait_for_timeout(250)
-    pg.locator("[data-builds] li").first.locator("button").nth(1).focus()
     pg.locator("[data-builds] li").nth(1).locator("button").first.focus()
     pg.keyboard.press("Enter")
     pg.wait_for_timeout(50)
@@ -343,14 +342,17 @@ def policy(app):
         q.locator(".client_rule").first.locator("[role=alert].field_error").count() == 1
         and q.locator(".client_rule").first.locator("input").first.input_value() == "sub",
     )
-    q = app.page(java_script_enabled=False)
-    q.goto("/client")
-    q.fill("input[name=name]", "taken")
-    q.click("main button[data-kind=primary]")
-    check(
-        "with no script the form posts and the refusal renders",
-        q.locator("main .alert_root").inner_text().startswith("That name") and q.locator(".client_rule").count() >= 2,
-    )
+    q.context.close()
+    if not skipped("with no script the form posts and the refusal renders"):
+        q = app.page(java_script_enabled=False)
+        q.goto("/client")
+        q.fill("input[name=name]", "taken")
+        q.click("main button[data-kind=primary]")
+        check(
+            "with no script the form posts and the refusal renders",
+            q.locator("main .alert_root").inner_text().startswith("That name") and q.locator(".client_rule").count() >= 2,
+        )
+        q.context.close()
     check("no policy violation and no page error", not faults(app.errors), app.errors[:4])
     pg.goto("/client")
     pg.wait_for_timeout(300)
@@ -470,24 +472,33 @@ def shell_look(app):
     pg.locator("[data-builds] li").first.locator("button").nth(1).click()
     pg.wait_for_timeout(400)
     check("a moved row animates from where it was", pg.evaluate("moving") > 0)
-    q = app.page(reduced_motion="reduce")
-    q.goto("/ship/live")
-    q.wait_for_timeout(300)
-    q.evaluate(
-        "()=>{window.turns=0;const f=Document.prototype.startViewTransition;if(f)Document.prototype.startViewTransition=function(c){window.turns++;return f.call(this,c)}}"
-    )
-    q.locator("[data-builds] li").first.locator("button").nth(1).click()
-    still = q.evaluate("document.getAnimations().length")
-    q.locator("main button[type=reset]").click()
-    q.click('nav a[href="/services"]')
-    q.wait_for_timeout(300)
-    check(
-        "less motion means none",
-        still == 0
-        and q.evaluate("window.turns") == 0
-        and q.evaluate("getComputedStyle(document.querySelector('.track_next')).transitionDuration").replace("0s", "").strip(", ") == "",
-        str((still, q.evaluate("window.turns"), q.evaluate("getComputedStyle(document.querySelector('.track_next')).transitionDuration"))),
-    )
+    if not skipped("less motion means none"):
+        q = app.page(reduced_motion="reduce")
+        q.goto("/ship/live")
+        q.wait_for_timeout(300)
+        q.evaluate(
+            "()=>{window.turns=0;const f=Document.prototype.startViewTransition;if(f)Document.prototype.startViewTransition=function(c){window.turns++;return f.call(this,c)}}"
+        )
+        q.locator("[data-builds] li").first.locator("button").nth(1).click()
+        still = q.evaluate("document.getAnimations().length")
+        q.locator("main button[type=reset]").click()
+        q.click('nav a[href="/services"]')
+        q.wait_for_timeout(300)
+        check(
+            "less motion means none",
+            still == 0
+            and q.evaluate("window.turns") == 0
+            and q.evaluate("getComputedStyle(document.querySelector('.track_next')).transitionDuration").replace("0s", "").strip(", ")
+            == "",
+            str(
+                (
+                    still,
+                    q.evaluate("window.turns"),
+                    q.evaluate("getComputedStyle(document.querySelector('.track_next')).transitionDuration"),
+                )
+            ),
+        )
+        q.context.close()
 
 
 def parts(app):
@@ -549,7 +560,7 @@ def parts(app):
     seen = []
     tall = []
     for _ in range(2):
-        pg.click("side-toggle button")
+        pg.click("ui-side-toggle button")
         wait(30)
         for ms in (20, 60, 120, 200):
             freeze(ms)
@@ -558,14 +569,14 @@ def parts(app):
         finish()
         wait(100)
     check("collapsing the sidebar floats no label and wraps no link", sum(seen) == 0 and len(set(tall)) == 1, str((seen, set(tall))))
-    pg.click("side-toggle button")
+    pg.click("ui-side-toggle button")
     wait(500)
     names = pg.evaluate(
         "[...document.querySelectorAll('#sidebar nav a')].map(a=>getComputedStyle(a.querySelector('.side_label')).visibility)"
     )
     check("a collapsed link keeps its accessible name", set(names) == {"visible"})
     pg.mouse.move(800, 600)
-    pg.click("side-toggle button")
+    pg.click("ui-side-toggle button")
     wait(500)
     pg.set_viewport_size({"width": 390, "height": 780})
     wait(100)
@@ -597,39 +608,52 @@ def lazy(app):
         all(v == {"core"} for v in loads.values()),
         str(loads),
     )
-    q = app.page(**phone(viewport={"width": 390, "height": 800}))
-    got = loaded(q)
-    q.goto("/parts")
-    q.wait_for_timeout(500)
-    got.clear()
-    q.tap("#release-checks-tab")
-    q.wait_for_timeout(200)
-    check("on a touch screen the first tap finds its module already there", q.locator("#release-checks").is_visible() and not got, str(got))
-    q.goto("/client")
-    q.wait_for_timeout(300)
-    check(
-        "fields on a touch screen are large enough that Safari does not zoom",
-        q.evaluate(
-            "[...document.querySelectorAll('input:not([type=hidden],[type=checkbox],[type=radio]),select,textarea')].every(e=>parseFloat(getComputedStyle(e).fontSize)>=16)"
-        ),
-    )
-    q.context.close()
+    touch_a = skipped("on a touch screen the first tap finds its module already there")
+    touch_b = skipped("fields on a touch screen are large enough that Safari does not zoom")
+    if not (touch_a and touch_b):
+        q = app.page(**phone(viewport={"width": 390, "height": 800}))
+        if not touch_a:
+            got = loaded(q)
+            q.goto("/parts")
+            q.wait_for_timeout(500)
+            got.clear()
+            q.tap("#release-checks-tab")
+            q.wait_for_timeout(200)
+            check(
+                "on a touch screen the first tap finds its module already there",
+                q.locator("#release-checks").is_visible() and not got,
+                str(got),
+            )
+        if not touch_b:
+            q.goto("/client")
+            q.wait_for_timeout(300)
+            check(
+                "fields on a touch screen are large enough that Safari does not zoom",
+                q.evaluate(
+                    "[...document.querySelectorAll('input:not([type=hidden],[type=checkbox],[type=radio]),select,textarea')].every(e=>parseFloat(getComputedStyle(e).fontSize)>=16)"
+                ),
+            )
+        q.context.close()
 
 
 def early(app):
     q = fresh(app, "/services")
-    late(q, "side-toggle")
-    q.click("side-toggle button")
+    late(q, "ui-side-toggle")
+    q.click("ui-side-toggle button")
     q.wait_for_timeout(900)
     check("a click made before its module arrives still counts, once", q.evaluate("document.documentElement.hasAttribute('data-rail')"))
     q.context.close()
     q = fresh(app, "/parts")
-    late(q, "tab-set")
+    late(q, "ui-tabs")
     q.click("#release-checks-tab")
     q.wait_for_timeout(900)
+    check(
+        "a tab pressed before its module arrives still opens",
+        q.locator("#release-checks").is_visible() and q.get_attribute("#release-checks-tab", "aria-selected") == "true",
+    )
     q.context.close()
     q = fresh(app, "/parts")
-    late(q, "tab-set")
+    late(q, "ui-tabs")
     q.focus("#release-changes-tab")
     q.keyboard.press("ArrowRight")
     q.wait_for_timeout(900)
@@ -639,7 +663,7 @@ def early(app):
     )
     q.context.close()
     q = fresh(app, "/services")
-    late(q, "pop-menu")
+    late(q, "ui-menu")
     t = q.locator("tr", has_text="orders").locator("[aria-haspopup=menu]")
     t.click()
     q.wait_for_timeout(900)
@@ -796,7 +820,7 @@ def lost(app):
     q.context.close()
     q = fresh(app, "/rollout")
     field = "main [role=combobox]"
-    late(q, "pick-one")
+    late(q, "ui-combobox")
     q.focus(field)
     q.keyboard.type("g")
     q.keyboard.press("Enter")
@@ -845,6 +869,10 @@ def lost(app):
     q.wait_for_timeout(300)
     q.evaluate("import('@surface/patch').then(m=>m.toast('Over'))")
     q.wait_for_timeout(300)
+    check(
+        "a notice shows above an open dialog",
+        "Over" in q.locator("[data-toasts]").inner_text() and q.locator("[data-toasts]").evaluate("t=>t.matches(':popover-open')"),
+    )
     q.context.close()
 
 
@@ -1136,7 +1164,7 @@ def shop(app):
         got["/client?_format=patch"][0] == 422 and all(e == "br" or n < 256 for _, e, n in got.values()),
         str(got),
     )
-    check("the same words whoever asks", ask("/shop/tide-mug", cookie="zone=Europe/London")[1] == html)
+    check("the same words whoever asks", ask("/shop/tide-mug", cookie="surface-zone=Europe/London")[1] == html)
     page, shop = ask("/services")[1], ask("/shop/tide-mug")[1]
 
     def listed(t):
@@ -1148,8 +1176,8 @@ def shop(app):
     check(
         "a page names its own islands and no others",
         all(k.startswith("@surface/") for k in listed(page))
-        and "pop-menu" in page
-        and "sign-here" not in page
+        and "ui-menu" in page
+        and "ui-signature" not in page
         and 'data-island="/assets/' in page,
         str(listed(page)),
     )

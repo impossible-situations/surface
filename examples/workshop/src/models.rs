@@ -1,13 +1,9 @@
-use serde::{Deserialize, Serialize};
 use surface::{
-    Model,
+    choice, model,
     view::{Moment, Money, View},
 };
 
 surface::view::names! { pub enum Icon { TriangleAlert = "triangle-alert", Calculator = "calculator", Paperclip = "paperclip", CalendarPlus = "calendar-plus", NotebookPen = "notebook-pen", Printer = "printer", FileText = "file-text", Archive = "archive" } }
-
-macro_rules! model { ($($i:item)*) => { $( #[derive(Model, Serialize, Deserialize, Clone, Debug, Default, PartialEq)] #[serde(default)] $i )* } }
-macro_rules! choice { ($($i:item)*) => { $( #[derive(Model, Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)] #[serde(rename_all = "snake_case")] $i )* } }
 
 choice! {
     pub enum Kind { #[default] Line, Area, Pick, One, Many, Tick, Worked, Sign }

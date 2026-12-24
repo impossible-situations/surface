@@ -68,7 +68,7 @@ pub fn add(c: &Config, p: &Places, names: &[String]) -> Result<String, String> {
     let set = Set::read(&from, &check::modules(c)).map_err(|f| list(&from.locate(f)))?;
     let folder = |stem: &str| from.0.get(&format!("{stem}.view.html")).and_then(|f| f.path.parent()).map(Path::to_path_buf);
     if names.is_empty() {
-        return Err("name a component, as in `cargo run -- add dialog`".into());
+        return Err("name a component, as in `cargo surface add dialog`".into());
     }
 
     let (mut next, mut took, mut icons, mut copied, mut said) = (names.to_vec(), BTreeSet::new(), BTreeSet::new(), vec![], String::new());
@@ -80,14 +80,17 @@ pub fn add(c: &Config, p: &Places, names: &[String]) -> Result<String, String> {
             let all: BTreeSet<&str> = set.defs.values().map(|d| d.stem.as_str()).collect();
             format!("the kit has no `{stem}`. It has {}", all.into_iter().collect::<Vec<_>>().join(", "))
         })?;
-        let into = to.join(at.file_name().unwrap());
+        let dir_name = at.file_name().map(std::ffi::OsStr::to_os_string).unwrap_or_else(|| stem.clone().into());
+        let into = to.join(&dir_name);
         if into.exists() {
             if names.contains(&stem) {
                 return Err(format!("{} is already yours", into.display()));
             }
             continue;
         }
-        copied.push((at.clone(), into));
+        if !copied.iter().any(|(a, _)| a == &at) {
+            copied.push((at.clone(), into));
+        }
         let mut used = BTreeSet::new();
         for d in set.defs.values().filter(|d| d.stem == stem) {
             elements(&d.kids, &mut |e| {
@@ -100,8 +103,10 @@ pub fn add(c: &Config, p: &Places, names: &[String]) -> Result<String, String> {
         }
     }
     let io = |e: std::io::Error| e.to_string();
-    let copy =
-        |f: &Path, to: &Path| std::fs::create_dir_all(to).and_then(|_| std::fs::copy(f, to.join(f.file_name().unwrap()))).map_err(io);
+    let copy = |f: &Path, to: &Path| -> Result<(), String> {
+        let name = f.file_name().ok_or_else(|| format!("{} has no file name", f.display()))?;
+        std::fs::create_dir_all(to).and_then(|_| std::fs::copy(f, to.join(name))).map(|_| ()).map_err(io)
+    };
     let mut css = String::new();
     for (at, into) in &copied {
         for (n, f) in from.0.iter().filter(|(_, f)| f.path.parent() == Some(at)) {
@@ -116,22 +121,27 @@ pub fn add(c: &Config, p: &Places, names: &[String]) -> Result<String, String> {
     let theme: PathBuf = to.join("theme");
     if have.layers("tokens.css").is_empty() {
         for n in LAYERED.into_iter().chain([FACES]) {
-            if let Some(f) = from.0.get(n) {
-                std::fs::create_dir_all(&theme).and_then(|_| std::fs::write(theme.join(n), &f.bytes)).map_err(io)?;
+            let layers = from.layers(n);
+            if !layers.is_empty() {
+                let combined: String = layers.iter().map(|k| from.text(k)).collect::<Vec<_>>().join("\n");
+                std::fs::create_dir_all(&theme).and_then(|_| std::fs::write(theme.join(n), combined)).map_err(io)?;
                 said += &format!("{}\n", theme.join(n).display())
             }
         }
-        for (n, f) in from.0.iter().filter(|(n, _)| from.text(FACES).contains(&format!("/assets/{n}")) || n.ends_with(".txt")) {
+        let faces = from.text(FACES);
+        for (n, f) in from.0.iter().filter(|(n, _)| faces.contains(&format!("/assets/{n}")) || n.ends_with(".txt")) {
             copy(&f.path, &theme)?;
             said += &format!("{}\n", theme.join(n).display())
         }
     } else {
         let mine: String = have.layers("tokens.css").iter().map(|n| have.text(n)).chain([css.clone()]).collect::<Vec<_>>().join("\n");
-        let (mine, theirs) = (declared(&mine), from.layers("tokens.css").iter().map(|n| from.text(n)).collect::<String>());
+        let mine = declared(&mine);
+        let theirs_src: String = from.layers("tokens.css").iter().map(|n| from.text(n)).collect();
+        let theirs = declared(&theirs_src);
         let lack: Vec<String> = wanted(&css)
             .into_iter()
             .filter(|w| !mine.iter().any(|m| m.0 == *w))
-            .map(|w| format!("  {w}: {};\n", declared(&theirs).iter().find(|d| d.0 == w).map_or("…", |d| d.1)))
+            .map(|w| format!("  {w}: {};\n", theirs.iter().find(|d| d.0 == w).map_or("…", |d| d.1)))
             .collect();
         if !lack.is_empty() {
             said += &format!("add these to your tokens.css\n{}", lack.concat())

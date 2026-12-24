@@ -1,5 +1,8 @@
+import { anchor } from "@surface/overlay";
+
 const doc = document;
 const AGAIN = 400;
+const focusable = "a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex='-1'])";
 let closed = -AGAIN;
 
 type Waits = { open: number; close: number };
@@ -10,7 +13,8 @@ export const hover = (by: HTMLElement, over: HTMLElement, waits: Waits, signal: 
   const show = () => {
     if (open() || !by.isConnected) return;
     first?.();
-    over.showPopover({ source: by } as any);
+    over.showPopover({ source: by });
+    anchor(over, by, over.dataset.side === "end" ? "right" : over.role === "tooltip" ? "above" : "below");
   };
   const hide = () => {
     clearTimeout(timer);
@@ -23,7 +27,7 @@ export const hover = (by: HTMLElement, over: HTMLElement, waits: Waits, signal: 
     timer = setTimeout(run, wait);
   };
   const enter = () => soon(show, performance.now() - closed < AGAIN ? 0 : waits.open);
-  const leave = () => soon(() => (over.contains(doc.activeElement) ? undefined : hide()), waits.close);
+  const leave = () => soon(() => (over.contains(doc.activeElement) || by.contains(doc.activeElement) ? undefined : hide()), waits.close);
 
   for (const el of [by, over]) {
     el.addEventListener("pointerenter", ({ pointerType }) => pointerType !== "touch" && (el === by ? enter() : clearTimeout(timer)), { signal });
@@ -36,7 +40,7 @@ export const hover = (by: HTMLElement, over: HTMLElement, waits: Waits, signal: 
     if (event.key !== "Escape" || !open()) return;
     event.preventDefault();
     event.stopPropagation();
-    if (over.contains(doc.activeElement)) (by.matches("a,button") ? by : by.querySelector<HTMLElement>("a,button"))?.focus();
+    if (over.contains(doc.activeElement)) (by.matches(focusable) ? by : by.querySelector<HTMLElement>(focusable))?.focus();
     hide();
   }, { signal, capture: true });
   signal.addEventListener("abort", hide);

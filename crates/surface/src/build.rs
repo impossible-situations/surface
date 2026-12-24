@@ -5,7 +5,7 @@ use crate::{
     scripts::{self, Wanted, module},
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     path::{Path, PathBuf},
     sync::atomic::{AtomicUsize, Ordering},
 };
@@ -68,7 +68,13 @@ pub(crate) struct Sizes {
     files: BTreeMap<String, (usize, usize)>,
     own: BTreeMap<String, usize>,
 }
-const OWN: &str = "one view's styles";
+
+fn valid_module(n: &str) -> bool {
+    !n.is_empty()
+        && !matches!(n, "core" | "island")
+        && n.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && module(n).is_file()
+}
 
 pub(crate) fn build(c: &Config, p: &Places, b: &Checked, dev: bool) -> Result<(Release, Sizes), String> {
     let io = |e: std::io::Error| e.to_string();
@@ -77,11 +83,10 @@ pub(crate) fn build(c: &Config, p: &Places, b: &Checked, dev: bool) -> Result<(R
     for d in [&work, &out] {
         std::fs::create_dir_all(d).map_err(io)?
     }
+    let work = std::fs::canonicalize(&work).map_err(io)?;
     let put = |n: String, t: &str| std::fs::write(work.join(n), t).map_err(io);
 
-    if let Some(n) =
-        c.modules.wanted.iter().chain(&c.modules.always).chain(c.modules.kinds.values().flatten()).find(|n| !module(n).exists())
-    {
+    if let Some(n) = c.modules.wanted.iter().chain(&c.modules.always).chain(c.modules.kinds.values().flatten()).find(|n| !valid_module(n)) {
         return Err(format!("surface.json: there is no module `{n}`"));
     }
     let mut entries = Entries { taken: BTreeMap::new(), want: Wanted::default() };
@@ -124,92 +129,119 @@ pub(crate) fn build(c: &Config, p: &Places, b: &Checked, dev: bool) -> Result<(R
         }
     }
 
-    let work = std::fs::canonicalize(&work).map_err(io)?;
     let made: BTreeMap<String, String> = scripts::make(c, p, &entries.want, &work)?
         .into_iter()
         .map(|(n, t)| (format!("{n}.js"), t))
         .chain([("app.css".to_string(), b.css.clone())])
         .collect();
-    let small: BTreeMap<&str, Vec<u8>> = if dev {
+    let small: BTreeMap<String, Vec<u8>> = if dev {
         BTreeMap::new()
     } else {
-        let all: Vec<_> = made.iter().collect();
-        all.iter().map(|x| x.0.as_str()).zip(each(&all, |x| brotli(x.1.as_bytes()))).collect()
+        let all: Vec<(&str, &[u8])> = made
+            .iter()
+            .map(|(n, t)| (n.as_str(), t.as_bytes()))
+            .chain(b.assets.keys().filter(|n| !n.ends_with(".woff2")).map(|n| (n.as_str(), b.files.0[n].bytes.as_slice())))
+            .collect();
+        all.iter().map(|x| x.0.to_string()).zip(each(&all, |x| brotli(x.1))).collect()
     };
-    let own: BTreeMap<String, usize> = if dev {
+    let own: BTreeMap<String, usize> = if dev || c.budgets.view_css.is_none() {
         BTreeMap::new()
     } else {
         let all: Vec<_> = check::without_each(b).into_iter().collect();
         let sizes = each(&all, |x| small["app.css"].len().saturating_sub(brotli(x.1.as_bytes()).len()));
         all.into_iter().map(|x| x.0).zip(sizes).collect()
     };
-    scripts::types(c, p)?;
+    scripts::types(c, p, dev)?;
 
-    let (mut files, mut sizes) = (BTreeMap::new(), BTreeMap::new());
+    let mut sizes = BTreeMap::new();
+    for (n, t) in &made {
+        sizes.insert(n.clone(), (t.len(), small.get(n).map_or(0, Vec::len)));
+    }
+    for n in b.assets.keys() {
+        let f = &b.files.0[n].bytes;
+        sizes.insert(n.clone(), (f.len(), small.get(n).map_or(0, Vec::len)));
+    }
+    let sizes = Sizes { files: sizes, own };
+    if !dev {
+        let over = sizes.over(c);
+        if !over.is_empty() {
+            return Err(over.join("\n"));
+        }
+    }
+
+    let mut files = BTreeMap::new();
     let mut keep = |n: &str, bytes: &[u8]| -> Result<(), String> {
         let real = hashed(n, bytes);
         let to = out.join(&real);
         if !to.exists() {
             std::fs::write(&to, bytes).map_err(io)?
         }
+        if !dev
+            && let Some(br) = small.get(n)
+            && !beside(&to).exists()
+        {
+            std::fs::write(beside(&to), br).map_err(io)?
+        }
         files.insert(n.to_string(), real);
         Ok(())
     };
     for (n, t) in &made {
         keep(n, t.as_bytes())?;
-        sizes.insert(n.clone(), (t.len(), small.get(n.as_str()).map_or(0, Vec::len)));
     }
     for n in b.assets.keys() {
-        let f = &b.files.0[n].bytes;
-        keep(n, f)?;
-        sizes.insert(n.clone(), (f.len(), 0));
-    }
-    let sizes = Sizes { files: sizes, own };
-    let over = sizes.over(c);
-    if !over.is_empty() {
-        return Err(over.join("\n"));
+        keep(n, &b.files.0[n].bytes)?;
     }
 
-    let views: String = b.files.0.iter().filter(|(n, _)| n.contains(".view.")).map(|(_, f)| digest(&f.bytes)).collect();
+    let mut views: String = b.files.0.iter().filter(|(n, _)| n.contains(".view.")).map(|(_, f)| digest(&f.bytes)).collect();
+    views.push_str(&digest(&serde_json::to_vec(c).unwrap()));
     let imports = imports.into_iter().map(|(k, f)| (k, format!("/assets/{}", files[&f]))).collect();
     let face = b.files.text(FACES).split("url(\"/assets/").nth(1).and_then(|f| f.split('"').next()).map(String::from);
     let r = Release::new(files, imports, b.plans.iter().flat_map(|p| p.sends.clone()).collect(), face, &views);
     if !dev {
-        let kept: Vec<String> = r.files.values().cloned().collect();
+        let kept: HashSet<String> = r.files.values().flat_map(|f| [f.clone(), format!("{f}.br")]).collect();
         for f in std::fs::read_dir(&out).map_err(io)?.flatten() {
-            if !kept.contains(&f.file_name().to_string_lossy().into_owned()) {
+            if !kept.contains(f.file_name().to_string_lossy().as_ref()) {
                 let _ = std::fs::remove_file(f.path());
             }
         }
-        let bare: Vec<PathBuf> =
-            kept.iter().filter(|f| !f.ends_with(".woff2")).map(|f| out.join(f)).filter(|f| !beside(f).exists()).collect();
-        for (f, small) in bare.iter().zip(each(&bare, |f| std::fs::read(f).map(|b| brotli(&b)))) {
-            std::fs::write(beside(f), small.map_err(io)?).map_err(io)?
-        }
         Compiled::write(c, b, &p.build)?
     }
-    std::fs::write(p.build.join("release.json"), serde_json::to_vec_pretty(&r).unwrap()).map_err(io)?;
+    let tmp = p.build.join(format!(".release.{}.json", std::process::id()));
+    std::fs::write(&tmp, serde_json::to_vec_pretty(&r).unwrap()).map_err(io)?;
+    std::fs::rename(&tmp, p.build.join("release.json")).map_err(io)?;
     Ok((r, sizes))
 }
 
 fn beside(f: &Path) -> PathBuf {
-    PathBuf::from(format!("{}.br", f.display()))
+    f.with_added_extension("br")
 }
 
 type Group<'a> = (&'a str, &'a dyn Fn(&str) -> bool);
 
 impl Sizes {
     fn over(&self, c: &Config) -> Vec<String> {
-        let files = c.budgets.iter().filter_map(|(n, most)| {
-            let (_, br) = self.files.get(n)?;
-            (br > most).then(|| format!("{n} is {br} bytes compressed, over its budget of {most}"))
-        });
-        let own = c.budgets.get(OWN).into_iter().flat_map(|most| {
-            self.own.iter().filter(move |x| x.1 > most).map(move |(v, n)| {
-                format!("{v} adds {n} bytes to the stylesheet that no other view uses, over the budget of {most} for {OWN}")
-            })
-        });
-        files.chain(own).collect()
+        let mut out = vec![];
+        for (n, most) in &c.budgets.files {
+            let Some((raw, br)) = self.files.get(n) else {
+                out.push(format!("surface.json: budget `{n}` matches no built file"));
+                continue;
+            };
+            let size = if *br > 0 { *br } else { *raw };
+            if size > *most {
+                let kind = if *br > 0 { "compressed" } else { "raw" };
+                out.push(format!("{n} is {size} bytes {kind}, over its budget of {most}"));
+            }
+        }
+        if let Some(most) = c.budgets.view_css {
+            for (v, n) in &self.own {
+                if *n > most {
+                    out.push(format!(
+                        "{v} adds {n} bytes to the stylesheet that no other view uses, over the budget of {most} for view_css"
+                    ));
+                }
+            }
+        }
+        out
     }
     pub(crate) fn print(&self, c: &Config) {
         println!("{:>31}{:>8}", "bytes", "brotli");
@@ -228,7 +260,7 @@ impl Sizes {
                 println!(
                     "  {n:<22}{raw:>7}{:>8}{}",
                     if *br == 0 { "-".into() } else { br.to_string() },
-                    c.budgets.get(n).map(|b| format!("  of {b}")).unwrap_or_default()
+                    c.budgets.files.get(n).map(|b| format!("  of {b}")).unwrap_or_default()
                 )
             }
         }
@@ -236,7 +268,7 @@ impl Sizes {
         own.sort_by(|a, b| b.1.cmp(a.1));
         println!("in app.css for one view alone");
         for (n, br) in own {
-            println!("  {n:<22}{:>7}{br:>8}{}", "-", c.budgets.get(OWN).map(|b| format!("  of {b}")).unwrap_or_default())
+            println!("  {n:<22}{:>7}{br:>8}{}", "-", c.budgets.view_css.map(|b| format!("  of {b}")).unwrap_or_default())
         }
     }
 }

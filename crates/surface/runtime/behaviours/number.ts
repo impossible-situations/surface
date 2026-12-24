@@ -1,6 +1,9 @@
 export type Limits = { min: number; max: number; step: number };
 
-export const places = (n: number | string) => String(n).split(".")[1]?.length ?? 0;
+export const places = (n: number | string) => {
+  const [base, exp] = String(n).toLowerCase().split("e");
+  return Math.max(0, (base!.split(".")[1]?.length ?? 0) - (exp ? +exp : 0));
+};
 
 export const read = (text: string, parts: number) => {
   const plain = text

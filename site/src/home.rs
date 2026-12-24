@@ -3,9 +3,7 @@ use axum::{Router, http::header, routing::get};
 use serde::Deserialize;
 use std::{collections::BTreeMap, hint::black_box, sync::LazyLock, time::Instant};
 use surface::{
-    App, Ask,
-    http::Document,
-    page,
+    App, Ask, Document, model, page,
     view::{self, Moment},
 };
 use surface_kit::{BLOCKS, KIT};
@@ -183,11 +181,11 @@ fn framework() -> FrameworkPage {
     FrameworkPage {
         costs: Costs {
             choice: "No script".into(),
-            number: script("step-by.js"),
-            picker: script("pick-from.js"),
-            slider: script("slide-ends.js"),
-            order: script("re-order.js"),
-            tree: script("tree-view.js"),
+            number: script("ui-number-field.js"),
+            picker: script("ui-picker.js"),
+            slider: script("ui-slider.js"),
+            order: script("ui-reorder.js"),
+            tree: script("ui-tree.js"),
         },
         steps: lines(&TOLD.steps),
         ways: lines(&TOLD.ways),

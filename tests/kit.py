@@ -90,9 +90,9 @@ def fields(app):
     d.key("ArrowUp")
     check("an arrow steps a number", d.value(n) == "4", d.value(n))
     was = int(d.value(n))
-    d.at("step-by [data-part=more]").click()
+    d.at("ui-number-field [data-part=more]").click()
     check("a button steps it once", int(d.value(n)) == was + 1, d.value(n))
-    x, y = d.middle("step-by [data-part=more]")
+    x, y = d.middle("ui-number-field [data-part=more]")
     d.pg.mouse.move(x, y)
     d.pg.mouse.down()
     d.wait(900)
@@ -160,7 +160,8 @@ def fields(app):
     d.wait(150)
     check("a step is spoken", "0" in d.js("said"), d.js("said"))
     d.js(
-        "s=>{const at=document.querySelector(s).closest('step-by'),form=document.createElement('form');at.before(form);form.append(at)}", n
+        "s=>{const at=document.querySelector(s).closest('ui-number-field'),form=document.createElement('form');at.before(form);form.append(at)}",
+        n,
     )
     d.at(n).fill("99")
     was = d.js("s=>document.querySelector(s).form.checkValidity()", n)
@@ -169,9 +170,9 @@ def fields(app):
     check("a form that is reset can be sent again", not was and d.js("s=>document.querySelector(s).form.checkValidity()", n), d.value(n))
     p = "input[name=demo-password]"
     d.at(p).fill("secret")
-    d.at("show-word button").click()
+    d.at("ui-password button").click()
     check(
-        "a password is shown, and its button says so", (d.attr(p, "type"), d.attr("show-word button", "aria-pressed")) == ("text", "true")
+        "a password is shown, and its button says so", (d.attr(p, "type"), d.attr("ui-password button", "aria-pressed")) == ("text", "true")
     )
     c = "input[name=demo-code]"
     d.focus(c)
@@ -187,12 +188,12 @@ def fields(app):
 
 def pickers(app):
     d = Bench(app)
-    i = "pick-from input[role=combobox]"
-    L = "document.querySelector('pick-from [role=listbox]')"
+    i = "ui-picker input[role=combobox]"
+    L = "document.querySelector('ui-picker [role=listbox]')"
     d.focus(i)
     d.key("ArrowDown")
     check("the first key opens a picker", d.until(f"{L}.matches(':popover-open')"))
-    here = "(()=>{const i=document.querySelector('pick-from input[role=combobox]');return document.getElementById(i.getAttribute('aria-activedescendant'))?.dataset.value})()"
+    here = "(()=>{const i=document.querySelector('ui-picker input[role=combobox]');return document.getElementById(i.getAttribute('aria-activedescendant'))?.dataset.value})()"
     d.key("ArrowDown")
     check(
         "an arrow moves to the next, and focus stays in the field",
@@ -207,15 +208,15 @@ def pickers(app):
     )
     d.key("ArrowDown", "Escape")
     check("Escape closes it and changes nothing", d.attr(i, "aria-expanded") == "false" and d.value(i) == "Ben Okafor")
-    d.js("document.querySelector('pick-from input[role=combobox]').select()")
+    d.js("document.querySelector('ui-picker input[role=combobox]').select()")
     d.pg.keyboard.type("zz")
     d.wait(100)
-    check("an empty list says so", d.js(f"{L}.matches(':popover-open')") and d.at("pick-from .picker_none").is_visible())
+    check("an empty list says so", d.js(f"{L}.matches(':popover-open')") and d.at("ui-picker .picker_none").is_visible())
     check("and it is spoken", "Nothing matches" in d.said(), d.said())
     d.key("Tab")
     d.wait(50)
     check("leaving puts back what was chosen, and closes", d.value(i) == "Ben Okafor" and d.attr(i, "aria-expanded") == "false", d.value(i))
-    m = "#pickers pick-from[data-many=true] input[role=combobox]"
+    m = "#pickers ui-picker[data-many=true] input[role=combobox]"
     d.focus(m)
     d.pg.keyboard.type("n")
     L2 = "document.getElementById('readers-list')"
@@ -267,9 +268,9 @@ def pickers(app):
         d.js(f"{L2}.textContent"),
     )
     d.key("Escape")
-    d.js("document.querySelector('#pickers pick-from[data-many=true] input[role=combobox]').value=''")
-    t = "tag-in input[data-part=input]"
-    tags = "[...document.querySelectorAll('tag-in li input')].map(x=>x.value).join()"
+    d.js("document.querySelector('#pickers ui-picker[data-many=true] input[role=combobox]').value=''")
+    t = "ui-tags input[data-part=input]"
+    tags = "[...document.querySelectorAll('ui-tags li input')].map(x=>x.value).join()"
     d.focus(t)
     d.pg.keyboard.type("new")
     d.key("Enter")
@@ -277,7 +278,7 @@ def pickers(app):
     d.pg.keyboard.type("new")
     d.key("Enter")
     check("the same tag is not added twice", d.js(tags) == "stores,urgent,new", d.js(tags))
-    d.at("tag-in li button").click()
+    d.at("ui-tags li button").click()
     check("a tag is taken off by its button", d.js(tags) == "urgent,new" and d.on().startswith("Remove urgent"), (d.js(tags), d.on()))
     d.focus(t)
     d.pg.keyboard.type("last")
@@ -390,25 +391,25 @@ def choices(app):
     d.key("End", "ArrowRight")
     check("End goes to the last, and an arrow wraps", d.on() == "Changes", d.on())
     check("one tab is a Tab stop", d.js("[...document.querySelectorAll('[role=tab]')].filter(x=>x.tabIndex===0).length") == 1)
-    a = "tick-all input"
+    a = "ui-check-all input"
     d.at(a).scroll_into_view_if_needed()
     box = "[...document.querySelectorAll('input[name=stores]')].map(x=>+x.checked).join('')"
-    d.until("document.querySelector('tick-all input').indeterminate")
-    check("a box for all of them is mixed when they differ", d.js("document.querySelector('tick-all input').indeterminate"))
+    d.until("document.querySelector('ui-check-all input').indeterminate")
+    check("a box for all of them is mixed when they differ", d.js("document.querySelector('ui-check-all input').indeterminate"))
     d.focus(a)
     d.key(" ")
     check("ticking it ticks them all", d.js(box) == "111", d.js(box))
     d.key(" ")
     d.at("input[name=stores][value=syd]").click()
     d.at("input[name=stores][value=per]").click(modifiers=["Shift"])
-    check("Shift and a click ticks a run", d.js(box) == "111" and d.js("document.querySelector('tick-all input').checked"), d.js(box))
+    check("Shift and a click ticks a run", d.js(box) == "111" and d.js("document.querySelector('ui-check-all input').checked"), d.js(box))
     s = "input[name=share]"
     d.focus(s)
     d.key("ArrowRight")
     check(
         "an arrow moves a slider, and its words follow",
-        d.value(s) == "21" and d.at("slide-ends output").inner_text() == "21%" and d.attr(s, "aria-valuetext") == "21%",
-        (d.value(s), d.at("slide-ends output").inner_text()),
+        d.value(s) == "21" and d.at("ui-slider output").inner_text() == "21%" and d.attr(s, "aria-valuetext") == "21%",
+        (d.value(s), d.at("ui-slider output").inner_text()),
     )
     lo, hi = "input[name=low]", "input[name=high]"
     d.focus(lo)
@@ -480,7 +481,7 @@ def places(app):
     d.drag(s, 100, 0)
     check("it is dragged", 45 < now() < 70, now())
     order = "[...document.querySelectorAll('input[name=stage]')].map(x=>x.value).join()"
-    h = "re-order [data-handle]"
+    h = "ui-reorder [data-handle]"
     d.focus(h)
     d.key("ArrowDown")
     check(
@@ -516,7 +517,7 @@ def places(app):
 
 def layers(app):
     d = Bench(app)
-    T = ".parts_set tip-over"
+    T = ".parts_set ui-tip"
     shown = f"document.querySelector('{T} [role=tooltip]').matches(':popover-open')"
     d.at(f"{T} button").hover()
     check("a tip is shown", d.until(shown))
@@ -537,7 +538,7 @@ def layers(app):
     d.js("document.activeElement.blur()")
     d.pg.mouse.move(5, 5)
     d.wait(500)
-    d.at("link-peek a").hover()
+    d.at("ui-hover-card a").hover()
     check(
         "a card about a link shows what the server sent",
         d.until(f"{C}.matches(':popover-open')&&{C}.textContent.includes('Platform')"),
@@ -561,14 +562,14 @@ def layers(app):
     d.wait(300)
     check(
         "what an answer leaves out of an island is still there",
-        d.js("[...document.querySelectorAll('tip-over')].every(x=>x.querySelector('[role=tooltip]')?.textContent)"),
+        d.js("[...document.querySelectorAll('ui-tip')].every(x=>x.querySelector('[role=tooltip]')?.textContent)"),
     )
     d.done("layers")
 
 
 def narrow(app):
     d = Bench(app, viewport={"width": 390, "height": 700})
-    SHIFT = "(el,x)=>{const own=el.closest('link-peek');if(own)own.style.flexBasis='100%';el.style.marginInlineStart=x-el.getBoundingClientRect().left+'px'}"
+    SHIFT = "(el,x)=>{const own=el.closest('ui-hover-card');if(own)own.style.flexBasis='100%';el.style.marginInlineStart=x-el.getBoundingClientRect().left+'px'}"
 
     def fits(opener, panel, x, y, open):
         d.open()
@@ -591,7 +592,7 @@ def narrow(app):
         check(f"{name} stays on a phone and clear of its button", all(g[1] for g in got), [g for g in got if not g[1]])
 
     places("a menu", '[aria-haspopup=menu]:has-text("Options")', "[role=menu]:popover-open")
-    places("a card", "link-peek a", "#person-ana", lambda by: by.hover())
+    places("a card", "ui-hover-card a", "#person-ana", lambda by: by.hover())
     places("a popover", "[popovertarget=demo-about]", "#demo-about")
     d.done("a narrow window")
 
@@ -625,13 +626,13 @@ def mirrored(app):
     d.key("ArrowRight")
     check("the right arrow comes out", d.on().startswith("Move to"), d.on())
     d.key("Escape")
-    t = "tag-in input[data-part=input]"
+    t = "ui-tags input[data-part=input]"
     d.focus(t)
     d.key("ArrowRight")
     check("and to the tags before the field", d.on() == "Remove urgent", d.on())
     d.at("input[name=share]").scroll_into_view_if_needed()
     line = d.js(
-        "()=>{const l=document.querySelector('slide-ends line').getBoundingClientRect(),t=document.querySelector('slide-ends svg').getBoundingClientRect();return [Math.round(l.right-t.right),l.width/t.width]}"
+        "()=>{const l=document.querySelector('ui-slider line').getBoundingClientRect(),t=document.querySelector('ui-slider svg').getBoundingClientRect();return [Math.round(l.right-t.right),l.width/t.width]}"
     )
     check("a slider fills from the right", abs(line[0]) <= 2 and abs(line[1] - 0.2) < 0.03, line)
     d.done("right to left")

@@ -1,7 +1,7 @@
 import { hover } from "@surface/hover";
 import { island } from "@surface/island";
 
-island("link-peek", (host, parts, signal) => {
+island("ui-hover-card", (host, parts, signal) => {
   const { content } = parts;
   let asked = !content.dataset.ask;
   const load = async () => {
@@ -9,11 +9,11 @@ island("link-peek", (host, parts, signal) => {
     asked = true;
     try {
       await (await import("@surface/ask")).ask(content.dataset.ask, signal);
+      delete content.dataset.ask;
     } catch (error) {
       asked = false;
-      reportError(error);
+      if (!signal.aborted) reportError(error);
     }
   };
   hover(host, content, { open: 600, close: 300 }, signal, load);
-  return {};
 });

@@ -2,7 +2,8 @@ use crate::remembers::Remembers;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::PathBuf};
 
-#[derive(Deserialize, Serialize, Clone)]
+#[derive(Deserialize, Serialize, Clone, Debug)]
+#[serde(deny_unknown_fields)]
 pub struct Config {
     pub sources: Vec<PathBuf>,
     #[serde(default)]
@@ -15,9 +16,10 @@ pub struct Config {
     pub modules: Modules,
     #[serde(default)]
     pub layout: Layout,
+    #[serde(default)]
     pub reader: ReaderConfig,
     #[serde(default)]
-    pub budgets: BTreeMap<String, usize>,
+    pub budgets: Budgets,
     #[serde(default)]
     pub accepts: Vec<String>,
     #[serde(default)]
@@ -27,13 +29,21 @@ pub struct Config {
     #[serde(default)]
     pub examples: bool,
 }
-#[derive(Deserialize, Serialize, Clone, Default)]
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
+#[serde(default)]
+pub struct Budgets {
+    pub view_css: Option<usize>,
+    #[serde(flatten)]
+    pub files: BTreeMap<String, usize>,
+}
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
+#[serde(default, deny_unknown_fields)]
 pub struct Layout {
     pub pages: Vec<String>,
     pub widths: Vec<u32>,
 }
-#[derive(Deserialize, Serialize, Clone)]
-#[serde(default)]
+#[derive(Deserialize, Serialize, Clone, Debug)]
+#[serde(default, deny_unknown_fields)]
 pub struct Modules {
     pub always: Vec<String>,
     pub wanted: Vec<String>,
@@ -48,9 +58,15 @@ impl Default for Modules {
 pub(crate) const ALWAYS: [&str; 6] = ["links", "forms", "shortcuts", "commands", "zone", "ahead"];
 pub(crate) const WANTED: [&str; 14] =
     ["patch", "keep", "live", "unsaved", "filter", "refresh", "overlay", "later", "draft", "guess", "stream", "fill", "follow", "upload"];
-#[derive(Deserialize, Serialize, Clone)]
+#[derive(Deserialize, Serialize, Clone, Debug)]
+#[serde(default, deny_unknown_fields)]
 pub struct ReaderConfig {
     pub language: String,
     pub zone: String,
     pub follow: bool,
+}
+impl Default for ReaderConfig {
+    fn default() -> ReaderConfig {
+        ReaderConfig { language: "en".into(), zone: "UTC".into(), follow: false }
+    }
 }

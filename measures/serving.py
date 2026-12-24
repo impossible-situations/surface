@@ -1,11 +1,14 @@
 import asyncio
+import os
 import re
 import statistics
+import struct
 import subprocess
 import sys
 import threading
 import time
 from concurrent.futures import ProcessPoolExecutor
+from multiprocessing.shared_memory import SharedMemory
 from pathlib import Path
 from urllib.parse import urlencode
 
@@ -24,6 +27,10 @@ class Load:
         return subprocess.check_output(["ps", "-o", f"{what}=", "-p", str(self.server.process.pid)], text=True).strip()
 
     def seconds(self):
+        stat = Path(f"/proc/{self.server.process.pid}/stat")
+        if stat.exists():
+            fields = stat.read_text().rsplit(")", 1)[1].split()
+            return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
         minutes, seconds = self.figure("time").split(":")[-2:]
         return int(minutes) * 60 + float(seconds)
 
@@ -61,7 +68,9 @@ class Line:
 
 
 def percentile(sorted_times, share):
-    return sorted_times[int(len(sorted_times) * share)]
+    if not sorted_times:
+        return 0.0
+    return sorted_times[min(len(sorted_times) - 1, int(len(sorted_times) * share))]
 
 
 async def ask_for(port, path, headers, many, seconds):
@@ -143,8 +152,9 @@ def parts():
         print(f"memory {before:.0f} MB, and {Load(server).megabytes():.0f} MB after {CORES * 5000:,} more people have asked")
 
 
-async def keep_open(port, many, first, until):
+async def keep_open(port, many, first, until, clock_name):
     late, sizes, opening = [], [], asyncio.Semaphore(25)
+    shm = SharedMemory(name=clock_name)
 
     async def one(n):
         async with opening:
@@ -155,14 +165,19 @@ async def keep_open(port, many, first, until):
             await line.ask(live, accept_encoding="gzip", sec_fetch_site="same-origin", cookie=who)
         try:
             while said := await asyncio.wait_for(line.hears.read(65536), max(0.01, until - time.time())):
-                if time.time() > until - 5:
-                    late.append(1000 * (time.time() % 0.5))
+                now = time.time()
+                sent = struct.unpack_from("d", shm.buf, 0)[0]
+                if now > until - 5 and sent > 0:
+                    late.append(max(0.0, 1000 * (now - sent)))
                     sizes.append(len(said))
         except TimeoutError:
             pass
         line.says.close()
 
-    await asyncio.gather(*(one(n) for n in range(many)))
+    try:
+        await asyncio.gather(*(one(n) for n in range(many)))
+    finally:
+        shm.close()
     return late, sizes
 
 
@@ -175,24 +190,35 @@ def live():
         with built("pressure", release=True) as program, program.serve() as server:
             app, load = App(None, server), Load(server)
             before, until, used = load.megabytes(), time.time() // 1 + 13, None
-            with ProcessPoolExecutor(CORES) as pool:
-                got = [pool.submit(keeping_open, (server.port, many // CORES, k * many // CORES, until)) for k in range(CORES)]
-                n = 0
-                while time.time() < until - 1:
-                    time.sleep(0.5 - time.time() % 0.5)
-                    if used is None and time.time() > until - 5:
-                        used = load.seconds(), time.time()
-                    act = "return" if n // 12 % 2 else "take"
-                    app.ask(f"/stock/{n % 12}/{act}?_format=patch", b"", cookie="name=zed").read()
-                    n += 1
-                busy = 100 * (load.seconds() - used[0]) / (time.time() - used[1])
-                after = load.megabytes()
-                got = [g.result() for g in got]
+            shm = SharedMemory(create=True, size=8)
+            struct.pack_into("d", shm.buf, 0, 0.0)
+            try:
+                with ProcessPoolExecutor(CORES) as pool:
+                    got = [
+                        pool.submit(keeping_open, (server.port, many // CORES, k * many // CORES, until, shm.name)) for k in range(CORES)
+                    ]
+                    n = 0
+                    while time.time() < until - 1:
+                        time.sleep(0.5 - time.time() % 0.5)
+                        if used is None and time.time() > until - 5:
+                            used = load.seconds(), time.time()
+                        act = "return" if n // 12 % 2 else "take"
+                        struct.pack_into("d", shm.buf, 0, time.time())
+                        app.ask(f"/stock/{n % 12}/{act}?_format=patch", b"", cookie="name=zed").read()
+                        n += 1
+                    used = used or (load.seconds(), time.time())
+                    busy = 100 * (load.seconds() - used[0]) / max(1e-6, time.time() - used[1])
+                    after = load.megabytes()
+                    got = [g.result() for g in got]
+            finally:
+                shm.close()
+                shm.unlink()
         late = sorted(ms for times, _ in got for ms in times)
         sizes = [size for _, each in got for size in each]
+        mean_size = statistics.mean(sizes) if sizes else 0
         print(
             f"{many:5} pages kept open while a row changes twice a second: told within {percentile(late, 0.5):.0f} ms, "
-            f"99% within {percentile(late, 0.99):.0f} ms, {statistics.mean(sizes):.0f} bytes a message, {busy:.0f}% of one core, "
+            f"99% within {percentile(late, 0.99):.0f} ms, {mean_size:.0f} bytes a message, {busy:.0f}% of one core, "
             f"memory {before:.0f} to {after:.0f} MB",
             flush=True,
         )
@@ -308,8 +334,8 @@ def uploads():
         going.set()
         watching.join()
         print(
-            f"40 people sending 4.8 MB each at once: {sum('200' in said for _, said in answers)} taken, memory to {max(most):.0f} MB, "
-            f"other pages answered in {statistics.median(waited):.0f} ms, at worst {max(waited):.0f}"
+            f"40 people sending 4.8 MB each at once: {sum('200' in said for _, said in answers)} taken, memory to {max(most, default=before):.0f} MB, "
+            f"other pages answered in {statistics.median(waited) if waited else 0:.0f} ms, at worst {max(waited, default=0):.0f}"
         )
 
 

@@ -114,7 +114,7 @@
     "Each page is laid out at several widths, and one that is wider than its screen fails.",
     "The browser suites run in Chromium, WebKit and Firefox.",
     "A stress suite sends streams, slow answers and releases at the same time and checks that every page is still correct.",
-    "Every answer has a Server-Timing header with the time spent reading, the number of rounds of reads and the time spent drawing."
+    "In development builds, every answer carries a Server-Timing header with counts of reads made, read rounds, reused reads, parts drawn and parts left out."
   ],
   "code": {
     "view": [
@@ -149,7 +149,7 @@
       "async fn pause(Path(id): Path<String>, ask: Ask) -> Response {",
       "    world.pause(&id).await;",
       "    ask.changed([\"services\"]).await;",
-      "    ask.answer().toast(\"Paused\").again(\"/services\").await",
+      "    ask.answer().toast(\"Paused\").refresh_or(\"/services\").await",
       "}"
     ],
     "faults": [
@@ -197,43 +197,43 @@
     },
     {
       "name": "Tooltip",
-      "file": "tip-over.js",
+      "file": "ui-tip.js",
       "base": 33036,
       "ui": 45204
     },
     {
       "name": "Tabs",
-      "file": "tab-set.js",
+      "file": "ui-tabs.js",
       "base": 13104,
       "ui": 30169
     },
     {
       "name": "Slider",
-      "file": "slide-ends.js",
+      "file": "ui-slider.js",
       "base": 14071,
       "ui": 28712
     },
     {
       "name": "Tree",
-      "file": "tree-view.js",
+      "file": "ui-tree.js",
       "base": 0,
       "ui": 35971
     },
     {
       "name": "Number field",
-      "file": "step-by.js",
+      "file": "ui-number-field.js",
       "base": 14115,
       "ui": 28947
     },
     {
       "name": "Menu, nested and context",
-      "file": "pop-menu.js",
+      "file": "ui-menu.js",
       "base": 59756,
       "ui": 72042
     },
     {
       "name": "Picker, one or many",
-      "file": "pick-from.js",
+      "file": "ui-picker.js",
       "base": 52744,
       "ui": 82698
     }

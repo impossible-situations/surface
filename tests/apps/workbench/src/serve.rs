@@ -17,9 +17,7 @@ use surface::view::{
     reader::{Look, Reader, Unclear},
 };
 use surface::{
-    Ask, Surface,
-    http::Document,
-    take,
+    Ask, Document, Form, Surface, decode_form,
     theme::{Theme, folder},
 };
 
@@ -205,16 +203,11 @@ impl App {
 }
 
 fn from(ask: &Ask) -> String {
-    ask.headers
-        .get(header::REFERER)
-        .and_then(|r| r.to_str().ok())
-        .and_then(|r| r.splitn(4, '/').nth(3))
-        .map_or("/services".into(), |p| format!("/{p}"))
+    ask.came_from().and_then(|u| u.path_and_query().map(|p| p.as_str().to_string())).unwrap_or_else(|| "/services".into())
 }
 
-async fn save_client(State(a): S, ask: Ask, b: Bytes) -> Answer {
-    let mut c: Client = take(&b)?;
-    a.log.lock().unwrap().push(json!({"key": ask.attempt(), "client": c}));
+async fn save_client(State(a): S, ask: Ask, Form(mut c): Form<Client>) -> Answer {
+    a.log.lock().unwrap().push(json!({"key": ask.idempotency_key(), "client": c}));
     if c.name == "slow" {
         tokio::time::sleep(std::time::Duration::from_millis(400)).await
     }
@@ -235,8 +228,7 @@ async fn save_client(State(a): S, ask: Ask, b: Bytes) -> Answer {
     })
 }
 
-async fn save_ship(State(a): S, ask: Ask, b: Bytes) -> Answer {
-    let mut s: Ship = take(&b)?;
+async fn save_ship(State(a): S, ask: Ask, Form(mut s): Form<Ship>) -> Answer {
     let kept = a.ship.lock().unwrap().builds.clone();
     s.builds = s.builds.iter().filter_map(|x| kept.iter().find(|k| k.id == x.id).cloned()).collect();
     let mut said = "Released".to_string();
@@ -259,11 +251,11 @@ async fn save_ship(State(a): S, ask: Ask, b: Bytes) -> Answer {
     }
     *a.tick.lock().unwrap() = 0;
     a.held.lock().unwrap().clear();
-    Ok(if ask.patch { ask.answer().toast(&said).to("/rollout").send() } else { Redirect::to("/rollout").into_response() })
+    Ok(if ask.patch { ask.answer().toast(&said).redirect("/rollout").send() } else { Redirect::to("/rollout").into_response() })
 }
 
 async fn draft_ship(State(a): S, ask: Ask, b: Bytes) -> Answer {
-    let mut s: Ship = take(&b)?;
+    let mut s: Ship = decode_form(&b)?;
     let kept = a.ship.lock().unwrap().clone();
     s.builds = s.builds.iter().filter_map(|x| kept.builds.iter().find(|k| k.id == x.id).cloned()).collect();
     for (act, id) in form_urlencoded::parse(&b) {
@@ -362,7 +354,7 @@ async fn done(State(a): S, Path(id): Path<String>, ask: Ask) -> Response {
         }
         at.and_then(|i| all.get(i).or(all.last())).map_or("/findings".into(), |f| format!("/findings/{}", f.id))
     };
-    if ask.patch { ask.answer().toast("Off your list").to(&to).send() } else { Redirect::to(&to).into_response() }
+    if ask.patch { ask.answer().toast("Off your list").redirect(&to).send() } else { Redirect::to(&to).into_response() }
 }
 async fn look(ask: Ask, b: Bytes) -> Response {
     let mut r = Redirect::to(&from(&ask)).into_response();

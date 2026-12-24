@@ -1,6 +1,6 @@
 import { openers, served, target } from "@surface/core";
 import { isOpen } from "@surface/overlay";
-import { apply, fetched, request, type Fetched } from "@surface/patch";
+import { apply, fetched, fetchPatch, type Fetched } from "@surface/patch";
 
 const blank = new WeakMap<Element, string>();
 const showing = new WeakMap<Element, unknown>();
@@ -9,10 +9,11 @@ const ask = (url: string) => {
   const known = fetched.get(url);
   if (known) return known;
   const asked: Fetched = {
-    answer: request(url).then(async (r) => {
-      if (r.status === 401) asked.ended = await r.text();
-      if (!r.ok) throw Error(`${url} answered ${r.status}`);
-      return (asked.html = await r.text());
+    answer: fetchPatch(url).then((got) => {
+      if (!got) throw Error("outdated");
+      if (got.status === 401) asked.ended = got.html;
+      if (!got.ok) throw Error(`${url} answered ${got.status}`);
+      return (asked.html = got.html);
     }),
   };
   asked.answer.catch(() => fetched.delete(url));
@@ -21,7 +22,8 @@ const ask = (url: string) => {
 };
 
 export const mount = (control: HTMLElement) => {
-  const into = target(control)!;
+  const into = target(control);
+  if (!into) return;
   if (!blank.has(into)) {
     const empty = (served.get(into) ?? into).cloneNode(true) as Element;
     empty.removeAttribute("open");
@@ -50,7 +52,7 @@ export const mount = (control: HTMLElement) => {
   };
   const soon = () => void ask(control.dataset.from!);
   for (const type of ["pointerenter", "pointerdown", "keyup"]) control.addEventListener(type, soon);
-  for (const type of ["click", "want"]) control.addEventListener(type, () => void fill());
+  for (const type of ["click", "surface:want"]) control.addEventListener(type, () => void fill());
   if (openers.get(into) === control && isOpen(into)) void fill();
   else if (control.matches(":hover")) soon();
 };

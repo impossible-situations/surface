@@ -1,10 +1,9 @@
-use serde::{Deserialize, Serialize};
-use surface::Model;
-use surface::view::{Moment, Money, View};
+use surface::{
+    model,
+    view::{Moment, Money, View},
+};
 
 surface::view::names! { pub enum Icon { Columns3 = "columns-3", MessageSquare = "message-square", LineChart = "line-chart", Rows3 = "rows-3", Cup = "cup", ScrollText = "scroll-text" } }
-
-macro_rules! model { ($($i:item)*) => { $( #[derive(Model, Serialize, Deserialize, Clone, Debug, Default, PartialEq)] #[serde(default)] $i )* } }
 
 model! {
     pub struct Outer {}

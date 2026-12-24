@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 #[cfg(feature = "tools")]
 pub(crate) const FRAMEWORK: &str = env!("CARGO_MANIFEST_DIR");
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct Library {
     pub name: &'static str,
     pub at: &'static str,
@@ -15,7 +15,7 @@ pub(crate) fn borrowed(path: &Path) -> Option<(&str, &str)> {
     Some(named.split_once('/').unwrap_or((named, "")))
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub struct Places {
     pub source: PathBuf,
     pub build: PathBuf,
@@ -46,7 +46,7 @@ impl Places {
         let at = self.source.join("surface.json");
         let text = std::fs::read_to_string(&at).map_err(|e| format!("{}: {e}", at.display()))?;
         let c: Config = serde_json::from_str(&text).map_err(|e| format!("{}:{}:{} config {e}", at.display(), e.line(), e.column()))?;
-        for (n, _) in c.sources.iter().chain(&c.themes).chain(&c.kit).filter_map(|s| borrowed(s)) {
+        for (n, _) in c.sources.iter().chain(&c.themes).chain(&c.kit).chain(&c.behaviours).filter_map(|s| borrowed(s)) {
             if !self.libraries.iter().any(|l| l.name == n) {
                 return Err(format!("{}: config there is no library called `{n}`. Give it to the app with `.library(…)`", at.display()));
             }

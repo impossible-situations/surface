@@ -21,11 +21,17 @@ use tokio::{
 type Item<T> = (u64, Arc<T>);
 type Since<T> = (Receiver<Item<T>>, u64, Option<Vec<Arc<T>>>);
 
-pub struct Feed<T> {
+struct FeedInner<T> {
     tell: broadcast::Sender<Item<T>>,
     past: Mutex<(u64, VecDeque<Item<T>>)>,
     born: String,
     keep: usize,
+}
+pub struct Feed<T>(Arc<FeedInner<T>>);
+impl<T> Clone for Feed<T> {
+    fn clone(&self) -> Feed<T> {
+        Feed(self.0.clone())
+    }
 }
 
 struct Watching<T, F> {
@@ -36,54 +42,56 @@ struct Watching<T, F> {
     hello: bool,
     idle: bool,
     until: Instant,
-    feed: Arc<Feed<T>>,
+    feed: Feed<T>,
     ask: Ask,
     draw: F,
 }
 
 impl<T: Send + Sync + 'static> Feed<T> {
-    pub fn new(keep: usize) -> Arc<Feed<T>> {
-        Arc::new(Feed {
+    pub fn new(keep: usize) -> Feed<T> {
+        let keep = keep.max(1);
+        Feed(Arc::new(FeedInner {
             tell: broadcast::channel(keep).0,
             past: Mutex::new((0, VecDeque::new())),
             born: code(RandomState::new().hash_one(0)),
             keep,
-        })
+        }))
     }
 
     pub fn at(&self) -> String {
-        self.name(self.past.lock().unwrap().0)
+        self.name(self.0.past.lock().unwrap().0)
     }
     fn name(&self, n: u64) -> String {
-        format!("{}-{n}", self.born)
+        format!("{}-{n}", self.0.born)
     }
     pub fn watching(&self) -> usize {
-        self.tell.receiver_count()
+        self.0.tell.receiver_count()
     }
 
     pub fn send(&self, what: T) {
-        let mut past = self.past.lock().unwrap();
+        let mut past = self.0.past.lock().unwrap();
         past.0 += 1;
         let item = (past.0, Arc::new(what));
         past.1.push_back(item.clone());
-        if past.1.len() > self.keep {
+        if past.1.len() > self.0.keep {
             past.1.pop_front();
         }
-        let _ = self.tell.send(item);
+        let _ = self.0.tell.send(item);
     }
 
     fn since(&self, from: &str) -> Since<T> {
-        let past = self.past.lock().unwrap();
+        let past = self.0.past.lock().unwrap();
         let from = from
             .split_once('-')
-            .filter(|(b, _)| *b == self.born)
+            .filter(|(b, _)| *b == self.0.born)
             .and_then(|(_, n)| n.parse::<u64>().ok())
             .filter(|n| *n <= past.0 && past.0 - n <= past.1.len() as u64);
-        (self.tell.subscribe(), past.0, from.map(|n| past.1.iter().filter(|x| x.0 > n).map(|x| x.1.clone()).collect()))
+        (self.0.tell.subscribe(), past.0, from.map(|n| past.1.iter().filter(|x| x.0 > n).map(|x| x.1.clone()).collect()))
     }
 
-    pub fn stream(self: &Arc<Self>, ask: Ask, draw: impl for<'a> Fn(&'a Ask, &T) -> Option<Patch<'a>> + Send + 'static) -> Response {
-        let from = [said(&ask.headers, "last-event-id"), ask.query("at")].into_iter().find(|s| !s.is_empty()).unwrap_or("").to_string();
+    pub fn stream(&self, ask: Ask, draw: impl for<'a> Fn(&'a Ask, &T) -> Option<Patch<'a>> + Send + 'static) -> Response {
+        let header = said(&ask.headers, "last-event-id");
+        let from = if !header.is_empty() { header.to_string() } else { ask.query("at").into_owned() };
         let (heard, at, missed) = self.since(&from);
         let watching = Watching {
             heard,
@@ -120,6 +128,7 @@ impl<T: Send + Sync + 'static, F: for<'a> Fn(&'a Ask, &T) -> Option<Patch<'a>> +
                 }
                 Ok(Err(RecvError::Closed)) => return None,
                 Ok(Err(RecvError::Lagged(_))) => {
+                    self.at = self.feed.0.past.lock().unwrap().0;
                     self.lost = true;
                     vec![]
                 }
@@ -134,7 +143,10 @@ impl<T: Send + Sync + 'static, F: for<'a> Fn(&'a Ask, &T) -> Option<Patch<'a>> +
                         self.at = n;
                         got.push(x)
                     }
-                    Err(TryRecvError::Lagged(_)) => self.lost = true,
+                    Err(TryRecvError::Lagged(_)) => {
+                        self.at = self.feed.0.past.lock().unwrap().0;
+                        self.lost = true
+                    }
                     Err(_) => break,
                 }
             }

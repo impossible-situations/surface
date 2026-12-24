@@ -1,21 +1,21 @@
 import { idle, page } from "@surface/core";
+import { doc, on, patch, touch } from "./shared/dom.ts";
 
-const nav = (self as any).navigation;
-const patch = () => import("@surface/patch");
+const nav = self.navigation;
 const near = ({ target }: Event) => {
   const el = target instanceof Element && target.closest<HTMLElement>("a[href],form");
   if (el) void (el.dataset.guess === undefined ? patch() : import("@surface/guess"));
 };
 
-for (const type of ["pointerover", "focusin"]) document.addEventListener(type, near, { passive: true });
-if (matchMedia("(hover: none)").matches) idle(() => void (document.querySelector("[data-guess]") ? import("@surface/guess") : patch()));
+on("pointerover focusin", near, { passive: true });
+if (touch) idle(() => void (doc.querySelector("[data-guess]") ? import("@surface/guess") : patch()));
 
-nav?.addEventListener("navigate", (event: any) => {
-  if (page.leaving || event.navigationType === "reload" || !event.canIntercept || event.hashChange || event.downloadRequest !== null || event.formData) return;
+nav?.addEventListener("navigate", (event) => {
+  if (page.leaving || event.navigationType === "reload" || !event.canIntercept || event.hashChange || event.downloadRequest !== null || event.formData || event.sourceElement?.closest("a[data-native]")) return;
   if (page.guard(event)) return;
   const { url } = event.destination;
   const quiet = event.info === "quiet";
-  const over = document.querySelectorAll("dialog[open],:popover-open");
+  const over = doc.querySelectorAll("dialog[open],:popover-open");
   const move = quiet ? "manual" : "after-transition";
   event.intercept({
     focusReset: move,

@@ -29,7 +29,10 @@ impl Theme {
     pub fn read(offer: &Offer, own: Vec<(String, String)>, page: &str) -> Result<Theme, Vec<Fault>> {
         let Offer { parts, assets, modules } = offer;
         let refuse = |file: &str, text: String, help: &str| vec![Fault::new(file, Pos::START, "theme", text, Some(help.into()))];
-        if let Some((n, _)) = own.iter().find(|(n, _)| n.ends_with(".ts") || n.ends_with(".js")) {
+        if let Some((n, _)) = own.iter().find(|(n, _)| {
+            let low = n.to_ascii_lowercase();
+            [".ts", ".js", ".mjs", ".cjs", ".mts", ".cts"].iter().any(|ext| low.ends_with(ext))
+        }) {
             return Err(refuse(n, "a theme cannot bring a script".into(), "use the parts it is given for behaviour"));
         }
         let schema = own
@@ -85,7 +88,14 @@ impl Theme {
             if !n.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
                 return Err(refuse("tokens.json", format!("`{n}` is not a name"), "use small letters, numbers and hyphens"));
             }
-            if v.contains([';', '{', '}', '\\', '<']) || v.contains("url(") || v.contains("/*") {
+            let low = v.to_ascii_lowercase();
+            if v.contains([';', '{', '}', '\\', '<', '\r', '\n'])
+                || low.contains("url(")
+                || low.contains("image-set(")
+                || low.contains("src(")
+                || low.contains("@import")
+                || v.contains("/*")
+            {
                 return Err(refuse("tokens.json", format!("`{n}` holds more than a value"), "write one CSS value"));
             }
         }

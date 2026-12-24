@@ -12,14 +12,23 @@ use std::{collections::HashMap, rc::Rc};
 const DEEP: usize = 24;
 
 impl Comp<'_> {
-    fn accepts(&self, d: &Def, n: &str) -> bool {
-        if ["data-", "aria-", "on-"].iter().any(|p| n.starts_with(p)) {
-            return d.tops().next().is_some();
+    fn accepts<'a>(&'a self, d: &'a Def, n: &str) -> bool {
+        fn check<'a>(set: &'a Set, d: &'a Def, n: &str, seen: &mut Vec<&'a str>) -> bool {
+            if ["data-", "aria-", "on-"].iter().any(|p| n.starts_with(p)) {
+                return d.tops().next().is_some();
+            }
+            if seen.len() > DEEP || seen.contains(&d.name.as_str()) {
+                return false;
+            }
+            seen.push(&d.name);
+            let ok = d.tops().any(|t| match set.defs.get(&t.tag).filter(|x| !(x.is_tag() && x.file == d.file)) {
+                Some(x) => x.param(n).is_some() || check(set, x, n, seen),
+                None => elements::known(&t.tag, n),
+            });
+            seen.pop();
+            ok
         }
-        d.tops().any(|t| match self.set.defs.get(&t.tag).filter(|x| x.name != d.name && x.file != d.file || !x.is_tag()) {
-            Some(x) => x.param(n).is_some() || self.accepts(x, n),
-            None => elements::known(&t.tag, n),
-        })
+        check(self.set, d, n, &mut vec![])
     }
     fn fits(&mut self, x: &Expr, vs: &[String], env: &Env) -> Result<(), (String, Option<String>)> {
         match x {
@@ -227,7 +236,7 @@ impl Comp<'_> {
                 continue;
             };
             let x = if default.contains('{') {
-                self.worked_out(default, p.pos, d, env, &map, b)
+                self.worked_out(default, p.pos, d, env, &map, b).map(|x| x.0)
             } else {
                 Some(match &p.takes {
                     Takes::Bool => Expr::Bool(default == "true"),
@@ -242,13 +251,16 @@ impl Comp<'_> {
         for (n, v, pos) in &d.lets {
             let x = self.worked_out(v, *pos, d, env, &map, b);
             ok &= x.is_some();
-            map.extend(x.map(|x| (n.clone(), x)));
+            map.extend(x.map(|(x, t)| {
+                let x = if matches!(t, Ty::Enum(..)) { Expr::As(x.into(), t) } else { x };
+                (n.clone(), x)
+            }));
         }
         ok.then_some((map, on))
     }
-    fn worked_out(&mut self, v: &str, pos: Pos, d: &Def, env: &Env, map: &HashMap<String, Expr>, b: &mut Args) -> Option<Expr> {
+    fn worked_out(&mut self, v: &str, pos: Pos, d: &Def, env: &Env, map: &HashMap<String, Expr>, b: &mut Args) -> Option<(Expr, Ty)> {
         b.map = Some(Rc::new(map.clone()));
-        self.in_file(&d.file, |c| c.value(v, pos, env, b, Mode::Keep)).map(|x| x.0)
+        self.in_file(&d.file, |c| c.value(v, pos, env, b, Mode::Keep)).map(|x| (x.0, x.1))
     }
 }
 

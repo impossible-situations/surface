@@ -61,7 +61,7 @@ A drawing is written as a fingerprint. For a part of a page made with `ask.show`
 
 ## The live address
 
-`/surface/live?of=<address>&holds=<drawings>` is an event stream.
+`/surface/live?of=<address>&holds=<drawings>` is an event stream for pages built with `ask.show(...).live()`.
 
 | Event | Holds |
 | --- | --- |
@@ -69,4 +69,17 @@ A drawing is written as a fingerprint. For a part of a page made with `ask.show`
 | No name | An answer, as above |
 | `over` | Nothing. The page has gone or the reader may no longer see it |
 
+An element with `stream="<address>"` opens an event stream backed by a `Feed` (`stream.ts`). Each delivery carries an `id:` cursor so reconnecting sends `Last-Event-ID` and receives missed events. If the cursor is older than the feed's ring buffer, the server sends `event: again` and the page reloads its regions.
+
 A comment is sent after 20 quiet seconds. A stream ends after about ten minutes, and the page opens another.
+
+## Browser events, attributes and cookies
+
+| Name | Does |
+| --- | --- |
+| `surface:filled` | Fires on a region element after a patch updates it |
+| `surface:shown` | Fires on the document after a patch or live update applies |
+| `surface:settled` | Fires on a form when a save or draft finishes, with `{ saved, draft, by }` in `detail` |
+| `surface:want` | Tells the loader to fetch an island or overlay |
+| `data-native` | On a link, lets the browser load the URL directly instead of fetching a patch |
+| `surface-zone` | Cookie holding the browser's IANA time zone name |

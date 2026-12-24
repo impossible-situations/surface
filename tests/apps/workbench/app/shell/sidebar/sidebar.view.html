@@ -12,7 +12,7 @@
   <Side.Find />
   <Side.Nav>
     <Side.Group each="g in groups" label="{g.name}">
-      <Side.Link each="l in g.links" href="{l.href}" icon="{l.icon}" name="{l.name}" count="{l.count}" current="{l.href == path}" />
+      <Side.Link each="l in g.links" href="{l.href}" icon="{l.icon}" label="{l.name}" count="{l.count}" current="{l.href == path}" />
     </Side.Group>
   </Side.Nav>
   <Menu>

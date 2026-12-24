@@ -204,6 +204,18 @@ impl Set {
     }
 }
 
+fn close_brace(s: &str) -> Option<usize> {
+    let mut quoted = false;
+    for (i, c) in s.char_indices().skip(1) {
+        if c == '\'' {
+            quoted = !quoted;
+        } else if c == '}' && !quoted {
+            return Some(i);
+        }
+    }
+    None
+}
+
 impl Comp<'_> {
     fn finish(mut self) -> Result<Plan, Vec<Fault>> {
         let mut told: Vec<Expr> = vec![];
@@ -369,7 +381,7 @@ impl Comp<'_> {
 
     fn asks(&mut self, e: &Expr) {
         e.walk(&mut |e| {
-            let Expr::Bin("==" | "!=", a, b) = e else { return };
+            let Expr::Bin(crate::expr::BinOp::Eq | crate::expr::BinOp::Ne, a, b) = e else { return };
             for (a, b) in [(a, b), (b, a)] {
                 if let (Expr::Path(p), Expr::Str(s)) = (strip(a), strip(b)) {
                     let head = self.rows.iter().rev().find(|r| r.0 == p[0]).map_or(p[0].clone(), |r| pattern(&r.1));
@@ -380,9 +392,9 @@ impl Comp<'_> {
     }
     fn typed(&mut self, e: Expr, pos: Pos, env: &Env) -> Option<(Expr, Ty, bool)> {
         let t = self.try_(pos, env.ty(&e))?;
-        let l = self.try_(pos, env.live(&e))?;
         self.asks(&e);
         let e = fold(e);
+        let l = self.try_(pos, env.live(&e))?;
         e.walk(&mut |e| {
             let look = match e {
                 Expr::Show(_, Form::Moment(look)) => Some(*look),
@@ -413,7 +425,7 @@ impl Comp<'_> {
             if i > 0 {
                 segs.push(Expr::Str(rest[..i].into()))
             }
-            let Some(j) = rest[i..].find('}') else {
+            let Some(j) = close_brace(&rest[i..]) else {
                 self.fault(pos, "expression", ("`{` is never closed".into(), None));
                 return None;
             };
@@ -523,14 +535,18 @@ impl Comp<'_> {
             );
         }
         let mut root = None;
+        let mut live_prev: Vec<(usize, bool)> = vec![];
+        let scope_at = self.scope.len();
         if def.is_none()
             && let Some(at) = e.get("live")
         {
             self.needs("live", at.pos, "a live view");
-            let names: Vec<String> = at.val.clone().unwrap_or_default().split(',').map(|s| s.trim().to_string()).collect();
+            let names: Vec<String> =
+                at.val.clone().unwrap_or_default().split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
             for n in &names {
-                match env.names.iter_mut().find(|x| x.0 == *n) {
-                    Some(x) => {
+                match env.names.iter_mut().enumerate().rev().find(|(_, x)| x.0 == *n) {
+                    Some((idx, x)) => {
+                        live_prev.push((idx, x.2));
                         x.2 = true;
                         self.p.live.push((n.clone(), x.1.clone()));
                         self.scope.push(n.clone())
@@ -616,6 +632,12 @@ impl Comp<'_> {
             if n.2 {
                 self.scope.pop();
             }
+        }
+        if !live_prev.is_empty() {
+            for (idx, was) in live_prev.into_iter().rev() {
+                env.names[idx].2 = was;
+            }
+            self.scope.truncate(scope_at);
         }
         if when.is_none() && each.is_none() {
             return out.extend(made);

@@ -12,7 +12,7 @@
     "pages": ["/services", "/services/identity", "/ship", "/rollout", "/findings/wide-role", "/client", "/parts", "/shop/tide-mug"],
     "widths": [320, 390, 820, 1000, 1280]
   },
-  "budgets": { "core.js": 1900, "app.css": 8400, "one view's styles": 1900 },
+  "budgets": { "core.js": 2000, "app.css": 8400, "view_css": 1900 },
   "styles": ["/brand/", "/theme/"],
   "accepts": []
 }

@@ -14,7 +14,7 @@ export const chips = (box: HTMLElement, input: HTMLInputElement, blank: HTMLTemp
     held(chip).value = value;
     chip.querySelector("[data-words]")!.textContent = words;
     const x = button(chip)!;
-    x.ariaLabel = `${x.ariaLabel} ${words}`;
+    x.ariaLabel = `${(x.ariaLabel ?? "").trim()} ${words}`.trim();
     x.tabIndex = -1;
     box.append(chip);
     changed();
@@ -55,6 +55,7 @@ export const chips = (box: HTMLElement, input: HTMLInputElement, blank: HTMLTemp
     const by = (event.target as Element).closest("button");
     if (by) drop(all().find((one) => one.contains(by)));
   }, { signal });
+  document.addEventListener("surface:shown", calm, { signal });
   calm();
   return { add, drop: (value: string) => drop(all().find((chip) => held(chip).value === value)), values };
 };

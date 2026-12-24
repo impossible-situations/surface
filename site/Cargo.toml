@@ -9,7 +9,7 @@ publish = false
 
 [dependencies]
 surface = { workspace = true, features = ["tools"] }
-surface-kit.workspace = true
+surface-kit = { workspace = true, features = ["examples"] }
 workshop = { path = "../examples/workshop" }
 pressure = { path = "../tests/apps/pressure" }
 axum.workspace = true

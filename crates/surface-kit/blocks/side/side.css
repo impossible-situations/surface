@@ -9,7 +9,8 @@ body:has(> .root) {
 .root {
   position: sticky;
   z-index: 1;
-  inset: 0 auto auto 0;
+  inset-block-start: 0;
+  inset-inline-start: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -95,9 +96,11 @@ body:has(> .root) {
     translate: -100%;
     transition: translate var(--slow) var(--ease), overlay var(--slow) allow-discrete, display var(--slow) allow-discrete;
   }
+  .root:dir(rtl) { translate: 100%; }
   .root:popover-open { translate: 0; }
   @starting-style {
     .root:popover-open { translate: -100%; }
+    .root:dir(rtl):popover-open { translate: 100%; }
   }
   .root::backdrop { background: var(--veil); }
 }

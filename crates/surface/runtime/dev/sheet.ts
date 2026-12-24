@@ -33,12 +33,25 @@ const look = async (row: Element, page: string, width: number) => {
   frame.title = `${page} at ${width}`;
   frame.style.cssText = `inline-size:${width}px;block-size:${HEIGHT}px`;
   frame.src = page;
-  const loaded = new Promise((done) => frame.addEventListener("load", done, { once: true }));
+  const loaded = new Promise<void>((done, fail) => {
+    const timer = setTimeout(() => fail(Error(`timed out loading ${page}`)), 15_000);
+    const end = (fn: () => void) => () => {
+      clearTimeout(timer);
+      fn();
+    };
+    frame.addEventListener("load", end(done), { once: true });
+    frame.addEventListener("error", end(() => fail(Error(`failed loading ${page}`))), { once: true });
+  });
   box.append(frame);
-  await loaded;
-  const win = frame.contentWindow as Window & typeof globalThis;
-  await settled(win);
-  const found = [...layout(win, win.document, true), ...(await overlays(win))];
+  let found: Flaw[];
+  try {
+    await loaded;
+    const win = frame.contentWindow as Window & typeof globalThis;
+    await settled(win);
+    found = [...layout(win, win.document, true), ...(await overlays(win))];
+  } catch (error) {
+    found = [{ what: page, rule: "broken", why: error instanceof Error ? error.message : String(error) }];
+  }
   if (!found.length) return;
   figure.dataset.bad = "";
   caption.textContent = `${width}: ${found.length} to fix`;

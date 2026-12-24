@@ -21,7 +21,8 @@ SENT = """(own) => {
 def scripts(app, build):
     sizes = {}
     for file in build.rglob("assets/*.js"):
-        name = file.name.split(".")[0] + ".js"
+        parts = file.name.split(".")
+        name = ".".join([*parts[:-2], parts[-1]]) if len(parts) > 2 else file.name
         sizes[name] = max(sizes.get(name, 0), len(app.ask(f"/assets/{file.name}", accept_encoding="br").read()))
     return dict(sorted(sizes.items()))
 

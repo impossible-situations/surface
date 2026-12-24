@@ -1,4 +1,4 @@
-use super::{Ask, Format, OWN, Patch, SHARED, escape, loader, patch::print, said, vary};
+use super::{Ask, Format, OWN, Patch, SHARED, escape, guard::local_path, loader, patch::print, said, vary};
 use crate::{held::Drawn, live};
 use axum::{
     http::{StatusCode, header},
@@ -6,10 +6,10 @@ use axum::{
 };
 use base64::Engine;
 use sha2::Digest;
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 use surface_view::View;
 
-#[derive(Default)]
+#[derive(Default, Clone, Debug)]
 pub struct Document {
     pub title: String,
     pub kind: &'static str,
@@ -22,8 +22,61 @@ pub struct Document {
     pub canonical: String,
     pub live: bool,
     pub about: Option<serde_json::Value>,
-    pub frames: bool,
-    pub framed: bool,
+    pub allow_frames: bool,
+    pub allow_embedding: bool,
+}
+impl Document {
+    pub fn titled(title: impl Into<String>) -> Document {
+        Document { title: title.into(), ..Default::default() }
+    }
+    pub fn kind(mut self, kind: &'static str) -> Document {
+        self.kind = kind;
+        self
+    }
+    pub fn sheet(mut self, sheet: impl Into<String>) -> Document {
+        self.sheet = Some(sheet.into());
+        self
+    }
+    pub fn shared(mut self) -> Document {
+        self.shared = true;
+        self
+    }
+    pub fn live(mut self) -> Document {
+        self.live = true;
+        self
+    }
+    pub fn canonical(mut self, url: impl Into<String>) -> Document {
+        self.canonical = url.into();
+        self
+    }
+    pub fn meta(mut self, name: &'static str, content: impl Into<String>) -> Document {
+        self.meta.push((name, content.into()));
+        self
+    }
+    pub fn attr(mut self, name: &'static str, value: impl Into<String>) -> Document {
+        self.attrs.push((name, value.into()));
+        self
+    }
+    pub fn head(mut self, html: impl Into<String>) -> Document {
+        self.head.push_str(&html.into());
+        self
+    }
+    pub fn body(mut self, html: impl Into<String>) -> Document {
+        self.body.push_str(&html.into());
+        self
+    }
+    pub fn about(mut self, json_ld: serde_json::Value) -> Document {
+        self.about = Some(json_ld);
+        self
+    }
+    pub fn allow_frames(mut self) -> Document {
+        self.allow_frames = true;
+        self
+    }
+    pub fn allow_embedding(mut self) -> Document {
+        self.allow_embedding = true;
+        self
+    }
 }
 
 impl Ask {
@@ -33,6 +86,9 @@ impl Ask {
     pub fn markdown(&self, text: String) -> Response {
         if self.format == Format::Markdown {
             return ([(header::CONTENT_TYPE, "text/markdown; charset=utf-8"), (header::CACHE_CONTROL, SHARED)], text).into_response();
+        }
+        if !local_path(&self.path) {
+            return StatusCode::BAD_REQUEST.into_response();
         }
         ([(header::CACHE_CONTROL, "no-store"), (header::VARY, "accept")], Redirect::temporary(&Format::Markdown.on(&self.path)))
             .into_response()
@@ -85,10 +141,17 @@ impl Ask {
         self.sent.lock().unwrap().push((id.into(), is.clone()));
         Some((is, sent.short))
     }
-    pub fn refuse(&self, regions: &[(&str, View)], d: Document) -> Response {
+    pub(crate) fn peek_fingerprint(&self, id: &str, v: &Drawn<'_>) -> Option<String> {
+        let receipt = self.receipts.lock().unwrap().get(id).cloned().unwrap_or_default();
+        let sent = self.surface.0.held.send(v, None, !receipt.is_empty())?;
+        Some(sent.is + &receipt)
+    }
+    pub fn refuse(&self, regions: &[(&str, View)], mut d: Document) -> Response {
         if self.patch {
-            return regions.iter().fold(self.answer(), Patch::drawn).refused().send();
+            let answer = self.answer().of(d.kind).title(&d.title);
+            return regions.iter().fold(answer, Patch::drawn).refused().send();
         }
+        d.shared = false;
         let mut r = self.page(regions, d);
         *r.status_mut() = StatusCode::UNPROCESSABLE_ENTITY;
         r
@@ -97,7 +160,7 @@ impl Ask {
     pub fn document(&self, d: Document) -> Response {
         let (now, inner) = (&self.now, &self.surface.0);
         let file = |n: &str| format!("/assets/{}", now.release.files[n]);
-        let mut attrs = format!(" lang=\"{}\" data-build=\"{}\"", inner.config.reader.language, now.release.id);
+        let mut attrs = format!(" lang=\"{}\" data-build=\"{}\"", escape(&inner.config.reader.language), now.release.id);
         let mut extra = String::new();
         if let Some(n) = &inner.news {
             attrs += &format!(" data-dev=\"{}\" data-from=\"{}\"", n.borrow().at, inner.at);
@@ -146,12 +209,12 @@ impl Ask {
             head += &format!("<script type=\"application/ld+json\">{}</script>", a.to_string().replace('<', "\\u003c"))
         }
         head += &d.head;
-        let frame = inner.frame.as_ref().filter(|_| !d.framed).map(|f| f(self)).unwrap_or_default();
+        let frame = inner.frame.as_ref().filter(|_| !d.allow_embedding).map(|f| f(self)).unwrap_or_default();
         head += &frame.head;
         let html = format!(
             "<!doctype html><html{attrs}><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>{}</title>{first}{face}<link rel=\"stylesheet\" href=\"{}\"{}>{}<script type=\"importmap\">{}</script>{extra}<script type=\"module\" src=\"{}\"></script></head><body>{}{}</body></html>",
             escape(&d.title),
-            d.sheet.as_deref().map_or_else(|| file("app.css"), String::from),
+            d.sheet.as_deref().map_or_else(|| Cow::Owned(file("app.css")), escape),
             if d.sheet.is_none() { " data-sheet" } else { "" },
             head,
             map,
@@ -172,8 +235,8 @@ impl Ask {
                         &first_hash,
                         &inner.config.styles,
                         &inner.leads,
-                        if inner.news.is_some() || d.framed { "'self'" } else { "'none'" },
-                        d.frames,
+                        if inner.news.is_some() || d.allow_embedding { "'self'" } else { "'none'" },
+                        d.allow_frames,
                     ),
                 ),
             ],

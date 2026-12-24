@@ -1,20 +1,25 @@
 use crate::{
     Shape, Ty,
-    expr::{Act, js},
+    expr::{Act, js_with},
     ir::{Kind, Part, Plan},
 };
+use serde_json::Value;
 use std::collections::BTreeSet;
 
+fn quote(s: &str) -> String {
+    serde_json::to_string(s).unwrap()
+}
+
 pub fn module(p: &Plan) -> String {
-    let mut uses: BTreeSet<&str> = ["live"].into();
+    let mut uses: BTreeSet<&'static str> = ["live"].into();
     let mut rows = vec![];
     for (spot, scope) in &p.parts {
         let a = scope.join(",");
         let (f, given) = match spot {
-            Part::Text(e) => ("text", format!("({a})=>{}", js(e))),
-            Part::Attr(n, e) => ("attr", format!("{n:?},({a})=>{}", js(e))),
-            Part::When(e) => ("when", format!("({a})=>{}", js(e))),
-            Part::Each(e) => ("each", format!("({a})=>{}", js(e))),
+            Part::Text(e) => ("text", format!("({a})=>{}", js_with(e, &mut uses))),
+            Part::Attr(n, e) => ("attr", format!("{},({a})=>{}", quote(n), js_with(e, &mut uses))),
+            Part::When(e) => ("when", format!("({a})=>{}", js_with(e, &mut uses))),
+            Part::Each(e) => ("each", format!("({a})=>{}", js_with(e, &mut uses))),
             Part::Bind(e, k) => (
                 match k {
                     Kind::Check => "check",
@@ -23,19 +28,14 @@ pub fn module(p: &Plan) -> String {
                     Kind::Int => "number",
                     Kind::Text | Kind::Pick => "field",
                 },
-                format!("({a})=>{0},($,{a})=>{0}=$", js(e)),
+                format!("({a})=>{0},($,{a})=>{0}=$", js_with(e, &mut uses)),
             ),
-            Part::On(event, act, blank) => ("on", format!("{event:?},({a})=>{}", does(act, blank.as_ref(), &mut uses))),
+            Part::On(event, act, blank) => ("on", format!("{},({a})=>{}", quote(event), does(act, blank.as_ref(), &mut uses))),
         };
         uses.insert(f);
         rows.push(format!("{f}({given})"))
     }
     let body = rows.join(",\n  ");
-    for f in ["trim", "count"] {
-        if body.contains(&format!("{f}(")) {
-            uses.insert(f);
-        }
-    }
     let own: BTreeSet<_> = p.own.iter().cloned().collect();
     let own = if own.is_empty() {
         String::new()
@@ -48,13 +48,13 @@ pub fn module(p: &Plan) -> String {
     )
 }
 
-fn does(act: &Act, blank: Option<&Shape>, uses: &mut BTreeSet<&str>) -> String {
+fn does(act: &Act, blank: Option<&Value>, uses: &mut BTreeSet<&'static str>) -> String {
     let (f, given) = match act {
-        Act::Set(l, r) => return format!("{}={}", js(l), js(r)),
-        Act::Own(f, v) => return format!("{f}({})", v.iter().map(js).collect::<Vec<_>>().join(",")),
-        Act::Push(l) => ("add", format!("{},{}", js(l), blank.map_or("\"\"".into(), |b| b.blank.to_string()))),
-        Act::Remove(l, i) => ("drop", format!("{},{}", js(l), js(i))),
-        Act::Move(l, i, n) => ("move", format!("{},{},{n}", js(l), js(i))),
+        Act::Set(l, r) => return format!("{}={}", js_with(l, uses), js_with(r, uses)),
+        Act::Own(f, v) => return format!("{f}({})", v.iter().map(|e| js_with(e, uses)).collect::<Vec<_>>().join(",")),
+        Act::Push(l) => ("add", format!("{},{}", js_with(l, uses), blank.map_or("\"\"".into(), Value::to_string))),
+        Act::Remove(l, i) => ("drop", format!("{},{}", js_with(l, uses), js_with(i, uses))),
+        Act::Move(l, i, n) => ("move", format!("{},{},{n}", js_with(l, uses), js_with(i, uses))),
     };
     uses.insert(f);
     format!("{f}({given})")
@@ -86,7 +86,7 @@ fn decl(t: &Ty, seen: &mut BTreeSet<String>, o: &mut String) {
         Ty::List(t) => decl(t, seen, o),
         Ty::Enum(n, v) => {
             if seen.insert(n.clone()) {
-                o.push_str(&format!("export type {n} = {};\n", v.iter().map(|x| format!("{x:?}")).collect::<Vec<_>>().join(" | ")))
+                o.push_str(&format!("export type {n} = {};\n", v.iter().map(|x| quote(x)).collect::<Vec<_>>().join(" | ")))
             }
         }
         Ty::Struct(Shape { name, fields, .. }) if seen.insert(name.clone()) => {

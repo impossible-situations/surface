@@ -2,7 +2,7 @@
   <param name="id" auto>
   <param name="silent" takes="bool">
   <let name="about" value="{silent ? '' : id}">
-  <tip-over class="root"><children /></tip-over>
+  <ui-tip class="root"><children /></ui-tip>
 </part>
 <part name="Tip.Content" required once>
   <param name="side" values="top end start" default="top">

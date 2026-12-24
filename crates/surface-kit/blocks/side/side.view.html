@@ -5,10 +5,11 @@
   <span class="text"><children /></span>
 </part>
 <part name="Side.Find" once about="opens the Finder">
+  <param name="for" default="palette">
   <param name="label" default="Find">
   <param name="from" default="/palette">
   <Tip silent>
-    <button kind="row" command="show-modal" commandfor="palette" from="{from}" aria-label="{label}" aria-keyshortcuts="Meta+K Control+K"><Icon name="search" /> <span class="text">{label}</span> <kbd class="text key" aria-hidden="true">⌘K</kbd></button>
+    <button kind="row" command="show-modal" commandfor="{for}" from="{from}" aria-label="{label}" aria-keyshortcuts="Meta+K Control+K"><Icon name="search" /> <span class="text">{label}</span> <kbd class="text key" aria-hidden="true">⌘K</kbd></button>
     <span class="tip" aria-hidden="true"><Tip.Content side="end">{label}</Tip.Content></span>
   </Tip>
 </part>
@@ -25,13 +26,13 @@
 <part name="Side.Link">
   <param name="href">
   <param name="icon">
-  <param name="name">
+  <param name="label">
   <param name="count" takes="number" default="0">
   <param name="current" takes="bool">
   <li>
     <Tip silent id="tip-{href}">
-      <a class="link" href="{href}" aria-current="{current ? 'page' : 'false'}"><Icon name="{icon}" /> <span class="label">{name}</span> <span class="count" if="count > 0">{count}</span></a>
-      <span class="tip" aria-hidden="true"><Tip.Content side="end">{name}</Tip.Content></span>
+      <a class="link" href="{href}" aria-current="{current ? 'page' : 'false'}"><Icon name="{icon}" /> <span class="label">{label}</span> <span class="count" if="count > 0">{count}</span></a>
+      <span class="tip" aria-hidden="true"><Tip.Content side="end">{label}</Tip.Content></span>
     </Tip>
   </li>
 </part>

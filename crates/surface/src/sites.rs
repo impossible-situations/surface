@@ -10,19 +10,19 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-#[derive(Default)]
-pub struct Frame {
+#[derive(Default, Clone, Debug)]
+pub struct Chrome {
     pub head: String,
     pub body: String,
 }
 
-pub(crate) type Framing = Arc<dyn Fn(&Ask) -> Frame + Send + Sync>;
-type MakeFrame = Box<dyn FnOnce(&[(&'static str, Surface)]) -> Framing>;
+pub(crate) type Framing = Arc<dyn Fn(&Ask) -> Chrome + Send + Sync>;
+type MakeChrome = Box<dyn FnOnce(&[(&'static str, Surface)]) -> Framing>;
 
 pub struct Sites {
     home: &'static str,
     all: Vec<(&'static str, App)>,
-    frame: Option<MakeFrame>,
+    frame: Option<MakeChrome>,
 }
 impl Sites {
     pub fn new(home: &'static str) -> Sites {
@@ -32,7 +32,7 @@ impl Sites {
         self.all.push((name, app));
         self
     }
-    pub fn frame<F: Fn(&Ask) -> Frame + Send + Sync + 'static>(
+    pub fn chrome<F: Fn(&Ask) -> Chrome + Send + Sync + 'static>(
         mut self,
         make: impl FnOnce(&[(&'static str, Surface)]) -> F + 'static,
     ) -> Sites {
@@ -42,6 +42,10 @@ impl Sites {
 
     #[tokio::main]
     pub async fn run(self, port: u16) {
+        self.run_async(port).await
+    }
+
+    pub async fn run_async(self, port: u16) {
         or_stop(self.go(port).await)
     }
 
@@ -85,9 +89,10 @@ impl Sites {
             let _ = framing.set(f(&named));
         }
         let every: Vec<Surface> = named.into_iter().map(|n| n.1).collect();
-        let all = ready.into_iter().fold(files(every.clone()).merge(every[0].health()), |all: Router, (_, s, routes, outside)| {
-            all.merge(s.around(routes(s.clone()))).merge(outside.unwrap_or_default())
-        });
+        let shared = files(every.clone()).merge(every[0].health()).layer(every[0].layer());
+        let all = ready
+            .into_iter()
+            .fold(shared, |all: Router, (_, s, routes, outside)| all.merge(s.around(routes(s.clone()))).merge(outside.unwrap_or_default()));
         let on = listen(port).await.map_err(|e| e.to_string())?;
         together(&every, on, all).await.map_err(|e| e.to_string())
     }

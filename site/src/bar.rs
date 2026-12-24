@@ -1,7 +1,7 @@
 use crate::tour::{Note, TOURS, site, stop};
 use axum::{Router, extract::Query, routing::get};
 use std::collections::HashMap;
-use surface::{App, Ask, Frame, Surface, page};
+use surface::{App, Ask, Chrome, Surface, model, page};
 
 model! {
     pub struct Place { pub name: String, pub about: String, pub href: String }
@@ -39,7 +39,7 @@ pub fn app() -> App {
     })
 }
 
-pub fn frame(all: &[(&'static str, Surface)]) -> impl Fn(&Ask) -> Frame + Send + Sync + use<> {
+pub fn frame(all: &[(&'static str, Surface)]) -> impl Fn(&Ask) -> Chrome + Send + Sync + use<> {
     let bar = all.iter().find(|s| s.0 == "bar").expect("main adds the bar").1.clone();
     let names: Vec<_> = all.iter().map(|(n, s)| (*n, s.clone())).collect();
     move |ask| {
@@ -51,7 +51,7 @@ pub fn frame(all: &[(&'static str, Surface)]) -> impl Fn(&Ask) -> Frame + Send +
             own: files.iter().filter(|(n, _)| *n != "patch.js").map(|(_, f)| f.clone()).collect::<Vec<_>>().join(" "),
             sites: TOURS.iter().map(|t| Place { name: t.name.clone(), about: t.about.clone(), href: t.href.clone() }).collect(),
         };
-        Frame {
+        Chrome {
             head: format!("<link rel=\"stylesheet\" href=\"/assets/{}\">", files["app.css"]),
             body: bar.view("dock", &dock, &bar.anyone()).to_string(),
         }

@@ -7,5 +7,5 @@
   "remembers": { "scheme": ["light", "dark"] },
   "reader": { "language": "en-AU", "zone": "Australia/Sydney", "follow": false },
   "layout": { "pages": ["/", "/start", "/framework", "/measures"], "widths": [320, 390, 820, 1280] },
-  "budgets": { "core.js": 1700, "app.css": 6500, "one view's styles": 1800 }
+  "budgets": { "core.js": 1700, "app.css": 6500, "view_css": 1800 }
 }

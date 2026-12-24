@@ -1,14 +1,24 @@
+#[cfg(feature = "check")]
 mod fold;
+#[cfg(feature = "check")]
 mod js;
+#[cfg(feature = "check")]
 mod syntax;
+#[cfg(feature = "check")]
 mod types;
 
+#[cfg(feature = "check")]
 pub use fold::{fold, subst};
+#[cfg(feature = "check")]
 pub use js::js;
+#[cfg(feature = "check")]
+pub(crate) use js::js_with;
+#[cfg(feature = "check")]
 pub use syntax::{R, parse, parse_act};
 #[cfg(feature = "check")]
+pub use types::Env;
+#[cfg(feature = "check")]
 pub(crate) use types::on_the_server;
-pub use types::{Env, roots};
 
 use crate::{
     Moment, Money, Ty,
@@ -17,7 +27,53 @@ use crate::{
 use serde_json::Value;
 use std::borrow::Cow;
 
-type Op = &'static str;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum BinOp {
+    Or,
+    And,
+    Eq,
+    Ne,
+    Le,
+    Ge,
+    Lt,
+    Gt,
+    Add,
+    Sub,
+}
+impl BinOp {
+    #[cfg(feature = "check")]
+    pub(crate) fn from_token(s: &str) -> Option<BinOp> {
+        Some(match s {
+            "||" => BinOp::Or,
+            "&&" => BinOp::And,
+            "==" => BinOp::Eq,
+            "!=" => BinOp::Ne,
+            "<=" => BinOp::Le,
+            ">=" => BinOp::Ge,
+            "<" => BinOp::Lt,
+            ">" => BinOp::Gt,
+            "+" => BinOp::Add,
+            "-" => BinOp::Sub,
+            _ => return None,
+        })
+    }
+    #[cfg(feature = "check")]
+    pub(crate) fn js(self) -> &'static str {
+        match self {
+            BinOp::Or => "||",
+            BinOp::And => "&&",
+            BinOp::Eq => "===",
+            BinOp::Ne => "!==",
+            BinOp::Le => "<=",
+            BinOp::Ge => ">=",
+            BinOp::Lt => "<",
+            BinOp::Gt => ">",
+            BinOp::Add => "+",
+            BinOp::Sub => "-",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Expr {
     Str(String),
@@ -25,7 +81,7 @@ pub enum Expr {
     Bool(bool),
     Path(Vec<String>),
     Not(Box<Expr>),
-    Bin(#[serde(deserialize_with = "op")] Op, Box<Expr>, Box<Expr>),
+    Bin(BinOp, Box<Expr>, Box<Expr>),
     Cond(Box<Expr>, Box<Expr>, Box<Expr>),
     Call(Box<Expr>, String, Vec<Expr>),
     Concat(Vec<Expr>),
@@ -41,6 +97,7 @@ pub enum Form {
     Encoded,
 }
 
+#[cfg(feature = "check")]
 #[derive(Clone, Debug)]
 pub enum Act {
     Set(Expr, Expr),
@@ -80,12 +137,16 @@ impl Expr {
         self.walk(&mut |e| found |= is(e));
         found
     }
-}
-
-const OPS: [&str; 18] = ["==", "!=", "<=", ">=", "&&", "||", "<", ">", "!", "?", ":", "+", "-", "(", ")", ".", ",", "="];
-fn op<'d, D: serde::Deserializer<'d>>(d: D) -> Result<&'static str, D::Error> {
-    let s = <String as serde::Deserialize>::deserialize(d)?;
-    OPS.into_iter().find(|o| *o == s).ok_or_else(|| serde::de::Error::custom(format!("`{s}` is not an operator")))
+    #[cfg(feature = "check")]
+    pub fn roots(&self) -> Vec<&str> {
+        let mut out = vec![];
+        self.walk(&mut |e| {
+            if let Expr::Path(p) = e {
+                out.push(p[0].as_str())
+            }
+        });
+        out
+    }
 }
 
 pub struct Vars<'a> {
@@ -181,27 +242,28 @@ pub fn eval<'a>(e: &'a Expr, v: &Vars<'a>) -> V<'a> {
         }
         Expr::Bin(o, a, b) => {
             let l = eval(a, v);
-            match *o {
-                "&&" if !l.yes() => return V::Bool(false),
-                "||" if l.yes() => return V::Bool(true),
+            match o {
+                BinOp::And if !l.yes() => return V::Bool(false),
+                BinOp::Or if l.yes() => return V::Bool(true),
                 _ => {}
             }
             let r = eval(b, v);
-            match *o {
-                "&&" | "||" => return r,
-                "==" => return V::Bool(l.same(&r)),
-                "!=" => return V::Bool(!l.same(&r)),
-                "+" if l.str().is_some() => return said(l.text().into_owned() + &r.text()),
+            match o {
+                BinOp::And | BinOp::Or => return r,
+                BinOp::Eq => return V::Bool(l.same(&r)),
+                BinOp::Ne => return V::Bool(!l.same(&r)),
+                BinOp::Add if l.str().is_some() => return said(l.text().into_owned() + &r.text()),
                 _ => {}
             }
             let (l, r) = (l.int().unwrap_or(0), r.int().unwrap_or(0));
-            match *o {
-                "+" => V::Int(l.saturating_add(r)),
-                "-" => V::Int(l.saturating_sub(r)),
-                "<" => V::Bool(l < r),
-                ">" => V::Bool(l > r),
-                "<=" => V::Bool(l <= r),
-                _ => V::Bool(l >= r),
+            match o {
+                BinOp::Add => V::Int(l.saturating_add(r)),
+                BinOp::Sub => V::Int(l.saturating_sub(r)),
+                BinOp::Lt => V::Bool(l < r),
+                BinOp::Gt => V::Bool(l > r),
+                BinOp::Le => V::Bool(l <= r),
+                BinOp::Ge => V::Bool(l >= r),
+                BinOp::Or | BinOp::And | BinOp::Eq | BinOp::Ne => unreachable!(),
             }
         }
         Expr::Call(x, m, a) => {

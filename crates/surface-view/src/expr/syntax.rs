@@ -1,4 +1,6 @@
-use super::{Act, Expr, OPS};
+use super::{Act, BinOp, Expr};
+
+const OPS: [&str; 18] = ["==", "!=", "<=", ">=", "&&", "||", "<", ">", "!", "?", ":", "+", "-", "(", ")", ".", ",", "="];
 
 pub type R<T> = Result<T, (String, Option<String>)>;
 pub(super) fn err<T>(t: impl Into<String>) -> R<T> {
@@ -106,7 +108,7 @@ impl P {
                 break;
             }
             self.i += 1;
-            l = Expr::Bin(o, l.into(), self.bin(lv + 1)?.into());
+            l = Expr::Bin(BinOp::from_token(o).expect("binary operator"), l.into(), self.bin(lv + 1)?.into());
         }
         Ok(l)
     }

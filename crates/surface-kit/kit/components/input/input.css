@@ -20,7 +20,7 @@ textarea.root {
   white-space: pre;
 }
 .root::placeholder { color: var(--quiet); }
-.root[aria-invalid="true"] { border-color: var(--bad); }
+.root:is([aria-invalid="true"], :user-invalid) { border-color: var(--bad); }
 .root:is([type="checkbox"], [type="radio"]) {
   flex: none;
   min-block-size: 0;
@@ -32,30 +32,6 @@ textarea.root {
   padding: 0;
   accent-color: var(--accent);
 }
-.root[role="switch"] {
-  appearance: none;
-  position: relative;
-  inline-size: 2.25em;
-  block-size: 1.375em;
-  padding: 0;
-  border-radius: 1em;
-  background: var(--line);
-}
-.root[role="switch"]::before {
-  content: "";
-  position: absolute;
-  inset: 1px;
-  inline-size: calc(1.375em - var(--bar));
-  border-radius: 1em;
-  background: var(--on-accent);
-  box-shadow: var(--lift);
-  transition: translate var(--fast) var(--ease);
-}
-.root[role="switch"]:checked {
-  border-color: var(--accent);
-  background: var(--accent);
-}
-.root[role="switch"]:checked::before { translate: 0.875em; }
 .root[type="file"] {
   padding: var(--space-4) var(--space-3);
   border-style: dashed;

@@ -35,6 +35,7 @@ impl std::fmt::Display for Fault {
         Ok(())
     }
 }
+impl std::error::Error for Fault {}
 
 pub fn near<S: AsRef<str>>(want: &str, have: impl IntoIterator<Item = S>) -> Option<String> {
     have.into_iter()
