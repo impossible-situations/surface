@@ -404,7 +404,7 @@ def table(d):
     )
 
 
-def shop(d):
+def sale(d):
     def html(who):
         return d.ask("/sale/mug", cookie=f"name={who}; may={'costs' if who == 'cy' else 'edit'}")
 
@@ -775,7 +775,7 @@ SECTIONS = {
     "thread": thread,
     "desk": desk,
     "table": table,
-    "shop": shop,
+    "sale": sale,
     "stock": stock,
 }
 

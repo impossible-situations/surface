@@ -1,5 +1,5 @@
 <Page name="findings">
-  <Page.Header><Page.Title>{title}</Page.Title></Page.Header>
+  <Page.Header><Page.Title>Findings</Page.Title></Page.Header>
   <Page.List label="Findings" picked="{open != ''}">
     <a class="item" each="f in findings" data-key="{f.id}" href="/findings/{f.id}" aria-current="{f.id == open}">
       <span class="line"><strong class="service">{f.service}</strong> <small><time value="{f.found}" show="ago" /></small></span>

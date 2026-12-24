@@ -26,7 +26,7 @@ pub fn app() -> App {
             page::<TablePage>("table"),
             page::<Row>("row"),
             page::<SheetPage>("sheet"),
-            page::<ShopPage>("shop"),
+            page::<SalePage>("sale"),
             page::<Yours>("yours"),
             page::<LedgerPage>("ledger"),
             page::<Entry>("entry"),

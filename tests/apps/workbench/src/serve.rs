@@ -13,7 +13,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 use surface::view::{
-    Moment, Money,
+    Moment, Money, View,
     reader::{Look, Reader, Unclear},
 };
 use surface::{
@@ -24,7 +24,7 @@ use surface::{
 };
 
 #[derive(Default)]
-struct Demo {
+struct App {
     services: Mutex<Vec<Service>>,
     findings: Mutex<Vec<Finding>>,
     held: Mutex<String>,
@@ -33,7 +33,7 @@ struct Demo {
     tick: Mutex<u32>,
     log: Mutex<Vec<Value>>,
 }
-type S = State<Arc<Demo>>;
+type S = State<Arc<App>>;
 type Files = Vec<(String, String)>;
 
 const HARBOUR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/themes/harbour");
@@ -78,13 +78,12 @@ async fn shop(Path(id): Path<String>, ask: Ask) -> Result<Response, Response> {
 }
 fn brand(name: &str) -> (String, String) {
     let b = BRANDS.iter().find(|b| b.0 == name).unwrap_or(&BRANDS[0]);
-    let css = format!("@layer brand{{:root{{--accent:{};--hue:{}}}}}", b.1, b.2);
+    let css = format!("@layer brand{{:root{{--accent:var(--{});--hue:{}}}}}", b.0.to_lowercase(), b.1);
     (surface::view::hashed(&format!("{}.css", b.0), css.as_bytes()), css)
 }
 type Answer = Result<Response, StatusCode>;
 
-const BRANDS: [(&str, &str, u32); 3] =
-    [("Fern", "oklch(0.44 0.07 158)", 158), ("Cobalt", "oklch(0.47 0.15 262)", 262), ("Plum", "oklch(0.45 0.13 340)", 340)];
+const BRANDS: [(&str, u32); 3] = [("Fern", 158), ("Cobalt", 262), ("Plum", 340)];
 const PLACES: [(&str, &str, Icon); 6] = [
     ("/services", "Services", Icon::Layers),
     ("/ship", "New ship", Icon::Rocket),
@@ -94,8 +93,8 @@ const PLACES: [(&str, &str, Icon); 6] = [
     ("/parts", "Parts", Icon::Blocks),
 ];
 
-impl Demo {
-    fn sidebar(&self, ask: &Ask, path: &str) -> surface::view::View {
+impl App {
+    fn sidebar(&self, ask: &Ask, path: &str) -> View {
         let moving = self.services.lock().unwrap().iter().filter(|s| matches!(s.stage, Stage::Test | Stage::Canary)).count() as u32;
         let left = self.findings.lock().unwrap().len() as u32;
         let link = |i: usize, count| {
@@ -105,20 +104,19 @@ impl Demo {
         let groups = vec![
             Group { name: "Releases".into(), links: vec![link(0, moving), link(1, 0), link(2, 0)] },
             Group { name: "Care".into(), links: vec![link(3, left), link(4, 0)] },
-            Group { name: "This demo".into(), links: vec![link(5, 0)] },
+            Group { name: "This app".into(), links: vec![link(5, 0)] },
         ];
         let at = PLACES.iter().map(|p| p.0).find(|p| path.starts_with(p)).unwrap_or(path);
         ask.view("sidebar", &Sidebar { path: at.into(), brands: BRANDS.map(|b| b.0.into()).into(), groups })
     }
-    fn page(&self, ask: &Ask, path: &str, title: &str, main: surface::view::View) -> Response {
-        let side = self.sidebar(ask, path);
+    fn whole(&self, ask: &Ask, path: &str, title: &str, main: View) -> ([(&'static str, View); 2], Document) {
         let mut attrs = vec![];
         if ask.cookie("rail") == "1" {
             attrs.push(("data-rail", String::new()))
         }
         let brand = brand(ask.cookie("brand")).0;
-        ask.page(
-            &[("sidebar", side), ("main", main)],
+        (
+            [("sidebar", self.sidebar(ask, path)), ("main", main)],
             Document {
                 title: title.into(),
                 attrs,
@@ -128,65 +126,42 @@ impl Demo {
             },
         )
     }
-    fn refuse(&self, ask: &Ask, path: &str, title: &str, main: surface::view::View) -> Response {
-        if ask.patch {
-            return ask.answer().region("main", &main).refused().send();
-        }
-        let mut r = self.page(ask, path, title, main);
-        *r.status_mut() = StatusCode::UNPROCESSABLE_ENTITY;
-        r
+    fn page(&self, ask: &Ask, path: &str, title: &str, main: View) -> Response {
+        let (r, d) = self.whole(ask, path, title, main);
+        ask.page(&r, d)
     }
-    fn services(&self, ask: &Ask, query: &str, open: &str) -> surface::view::View {
+    fn refuse(&self, ask: &Ask, path: &str, title: &str, main: View) -> Response {
+        let (r, d) = self.whole(ask, path, title, main);
+        ask.refuse(&r, d)
+    }
+    fn services(&self, ask: &Ask, query: &str, open: &str) -> View {
         let all = self.services.lock().unwrap().clone();
         let here = all.iter().find(|s| s.id == open).cloned().unwrap_or_default();
         let q = query.trim().to_lowercase();
         let services: Vec<Service> =
             all.into_iter().filter(|s| [&s.name, &s.about, &s.team].iter().any(|x| x.to_lowercase().contains(&q))).collect();
-        ask.view(
-            "services",
-            &ServicesPage {
-                title: "Services".into(),
-                query: query.into(),
-                open: here.id.clone(),
-                count: services.len() as u32,
-                services,
-                here,
-            },
-        )
+        ask.view("services", &ServicesPage { query: query.into(), open: here.id.clone(), count: services.len() as u32, services, here })
     }
     fn findings(&self, ask: &Ask, open: &str) -> Response {
         let findings = self.findings.lock().unwrap().clone();
         let here = findings.iter().find(|f| f.id == open).cloned().unwrap_or_default();
-        self.page(
-            ask,
-            "/findings",
-            "Findings",
-            ask.view("findings", &FindingsPage { title: "Findings".into(), open: here.id.clone(), findings, here }),
-        )
+        self.page(ask, "/findings", "Findings", ask.view("findings", &FindingsPage { open: here.id.clone(), findings, here }))
     }
-    fn client(&self, ask: &Ask, draft: &Client) -> surface::view::View {
+    fn client(&self, ask: &Ask, draft: &Client) -> View {
         ask.view(
             "client",
             &ClientPage {
-                title: "Reader portal".into(),
                 reserved: ["iss", "sub", "aud", "exp"].map(String::from).into(),
                 grant_types: ["authorization_code", "refresh_token", "client_credentials"].map(String::from).into(),
                 draft: draft.clone(),
             },
         )
     }
-    fn ship(&self, ask: &Ask, view: &str, s: &Ship) -> surface::view::View {
+    fn ship(&self, ask: &Ask, view: &str, s: &Ship) -> View {
         let zone = if s.zone.is_empty() { ask.reader.zone_name.clone() } else { s.zone.clone() };
-        ask.view(
-            view,
-            &ShipPage {
-                title: "New ship".into(),
-                zone: zone.rsplit('/').next().unwrap_or("").replace('_', " "),
-                ship: Ship { zone, ..s.clone() },
-            },
-        )
+        ask.view(view, &ShipPage { zone: zone.rsplit('/').next().unwrap_or("").replace('_', " "), ship: Ship { zone, ..s.clone() } })
     }
-    fn rollout(&self, ask: &Ask, refusal: &str) -> surface::view::View {
+    fn rollout(&self, ask: &Ask, refusal: &str) -> View {
         let t = *self.tick.lock().unwrap();
         let m = |i: u32, u: &str| Member {
             id: format!("m{i}"),
@@ -218,7 +193,6 @@ impl Demo {
         ask.view(
             "rollout",
             &RolloutPage {
-                title: "Rollout".into(),
                 every: "1".into(),
                 wave: (t / 2 + 1).min(3),
                 refusal: refusal.into(),
@@ -454,7 +428,7 @@ pub fn routes(_: Surface) -> Router {
         from: "site.code".into(),
         pairs,
     };
-    let a = Arc::new(Demo {
+    let a = Arc::new(App {
         services: data::services().into(),
         findings: data::findings().into(),
         client: Client {
@@ -513,7 +487,6 @@ pub fn routes(_: Surface) -> Router {
                     let main = ask.view(
                         "parts",
                         &PartsPage {
-                            title: "Parts".into(),
                             when: Moment(Reader::now().0 - 97_200),
                             cost: Money { minor: 1_284_050, currency: "AUD".into() },
                             many: 1284,
