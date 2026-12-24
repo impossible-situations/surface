@@ -159,7 +159,7 @@ struct Edit {
 }
 static STEPS: LazyLock<Steps> =
     LazyLock::new(|| serde_json::from_str(include_str!("../start.json")).unwrap_or_else(|e| panic!("start.json: {e}")));
-const SKILL: &str = include_str!("../../crates/cargo-surface/skill/SKILL.md");
+const SKILL: &str = include_str!("../../crates/cargo-surface/skills/surface/SKILL.md");
 
 #[derive(Deserialize)]
 struct Measures {

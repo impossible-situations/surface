@@ -7,7 +7,6 @@ from engine import browser
 from harness import ROOT, App, Server, check, finish, plain_env, tool
 
 STEPS = json.loads((ROOT / "site/start.json").read_text())
-SKILLS = ROOT / "crates/cargo-surface/skill"
 
 
 def told(run):
@@ -30,17 +29,15 @@ class Shelf:
 
 def skills_are_written(shelf):
     said = shelf.run("skill")
-    skill, kit = ((SKILLS / name).read_text() for name in ("SKILL.md", "kit/SKILL.md"))
+    skills = {name: (ROOT / f"crates/cargo-surface/skills/{name}/SKILL.md").read_text() for name in ("surface", "surface-kit")}
     source = re.search(r'repository = "(.*)"', (ROOT / "Cargo.toml").read_text())[1]
-    check("the skill installs from the repository this is", STEPS["install"].replace("{from}", source) in skill)
+    check("the skill installs from the repository this is", STEPS["install"].replace("{from}", source) in skills["surface"])
     check(
         "both skills can be put in a project",
-        all(
-            (shelf.app / f".claude/skills/{name}/SKILL.md").read_text() == text for name, text in (("surface", skill), ("surface-kit", kit))
-        ),
+        all((shelf.app / f".claude/skills/{name}/SKILL.md").read_text() == text for name, text in skills.items()),
         told(said),
     )
-    for name, code in re.findall(r"```\w+ (app/ui/stages/\S+)\n(.*?)```", kit, re.DOTALL):
+    for name, code in re.findall(r"```\w+ (app/ui/stages/\S+)\n(.*?)```", skills["surface-kit"], re.DOTALL):
         (shelf.app / name).parent.mkdir(parents=True, exist_ok=True)
         (shelf.app / name).write_text(code)
     said, guide = shelf.run("check"), shelf.run("parts", "stages")
@@ -94,6 +91,8 @@ if __name__ == "__main__":
         said = shelf.step(STEPS["make"][0], "--path", ROOT)
         check("a new app is written", said.returncode == 0, told(said))
         shutil.copy(ROOT / "Cargo.lock", shelf.app)
+        said = subprocess.run(["cargo", "fmt", "--check"], cwd=shelf.app, capture_output=True, text=True, check=False)
+        check("it is written as cargo fmt writes it", said.returncode == 0, told(said))
         skills_are_written(shelf)
         the_mistake(shelf)
         the_edits(shelf)

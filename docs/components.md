@@ -30,7 +30,7 @@ when: a question or a short task that has to be finished before going on
 
 `fills: page` marks one that needs a page to itself. With `"examples": true` in `surface.json`, each example is also a view of the app, named after its file as in `dialog-example`, and is checked like any other.
 
-`cargo surface add dialog` copies a component from the kit or the blocks. `crates/cargo-surface/skill/kit/SKILL.md` covers changing one and writing one.
+`cargo surface add dialog` copies a component from the kit or the blocks. `crates/cargo-surface/skills/surface-kit/SKILL.md` covers changing one and writing one.
 
 ## Choosing a control
 
