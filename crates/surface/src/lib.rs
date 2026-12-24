@@ -31,6 +31,7 @@ mod shelf;
 mod show;
 mod sites;
 pub mod store;
+mod stream;
 #[cfg(feature = "tools")]
 pub mod theme;
 pub mod upload;

@@ -44,12 +44,12 @@ fn read(root: &Path) -> Built {
     std::fs::read(root.join(BUILT)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
-struct Shelf<'a> {
+struct Sources<'a> {
     libraries: &'a [Library],
     own: Option<PathBuf>,
     shared: BTreeSet<&'a str>,
 }
-impl Shelf<'_> {
+impl Sources<'_> {
     fn place(&self, from: &str) -> Option<PathBuf> {
         let (lib, file) = from.split_once(':')?;
         if lib != "surface" {
@@ -69,11 +69,11 @@ impl Shelf<'_> {
 
 pub fn make(c: &Config, p: &Places, want: &Wanted, work: &Path) -> Result<Code, String> {
     let own = c.behaviours.as_ref().map(|b| p.at(b));
-    let shelf = Shelf { libraries: &p.libraries, own: own.clone(), shared: c.modules.wanted.iter().map(String::as_str).collect() };
+    let sources = Sources { libraries: &p.libraries, own: own.clone(), shared: c.modules.wanted.iter().map(String::as_str).collect() };
     let mut code = Code::new();
     let ours = read(&Path::new(FRAMEWORK).join("runtime"));
     let mut take = |name: &str, r: Option<&Ready>, whole: bool| {
-        r.filter(|r| shelf.fresh(r) && (whole || shelf.serves(r))).map(|r| code.insert(name.into(), r.code.clone())).is_some()
+        r.filter(|r| sources.fresh(r) && (whole || sources.serves(r))).map(|r| code.insert(name.into(), r.code.clone())).is_some()
     };
     let mut left = Wanted::default();
     for (n, always) in &want.cores {

@@ -5,6 +5,7 @@ use crate::{
     reads::{Used, anew, clock, code, noted},
 };
 use axum::{http::StatusCode, response::Response};
+use futures_util::future::try_join_all;
 use std::{
     collections::HashMap,
     future::Future,
@@ -51,7 +52,7 @@ pub(crate) struct Receipt {
     since: Place,
     pub used: Used,
 }
-const TOPICS: usize = 48;
+const RECEIPT_HOLDS: usize = 48;
 impl Receipt {
     pub(crate) fn read(held: &str) -> Option<Receipt> {
         let p: Vec<&str> = held.split('~').skip(1).collect();
@@ -64,7 +65,7 @@ impl Receipt {
         })
     }
     fn text(&self) -> String {
-        if self.used.loose || self.used.topics.len() > TOPICS {
+        if self.used.loose || self.used.topics.len() > RECEIPT_HOLDS {
             return String::new();
         }
         format!(
@@ -82,7 +83,7 @@ impl Receipt {
     }
 }
 
-struct Kept(Arc<Drawn<'static>>, Used);
+struct SharedPart(Arc<Drawn<'static>>, Used);
 enum Made {
     Left,
     View(Arc<Drawn<'static>>, Receipt),
@@ -160,9 +161,7 @@ impl<'a, E: Send + 'a> Show<'a, E> {
                     || ask.patch && !document.shared && ask.holds(f.id).and_then(Receipt::read).is_some_and(|r| r.inputs == f.inputs)
             })
             .collect();
-        let made =
-            futures_util::future::try_join_all(parts.iter().map(|p| p.run(ask, document.shared || p.within.is_some_and(|f| !stands[f]))))
-                .await?;
+        let made = try_join_all(parts.iter().map(|p| p.run(ask, document.shared || p.within.is_some_and(|f| !stands[f])))).await?;
         let apart = ask.own.apart();
         let (mut left, mut named, mut regions, mut since) = (stands.contains(&true), false, vec![], HashMap::new());
         for (p, m) in parts.iter().zip(made) {
@@ -208,10 +207,7 @@ impl<'a, E: Send + 'a> Show<'a, E> {
             regions.insert(at, (f.id, out.last().expect("just put there").1.clone()));
         }
         let mut r = if ask.patch {
-            let mut a = ask.answer().of(document.kind);
-            if document.shared {
-                a = a.public()
-            }
+            let mut a = ask.answer().of(document.kind).shared(document.shared);
             if named {
                 a = a.title(&document.title)
             }
@@ -227,7 +223,7 @@ impl<'a, E: Send + 'a> Show<'a, E> {
             a.send()
         } else {
             ask.whole(
-                &regions.iter().map(|(id, v)| (*id, &**v)).collect::<Vec<_>>(),
+                regions.iter().map(|(id, v)| (*id, &**v)),
                 &out.iter().map(|o| &*o.2).filter(|h| !h.is_empty()).collect::<Vec<_>>().join(","),
                 document,
             )
@@ -260,7 +256,7 @@ impl<'a, E: Send + 'a> Part<'a, E> {
         let key = reads.key(("part", self.inputs));
         if self.shared
             && fixed
-            && let Some((k, _, since)) = reads.made::<Kept>(key, ask.mine().as_deref())
+            && let Some((k, _, since)) = reads.made::<SharedPart>(key, ask.mine().as_deref())
         {
             return Ok(Made::View(k.0.clone(), Receipt { inputs: self.inputs, since, used: k.1.clone() }));
         }
@@ -278,7 +274,7 @@ impl<'a, E: Send + 'a> Part<'a, E> {
                 )
             } else if !used.loose {
                 let told = Used { until: Some(used.until.unwrap_or(u64::MAX).min(clock() + 60_000)), ..used.clone() };
-                reads.store(key, Arc::new(Kept(v.clone(), used.clone())), told, since, v.html.len());
+                reads.store(key, Arc::new(SharedPart(v.clone(), used.clone())), told, since, v.html.len());
             }
         }
         Ok(Made::View(v, Receipt { inputs: self.inputs, since, used }))

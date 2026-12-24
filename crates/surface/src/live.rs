@@ -1,18 +1,16 @@
 use crate::{
-    http::{Ask, print, streaming},
+    http::{Ask, BUILD, print},
     reads::clock,
     show::Receipt,
+    stream::{QUIET, STILL_HERE, Speaker, ends, event, hello, stream},
 };
 use axum::{
-    body::{Body, Bytes, to_bytes},
-    http::{HeaderValue, StatusCode, header},
-    response::Response,
+    body::to_bytes,
+    http::StatusCode,
+    response::{IntoResponse, Response},
 };
-use flate2::{Compression, write::DeflateEncoder};
 use std::{
     collections::HashSet,
-    convert::Infallible,
-    io::Write,
     sync::{Arc, atomic::Ordering::Relaxed},
     time::Duration,
 };
@@ -22,48 +20,7 @@ use tokio::{
 };
 
 pub(crate) const AT: &str = "/surface/live";
-const QUIET: Duration = Duration::from_secs(20);
-const LASTS: Duration = Duration::from_secs(600);
 const GAP: Duration = Duration::from_millis(200);
-
-#[derive(Default)]
-pub(crate) struct Pack {
-    on: bool,
-    begun: bool,
-    now: Option<DeflateEncoder<Vec<u8>>>,
-}
-impl Pack {
-    pub(crate) fn new(ask: &Ask) -> Pack {
-        Pack {
-            on: ask.headers.get(header::ACCEPT_ENCODING).is_some_and(|e| e.to_str().unwrap_or("").contains("gzip")),
-            ..Default::default()
-        }
-    }
-    pub(crate) fn pack(&mut self, said: String) -> Bytes {
-        if !self.on {
-            return said.into();
-        }
-        let z = self.now.get_or_insert_with(|| DeflateEncoder::new(Vec::new(), Compression::fast()));
-        if !std::mem::replace(&mut self.begun, true) {
-            z.get_mut().extend([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255])
-        }
-        z.write_all(said.as_bytes()).and_then(|_| z.flush()).expect("writing to memory");
-        std::mem::take(z.get_mut()).into()
-    }
-    pub(crate) fn rest(&mut self) {
-        self.now = None
-    }
-    pub(crate) fn answer(&self, body: Body) -> Response {
-        let mut r = streaming(body);
-        if self.on {
-            r.headers_mut().insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
-        }
-        r
-    }
-}
-pub(crate) fn event(html: &str) -> String {
-    format!("data: {}\n\n", html.replace('\r', "").replace('\n', "\ndata: "))
-}
 
 struct Live {
     ask: Ask,
@@ -73,7 +30,6 @@ struct Live {
     until: Instant,
     hello: bool,
     over: bool,
-    pack: Pack,
 }
 impl Drop for Live {
     fn drop(&mut self) {
@@ -89,28 +45,12 @@ pub(crate) async fn live(ask: Ask) -> Response {
     };
     let (at, holds) = (asked("of"), asked("holds"));
     if !at.starts_with('/') || at.starts_with("//") {
-        return axum::response::IntoResponse::into_response(StatusCode::BAD_REQUEST);
+        return StatusCode::BAD_REQUEST.into_response();
     }
     let holds = holds.split(',').filter_map(|h| h.split_once('=')).map(|(a, b)| (a.to_string(), b.to_string())).collect();
     ask.surface.counts().watching.fetch_add(1, Relaxed);
-    let spread = Duration::from_millis(ask.reader.now.0.unsigned_abs() % 60 * 1000);
-    let l = Live {
-        news: ask.surface.reads().changes.watch(),
-        until: Instant::now() + LASTS + spread,
-        hello: true,
-        over: false,
-        pack: Pack::new(&ask),
-        at,
-        holds,
-        ask,
-    };
-    let answer = Pack { on: l.pack.on, ..Default::default() };
-    answer.answer(Body::from_stream(futures_util::stream::unfold(l, |mut l| async move {
-        let said = l.next().await?;
-        let b = l.pack.pack(said);
-        l.pack.rest();
-        Some((Ok::<_, Infallible>(b), l))
-    })))
+    let live = Live { news: ask.surface.reads().changes.watch(), until: ends(&ask), hello: true, over: false, at, holds, ask: ask.clone() };
+    stream(&ask, live)
 }
 
 enum Drew {
@@ -129,40 +69,6 @@ impl Live {
     }
     fn due(&self) -> Option<Instant> {
         self.receipts().filter_map(|(_, r)| r.used.until).min().map(|u| Instant::now() + Duration::from_millis(u.saturating_sub(clock())))
-    }
-
-    async fn next(&mut self) -> Option<String> {
-        if self.over {
-            return None;
-        }
-        if std::mem::take(&mut self.hello) {
-            return Some(format!("event: build\ndata: {}\n\n", self.ask.build()));
-        }
-        let quiet = Instant::now() + QUIET;
-        let mut soonest = Instant::now();
-        loop {
-            self.news.borrow_and_update();
-            let stale = self.stale();
-            if !stale.is_empty() {
-                sleep_until(soonest).await;
-                soonest = Instant::now() + GAP;
-                match self.draw(stale).await {
-                    Drew::Html(h) => return Some(event(&h)),
-                    Drew::Over => {
-                        self.over = true;
-                        return Some("event: over\ndata:\n\n".into());
-                    }
-                    Drew::Same => {}
-                    Drew::Failed => soonest += Duration::from_secs(2),
-                }
-            }
-            let due = self.due().map_or(quiet, |d| d.max(soonest)).min(quiet).min(self.until);
-            tokio::select! {
-                _ = sleep_until(due) => { let now = Instant::now(); if now >= self.until { return None }; if now >= quiet { return Some(":\n\n".into()) } }
-                r = self.news.changed() => r.ok()?,
-                _ = self.ask.surface.stopped() => return None,
-            }
-        }
     }
 
     async fn draw(&mut self, stale: HashSet<String>) -> Drew {
@@ -184,7 +90,7 @@ impl Live {
             return Drew::Failed;
         }
         let shows = r.status() == StatusCode::OK || r.status() == StatusCode::NOT_FOUND;
-        if !shows || !r.headers().contains_key("surface-build") {
+        if !shows || !r.headers().contains_key(BUILD) {
             return Drew::Over;
         }
         self.over = r.status() == StatusCode::NOT_FOUND;
@@ -203,5 +109,43 @@ impl Live {
             }
         }
         if same || b.is_empty() { Drew::Same } else { Drew::Html(String::from_utf8_lossy(&b).into_owned()) }
+    }
+}
+impl Speaker for Live {
+    fn rests(&self) -> bool {
+        true
+    }
+    async fn next(&mut self) -> Option<String> {
+        if self.over {
+            return None;
+        }
+        if std::mem::take(&mut self.hello) {
+            return Some(hello(&self.ask));
+        }
+        let quiet = Instant::now() + QUIET;
+        let mut soonest = Instant::now();
+        loop {
+            self.news.borrow_and_update();
+            let stale = self.stale();
+            if !stale.is_empty() {
+                sleep_until(soonest).await;
+                soonest = Instant::now() + GAP;
+                match self.draw(stale).await {
+                    Drew::Html(h) => return Some(event(&h)),
+                    Drew::Over => {
+                        self.over = true;
+                        return Some("event: over\ndata:\n\n".into());
+                    }
+                    Drew::Same => {}
+                    Drew::Failed => soonest += Duration::from_secs(2),
+                }
+            }
+            let due = self.due().map_or(quiet, |d| d.max(soonest)).min(quiet).min(self.until);
+            tokio::select! {
+                _ = sleep_until(due) => { let now = Instant::now(); if now >= self.until { return None }; if now >= quiet { return Some(STILL_HERE.into()) } }
+                r = self.news.changed() => r.ok()?,
+                _ = self.ask.surface.stopped() => return None,
+            }
+        }
     }
 }
