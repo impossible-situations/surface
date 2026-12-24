@@ -54,4 +54,4 @@ It opens on <http://127.0.0.1:4400> with the overview, the getting started page,
 
 ## Licences
 
-This repository has no licence yet. The Allo typeface is under the [SIL Open Font License](crates/surface-kit/kit/theme/allo-OFL.txt), and the icons are from [Lucide](crates/surface-kit/kit/theme/lucide-LICENSE.txt).
+Surface is under the [MIT licence](LICENSE). The Allo typeface is under the [SIL Open Font License](crates/surface-kit/kit/theme/allo-OFL.txt), and the icons are from [Lucide](crates/surface-kit/kit/theme/lucide-LICENSE.txt).

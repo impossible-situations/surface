@@ -3,6 +3,7 @@ name = "site"
 description = "The overview, the framework and measures pages, and the bar over every example"
 version = "0.0.0"
 edition.workspace = true
+license.workspace = true
 repository.workspace = true
 publish = false
 
