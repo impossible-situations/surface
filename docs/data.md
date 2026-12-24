@@ -41,7 +41,7 @@ ask.show(Document { title: "Stock".into(), ..Default::default() })
 - A save answers with `ask.answer().toast("Saved").again("/stock").await`, which redraws the parts of the page the person is on that the save changed. With no script it redirects.
 - `ask.until(moment)` in a part says when it stops being right by itself.
 
-`SURFACE_PROVE=1` makes every part again with nothing kept, and prints `STALE` with the names of the reads when one was wrong. `tests/reads.py` runs with it, and any browser suite can.
+`SURFACE_PROVE=1` makes every part again with nothing kept, and prints `STALE` with the names of the reads when one was wrong. It waits for every earlier change to be heard first, and says so when it could not prove a part in time. `tests/reads.py` runs with it, and any browser suite can.
 
 Work that no request asked for, such as a job, says what it changed with `surface.changed(["stock"]).await`.
 

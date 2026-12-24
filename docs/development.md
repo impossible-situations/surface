@@ -1,4 +1,6 @@
-# Working here
+# Development
+
+How to set up, what to run after each kind of change, and how a release is made.
 
 ## Setting up
 
@@ -16,7 +18,9 @@ The suites use the Chrome that is installed. `BROWSER=webkit` and `BROWSER=firef
 - `cargo run -p site -- check` reads every view here. Run it after changing a view, a style or a token.
 - After changing the runtime or a script in the kit, run `cargo run -p prebuild` and commit `built.json`.
 - Example content is invented. Use no real company, product or person.
-- Write a comment only for something the code cannot say, such as a rule of another system.
+- Comments and tests follow [comments.md](comments.md), and prose follows [writing.md](writing.md).
+- A release of a dependency is taken once it is two days old. `.cargo/config.toml` holds this, so `cargo update` passes over newer ones.
+- `deny.toml` lists the crates that may not come in, each with its reason, and the licences that may.
 
 ## Suites
 
@@ -24,7 +28,10 @@ Each is a script that takes about a minute or less, and they use different ports
 
 | After changing | Run |
 | --- | --- |
-| Any Rust | `cargo test --workspace` and `cargo check -p workshop --no-default-features` |
+| Any Rust | `cargo fmt --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo test --workspace` and `cargo clippy -p workshop --no-default-features -- -D warnings` |
+| `Cargo.toml` or `Cargo.lock` | `cargo deny check` |
+| `.github/` | `actionlint` |
+| `serve.rs` | `tests/release.py` |
 | Any TypeScript | `npm run types` and `cargo run -p prebuild -- --check` |
 | `runtime/core/`, `feed.rs` or `http.rs` | `tests/pressure.py` |
 | `held.rs`, `patch.ts` or `draft.ts` | `tests/answers.py` |
@@ -49,6 +56,20 @@ docker run -d --rm --name surface-try-pg -e POSTGRES_HOST_AUTH_METHOD=trust -p 1
 ## An example
 
 An example is a crate in `examples/` with its own `checks.py`. To put it on the site, add it to `site/src/main.rs`, write a file for it in `site/tour/` and name that file in `site/src/tour.rs`. The example does not know about the site.
+
+## Images
+
+The `Dockerfile` makes two images, each a static program and its build on an empty base:
+
+```sh
+docker build --target site -t surface-site .
+docker build --target workshop -t surface-workshop .
+docker run --rm --read-only -p 8080:8080 surface-workshop
+```
+
+- `workshop` is built without the checker, as a deployed app is. `site` keeps it, because the editor on its kit pages checks what is typed.
+- Both allocate with mimalloc. The programs use it only when built for musl, whose own allocator slows down when many threads use it at once.
+- Views, styles and scripts are built inside the image, from the same commit as the program.
 
 ## A release
 
