@@ -204,13 +204,13 @@
   },
   "unsaved": {
     "from": {
-      "surface:runtime/core/unsaved.ts": "96f6c277e6c0"
+      "surface:runtime/core/unsaved.ts": "f082bf534152"
     },
     "needs": [
       "overlay",
       "patch"
     ],
-    "code": "import{page as l}from\"@surface/core\";var r=document,v=self.navigation,s=new WeakMap,n=new WeakMap,o=e=>new URLSearchParams(new FormData(e)).toString(),c=e=>!!n.get(e)||s.has(e)&&s.get(e)!==o(e),d=()=>[...r.querySelectorAll(\"form[data-unsaved]\")].some(c),a=e=>e.dataset.unsaved=c(e)?\"yes\":\"\",m=e=>{let t=e.cloneNode(!0);return t.reset(),o(t)},E=e=>{s.set(e,m(e)),a(e),sessionStorage.getItem(\"surface-keep\")&&import(\"@surface/patch\");for(let t of[\"input\",\"click\"])e.addEventListener(t,()=>queueMicrotask(()=>a(e)));e.addEventListener(\"submit\",({submitter:t})=>{t?.getAttribute(\"formaction\")===e.dataset.draft&&n.set(e,(n.get(e)??0)+1),a(e)}),e.addEventListener(\"settled\",t=>{let{saved:u,by:g}=t.detail;g&&n.set(e,Math.max((n.get(e)??0)-1,0)),u&&s.set(e,o(e)),a(e)})},i=()=>confirm(\"Leave without saving? Your changes on this page will be lost.\"),p=async()=>{let e=r.querySelector(\"dialog[data-leave]\");return e?import(\"@surface/overlay\").then(async({open:t})=>!(await t(e)).cancelled,i):i()};l.holds=e=>!e.cancelable||e.info===\"leave\"||!d()?!1:(e.preventDefault(),p().then(t=>t&&v.navigate(e.destination.url,{info:\"leave\"})),!0);addEventListener(\"beforeunload\",e=>!l.leaving&&d()&&e.preventDefault());export{E as mount};\n"
+    "code": "import{page as c}from\"@surface/core\";var r=document,v=self.navigation,o=new WeakMap,n=new WeakMap,i=e=>new URLSearchParams(new FormData(e)).toString(),d=e=>!!n.get(e)||o.has(e)&&o.get(e)!==i(e),u=()=>[...r.querySelectorAll(\"form[data-unsaved]\")].some(d),s=e=>e.dataset.unsaved=d(e)?\"yes\":\"\",m=e=>{let t=e.cloneNode(!0);return t.reset(),i(t)},E=e=>{o.set(e,m(e)),s(e),sessionStorage.getItem(\"surface-keep\")&&import(\"@surface/patch\");for(let t of[\"input\",\"click\"])e.addEventListener(t,()=>queueMicrotask(()=>s(e)));e.addEventListener(\"submit\",({submitter:t})=>{let{draft:a}=e.dataset;a&&t?.getAttribute(\"formaction\")===a&&n.set(e,(n.get(e)??0)+1),s(e)}),e.addEventListener(\"settled\",t=>{let{saved:a,by:g}=t.detail;g&&n.set(e,Math.max((n.get(e)??0)-1,0)),a&&o.set(e,i(e)),s(e)})},l=()=>confirm(\"Leave without saving? Your changes on this page will be lost.\"),p=async()=>{let e=r.querySelector(\"dialog[data-leave]\");return e?import(\"@surface/overlay\").then(async({open:t})=>!(await t(e)).cancelled,l):l()};c.holds=e=>!e.cancelable||e.info===\"leave\"||!u()?!1:(e.preventDefault(),p().then(t=>t&&v.navigate(e.destination.url,{info:\"leave\"})),!0);addEventListener(\"beforeunload\",e=>!c.leaving&&u()&&e.preventDefault());export{E as mount};\n"
   },
   "upload": {
     "from": {

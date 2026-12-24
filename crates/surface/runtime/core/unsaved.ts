@@ -20,7 +20,8 @@ export const mount = (form: HTMLFormElement) => {
   if (sessionStorage.getItem("surface-keep")) void import("@surface/patch");
   for (const type of ["input", "click"]) form.addEventListener(type, () => queueMicrotask(() => mark(form)));
   form.addEventListener("submit", ({ submitter }) => {
-    if (submitter?.getAttribute("formaction") === form.dataset.draft) pressed.set(form, (pressed.get(form) ?? 0) + 1);
+    const { draft } = form.dataset;
+    if (draft && submitter?.getAttribute("formaction") === draft) pressed.set(form, (pressed.get(form) ?? 0) + 1);
     mark(form);
   });
   form.addEventListener("settled", (event) => {
