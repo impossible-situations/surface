@@ -153,13 +153,13 @@
       "}"
     ],
     "faults": [
-      "services.view.html:15:70 expression Service has no field `nme`",
+      "app/pages/services/services.view.html:5:11 expression",
+      "Service has no field `nme`",
       "  help: did you mean `name`?",
-      "services.view.html:18:92 component `kind` of <button> takes plain,",
-      "primary, quiet, danger, icon, row, bare, and this is `icons`",
-      "  help: did you mean `icon`?",
-      "services.css:7:8 style the length `14px` is off the scale",
-      "  help: name a space, size or radius token"
+      "app/pages/services/services.view.html:10:33 component",
+      "`kind` of <button> takes plain, primary, quiet, danger, icon,",
+      "row, bare, and this is `quite`",
+      "  help: did you mean `quiet`?"
     ],
     "reads": [
       "ask.read(\"services\")",

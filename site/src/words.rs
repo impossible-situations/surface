@@ -1,32 +1,8 @@
-use serde::{Deserialize, Serialize};
-use surface::Model;
-
-#[derive(Model, Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
-#[serde(default)]
-pub struct Span {
-    pub text: String,
-    pub code: bool,
-    pub href: String,
-}
-#[derive(Model, Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
-#[serde(default)]
-pub struct Point {
-    pub words: Vec<Span>,
-}
-#[derive(Model, Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
-#[serde(default)]
-pub struct Block {
-    pub title: String,
-    pub words: Vec<Span>,
-    pub points: Vec<Point>,
-    pub steps: Vec<Point>,
-    pub name: String,
-    pub code: String,
-}
-#[derive(Model, Serialize, Deserialize, Clone, Default)]
-#[serde(default)]
-pub struct Prose {
-    pub blocks: Vec<Block>,
+model! {
+    pub struct Span { pub text: String, pub code: bool, pub href: String }
+    pub struct Point { pub words: Vec<Span> }
+    pub struct Block { pub title: String, pub words: Vec<Span>, pub points: Vec<Point>, pub steps: Vec<Point>, pub name: String, pub code: String }
+    pub struct Prose { pub blocks: Vec<Block> }
 }
 
 pub fn read(text: &str, link: &dyn Fn(&str) -> String) -> Prose {

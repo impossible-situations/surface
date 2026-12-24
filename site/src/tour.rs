@@ -1,7 +1,8 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
+use surface::Model;
 
-#[derive(Deserialize)]
+#[derive(Model, Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 pub struct Note {
     pub title: String,
     pub text: String,
@@ -33,7 +34,7 @@ macro_rules! tours { ($($n:literal),+ $(,)?) => { [$(($n, include_str!(concat!("
 pub static TOURS: LazyLock<Vec<Tour>> = LazyLock::new(|| {
     tours!["home", "kit", "workshop", "pressure"]
         .into_iter()
-        .map(|(n, t)| serde_json::from_str(&t.replace('`', "")).unwrap_or_else(|e| panic!("tour/{n}.json: {e}")))
+        .map(|(n, t)| serde_json::from_str(t).unwrap_or_else(|e| panic!("tour/{n}.json: {e}")))
         .collect()
 });
 

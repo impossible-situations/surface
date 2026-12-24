@@ -1,3 +1,5 @@
+macro_rules! model { ($($i:item)*) => { $( #[derive(surface::Model, serde::Serialize, serde::Deserialize, Clone, Debug, Default, PartialEq)] #[serde(default)] $i )* } }
+
 mod bar;
 mod home;
 mod kit;
