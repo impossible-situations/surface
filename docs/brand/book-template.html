@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Surface mark</title>
+<style>
+@font-face{font-family:"Allo";src:url(data:font/woff2;base64,{{allo}}) format("woff2");font-weight:400 600}
+@font-face{font-family:"Allo Fallback";src:local("Arial"),local("Liberation Sans");size-adjust:104.3%;ascent-override:92.9%;descent-override:23.1%;line-gap-override:0%}
+:root{color-scheme:light dark;--brand:{{ink}};--marker:{{marker}};--floor:light-dark(oklch(.985 .003 250),oklch(.17 .012 250));--ground:light-dark(oklch(1 0 0),oklch(.21 .014 250));--ink:light-dark(oklch(.2 .025 250),oklch(.94 .006 250));--quiet:light-dark(oklch(.48 .02 250),oklch(.72 .015 250));--line:light-dark(oklch(.89 .008 250),oklch(.33 .014 250));--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--floor);color:var(--ink);font:400 1rem/1.5 "Allo","Allo Fallback",system-ui,sans-serif;font-variant-numeric:tabular-nums;overflow-x:clip}
+h1,h2,h3,p,dl,dd,ul,figure{margin:0}
+h1{font-size:clamp(2.5rem,7vw,4.75rem);font-weight:600;line-height:.98;letter-spacing:-.03em;text-wrap:balance}
+h2{font-size:clamp(1.625rem,3vw,2.25rem);font-weight:600;line-height:1.1;letter-spacing:-.02em;text-wrap:balance}
+h3{font-size:1.25rem;font-weight:600;line-height:1.3}
+.wrap{width:min(100% - 2rem,72rem);margin-inline:auto}
+section{padding-block:5rem 0;display:grid;gap:2rem}
+.head{display:grid;gap:.5rem;max-width:42rem}
+.quiet{color:var(--quiet)}
+small,figcaption,.small{font-size:.875rem;color:var(--quiet)}
+code{font-family:var(--mono);font-size:.875rem;overflow-wrap:anywhere}
+svg{display:block}
+button{min-height:44px;padding:0 1.125rem;border:0;border-radius:.5rem;background:var(--marker);color:var(--brand);font:600 1rem "Allo","Allo Fallback",sans-serif;cursor:pointer}
+button.line{background:transparent;color:#fff;box-shadow:inset 0 0 0 1px #ffffff80}
+:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--brand);color:#fff}
+.top .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:3rem;align-items:center;padding-block:4rem}
+.top .say{display:grid;gap:1.5rem}
+.top p{font-size:1.25rem;line-height:1.45;max-width:30rem}
+.stage{width:min(100%,24rem);justify-self:center}
+.stage svg{width:100%;height:auto;overflow:visible}
+.stage path{fill:#fff}
+.acts{display:flex;flex-wrap:wrap;gap:.5rem}
+@media(max-width:50rem){.top .wrap{grid-template-columns:minmax(0,1fr);gap:2.5rem;padding-block:3rem}.stage{order:-1;width:min(70%,18rem)}}
+</style>
+<header class="top"><div class="wrap">
+  <div class="say">
+    <h1>The Surface mark</h1>
+    <p>An answer from Surface leaves out what has not changed. The mark is four tiles, and one turns while the other three hold still.</p>
+    <div class="acts"><button id="one">Turn one</button><button id="loop" class="line">Pause</button></div>
+  </div>
+  <div class="stage"><svg id="hero" viewBox="0 0 96 96" role="img" aria-label="The Surface mark, turning one tile at a time"></svg></div>
+</div></header>
+
+<main class="wrap">
+
+<style>
+.build{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:3rem;align-items:center}
+.build figure{display:grid;gap:.75rem}
+.build svg{width:100%;height:auto}
+.nums{display:grid}
+.nums div{display:grid;grid-template-columns:7rem minmax(0,1fr);gap:1rem;padding-block:.75rem;border-top:1px solid var(--line)}
+.nums div:first-child{border-top:2px solid var(--ink)}
+.nums dt{font-weight:600}
+@media(max-width:50rem){.build{grid-template-columns:minmax(0,1fr);gap:2rem}}
+</style>
+<section>
+  <div class="head"><h2>Construction</h2><p class="quiet">The mark is 16 units across. The gap between tiles is one unit, and each corner has a radius of one unit.</p></div>
+  <div class="build">
+    <figure><svg id="plan" viewBox="-8 -8 112 112" role="img" aria-label="The mark on its 16 by 16 grid, with the tile, gap and corner marked"></svg></figure>
+    <dl class="nums">
+      <div><dt>Box</dt><dd>96, or 16 units of 6</dd></div>
+      <div><dt>Tile</dt><dd>45, a quarter circle in a square</dd></div>
+      <div><dt>Gap</dt><dd>6</dd></div>
+      <div><dt>Corner</dt><dd>6, on all three corners of a tile</dd></div>
+      <div><dt>At rest</dt><dd>Clockwise from the top left tile, the round sides face top left, bottom right, bottom right and top left. The outline suggests an S.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<style>
+.steps{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:1.25rem;padding:0;list-style:none}
+.steps li{display:grid;gap:.75rem;padding-top:.75rem;border-top:2px solid var(--line)}
+.steps li[aria-current=step]{border-color:var(--ink)}
+.steps svg{width:100%;height:auto}
+.steps path{fill:var(--quiet);opacity:.45}
+.steps path.moved{fill:var(--ink);opacity:1}
+.steps span{font-size:.875rem}
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2rem}
+.facts div{display:grid;gap:.25rem;align-content:start}
+@media(max-width:50rem){.steps{grid-template-columns:repeat(4,minmax(0,1fr))}.facts{grid-template-columns:minmax(0,1fr);gap:1.25rem}}
+</style>
+<section>
+  <div class="head"><h2>Motion</h2><p class="quiet">Eight turns return the mark to rest. In each step below, the solid tile has just turned.</p></div>
+  <ol class="steps" id="steps"></ol>
+  <div class="facts">
+    <div><h3>Timing</h3><p>A turn takes {{turn}}&nbsp;s, twice the kit’s <code>--slow</code>, on the kit’s <code>--ease</code>. The mark then holds for {{hold}}&nbsp;s, and a full loop takes {{loop}}&nbsp;s.</p></div>
+    <div><h3>Scale</h3><p>A turning tile shrinks to stay inside its own square. At 45 degrees it is 71% of its size.</p></div>
+    <div><h3>Placement</h3><p>The site’s home page and the head of a document may show the loop, which starts with a hold. An app shows the mark at rest, and so does every page for a reader who asks for less motion.</p></div>
+  </div>
+</section>
+
+<style>
+.allo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:3rem;align-items:center}
+.allo .big svg{width:100%;height:auto}
+.kin{display:grid;gap:1rem}
+.type{display:grid}
+.type div{display:grid;grid-template-columns:11rem minmax(0,1fr);gap:1.5rem;align-items:baseline;padding-block:1rem;border-top:1px solid var(--line)}
+.type div:first-child{border-top:2px solid var(--ink)}
+.type dt{font-size:.875rem;color:var(--quiet)}
+.type dd{overflow-wrap:break-word}
+@media(max-width:50rem){.allo{grid-template-columns:minmax(0,1fr);gap:1.5rem}.type div{grid-template-columns:minmax(0,1fr);gap:.25rem}}
+</style>
+<section>
+  <div class="head"><h2>Allo</h2><p class="quiet">Allo is the kit’s typeface. The kit’s cut has <code>ROND=50</code>, which rounds the ends of its strokes, and the mark’s corners match them.</p></div>
+  <div class="allo">
+    <figure class="big"><svg viewBox="0 0 230 112" role="img" aria-label="The mark beside a capital T in Allo, drawn to the same height"><g transform="translate(4 8)" fill="currentColor" id="kin"></g><text x="118" y="104" fill="currentColor" font-family="Allo" font-weight="600" font-size="131.95">T</text><path d="M0 8H230M0 104H230" stroke="currentColor" stroke-width=".4" opacity=".4"/></svg></figure>
+    <div class="kin"><p>At weight 600, an Allo capital is 1,490 units tall and its strokes end in corners of about 90 units. At the mark’s height of 96 those corners measure 5.8, and the mark’s measure 6.</p><p class="quiet">In a line of text the mark is as tall as a capital, 0.73 of the font size, and stands on the baseline.</p></div>
+  </div>
+  <dl class="type">
+    <div><dt>Display, 600<br>-0.03em, line 0.98</dt><dd style="font-size:clamp(2.5rem,7vw,4.75rem);font-weight:600;letter-spacing:-.03em;line-height:.98">A page framework</dd></div>
+    <div><dt>Heading, 600<br>-0.02em, line 1.1</dt><dd style="font-size:clamp(1.625rem,3vw,2.25rem);font-weight:600;letter-spacing:-.02em;line-height:1.1">What the server sends</dd></div>
+    <div><dt>Lead, 400<br>1.25rem, line 1.45</dt><dd style="font-size:1.25rem;line-height:1.45">You write HTML with typed data.</dd></div>
+    <div><dt>Control and label, 500<br>the size of body text</dt><dd style="font-weight:500">Get started</dd></div>
+    <div><dt>Body, 400<br>0.875rem in the kit,<br>1rem on the site</dt><dd>A part of a page is read and drawn again only when one of its topics has changed.</dd></div>
+    <div><dt>Figures<br>tabular</dt><dd>1,111 requests<br>8,048 requests</dd></div>
+    <div><dt>Code<br>system monospace</dt><dd><code>cargo surface check</code></dd></div>
+  </dl>
+  <p class="quiet" style="max-width:42rem">The cut holds weights 400 to 600, and a browser draws 600 for any heavier weight.</p>
+</section>
+
+<style>
+.sizes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.5rem}
+.sizes figure{display:grid;gap:.75rem;align-content:start}
+.row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:1.5rem;padding:2rem;border-radius:.5rem;background:var(--ground);height:11rem;align-content:flex-end}
+.row div{display:grid;gap:.5rem;justify-items:center;font-size:.875rem}
+.row.ink{background:var(--brand);color:#fff}
+.pix{image-rendering:pixelated}
+@media(max-width:50rem){.sizes{grid-template-columns:minmax(0,1fr)}.row{height:auto}}
+</style>
+<section>
+  <div class="head"><h2>Sizes</h2><p class="quiet">The small drawing has twice the gap, which keeps the tiles apart at 24 px and below. The favicon has its own drawing, whose straight edges meet the pixel grid at 16 and 32&nbsp;px.</p></div>
+  <div class="sizes">
+    <figure><div class="row" data-sizes="96 64 48 32"></div><figcaption><code>mark.svg</code> is for 32 px and up. Its straight edges meet the pixel grid at 32, 64 and 96&nbsp;px.</figcaption></figure>
+    <figure><div class="row" data-small data-sizes="24 16"></div><figcaption><code>mark-small.svg</code> is for 24 px and below. Its straight edges meet the pixel grid at 16&nbsp;px.</figcaption></figure>
+  </div>
+</section>
+
+<style>
+.tones{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.5rem}
+.tones figure{display:grid;gap:.75rem;align-content:start}
+.tone{display:grid;place-items:center;aspect-ratio:4/3;border-radius:.5rem}
+.tone svg{width:36%}
+@media(max-width:50rem){.tones{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section>
+  <div class="head"><h2>Colour</h2><p class="quiet">The mark takes the colour of the text around it. On ink, one tile may take the marker colour.</p></div>
+  <div class="tones">
+    <figure><div class="tone" style="background:#fff;color:{{ink}}" data-mark></div><figcaption>Ink is <code>{{ink}}</code>, and has a contrast of 17.5:1 on white.</figcaption></figure>
+    <figure><div class="tone" style="background:{{ink}};color:#fff" data-mark></div><figcaption>White on ink has the same contrast.</figcaption></figure>
+    <figure><div class="tone" style="background:{{ink}};color:#fff" data-mark="lit"></div><figcaption>The marker is <code>{{marker}}</code>, and has a contrast of 13.2:1 on ink. The favicon, the avatar and the hero on ink use it. Its contrast on white is 1.3:1, too low for a light ground.</figcaption></figure>
+  </div>
+</section>
+
+<style>
+.uses{display:grid;gap:1.5rem}
+.bar{display:flex;align-items:baseline;gap:1.5rem;padding:1.5rem;background:var(--ground);border-radius:.5rem;flex-wrap:wrap}
+.bar strong{flex:1 0 auto;display:flex;align-items:baseline;gap:.5rem;font-size:1.25rem;font-weight:600}
+.bar strong svg{width:.73em;height:.73em}
+.bar span{color:var(--quiet)}
+.bar .on{color:var(--ink);box-shadow:0 4px var(--marker)}
+.tabs{display:flex;gap:.25rem;padding:.625rem .625rem 0;border-radius:.5rem;background:var(--line);overflow:hidden}
+.tab{display:flex;align-items:center;gap:.5rem;padding:.625rem .875rem;border-radius:.5rem .5rem 0 0;font-size:.8125rem;white-space:nowrap}
+.tab:first-child{background:var(--ground)}
+.tab svg{width:16px;height:16px;flex:none}
+.nots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1.5rem;padding:0;list-style:none}
+.nots li{display:grid;gap:.75rem;align-content:start;font-size:.875rem}
+.nots div{display:grid;place-items:center;aspect-ratio:4/3;background:var(--ground);border-radius:.5rem}
+.nots .light{background:{{paper}};color:{{ink}}}
+.nots svg{width:30%;overflow:visible}
+@media(max-width:50rem){.nots{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<section>
+  <div class="head"><h2>In use</h2><p class="quiet">The mark in a header and in a browser tab. The name beside the mark is text, set in Allo at weight 600.</p></div>
+  <div class="uses">
+    <div class="bar"><strong><span data-mark style="color:inherit"></span>Surface</strong><span class="on">Framework</span><span>Measures</span></div>
+    <div class="tabs"><div class="tab"><svg viewBox="0 0 32 32" fill="{{paper}}" aria-hidden="true">{{tab}}</svg>How Surface works</div><div class="tab quiet">Measures</div></div>
+  </div>
+</section>
+
+<section style="padding-bottom:7rem">
+  <div class="head"><h2>Misuse</h2></div>
+  <ul class="nots" id="nots"></ul>
+</section>
+</main>
+
+<script>
+{
+  const BIG = "{{tile}}";
+  const SMALL = "{{tile-small}}";
+  const STEPS = {{quarter-turns}};
+  const CORNERS = ["Top left", "Top right", "Bottom right", "Bottom left"];
+  const BIG_CENTRES = {{centres}};
+  const SMALL_CENTRES = {{centres-small}};
+  const LIT = [null, null, null, "{{marker}}"];
+  const TURN = {{turn}} * 1000;
+  const HOLD = {{hold}} * 1000;
+  const FADE = {{fade}} * 1000;
+  const [EASE_X1, EASE_Y1, EASE_X2, EASE_Y2] = {{ease}};
+
+  const find = (selector) => document.querySelector(selector);
+  const every = (selector) => [...document.querySelectorAll(selector)];
+
+  const tiles = ({ turns = STEPS[0], small = false, fills = [], names = [] } = {}) =>
+    (small ? SMALL_CENTRES : BIG_CENTRES)
+      .map(([x, y], tile) => {
+        const fill = fills[tile] ? ` fill="${fills[tile]}"` : "";
+        const name = names[tile] ? ` class="${names[tile]}"` : "";
+        return `<path transform="translate(${x} ${y}) rotate(${turns[tile] * 90})" d="${small ? SMALL : BIG}"${fill}${name}/>`;
+      })
+      .join("");
+
+  const mark = (options = {}) => {
+    const box = options.small ? 16 : 96;
+    const size = options.size ? ` width="${options.size}" height="${options.size}"` : "";
+    return `<svg viewBox="0 0 ${box} ${box}"${size} fill="currentColor" aria-hidden="true">${tiles(options)}</svg>`;
+  };
+
+  for (const place of every("[data-mark]")) {
+    place.innerHTML = mark({ fills: place.dataset.mark === "lit" ? LIT : [] });
+  }
+  for (const row of every("[data-sizes]")) {
+    const small = "small" in row.dataset;
+    row.innerHTML = row.dataset.sizes.split(" ").map((size) => `<div>${mark({ size, small })}${size}</div>`).join("");
+  }
+  find("#kin").innerHTML = tiles();
+
+  const grid = Array.from({ length: 17 }, (_, line) => `M${line * 6} 0V96M0 ${line * 6}H96`).join("");
+  find("#plan").innerHTML = `
+    <rect width="96" height="96" fill="var(--ground)"/>
+    <g fill="var(--ink)">${tiles()}</g>
+    <path d="${grid}" stroke="#7f8b98" stroke-width=".25" opacity=".55"/>
+    <g fill="var(--marker)"><rect x="45" width="6" height="96" opacity=".9"/><circle cx="90" cy="6" r="6"/></g>
+    <g fill="var(--ink)" font-family="Allo" font-size="4" font-weight="500" text-anchor="middle">
+      <text x="22.5" y="-2.5">Tile 45</text><text x="48" y="-2.5">Gap 6</text><text x="90" y="-2.5">Corner 6</text>
+    </g>`;
+
+  find("#steps").innerHTML = STEPS.map((turns, step) => {
+    const before = STEPS.at(step - 1);
+    const moved = turns.findIndex((turn, tile) => (turn - before[tile]) % 4 !== 0);
+    const names = turns.map((_, tile) => (tile === moved ? "moved" : ""));
+    return `<li>${mark({ turns, names })}<span>${CORNERS[moved]}${step ? "" : ", at rest"}</span></li>`;
+  }).join("");
+
+  const misuses = [
+    [mark({ turns: [2, 0.5, 0, 1.5] }), "Two tiles turning at once"],
+    [`<svg viewBox="0 0 96 96" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true">${tiles()}</svg>`, "Outlined tiles"],
+    [mark({ fills: ["#e4572e", "#2e86ab", "{{marker}}", "#8b5cf6"] }), "A colour for each tile"],
+    [`<svg viewBox="0 0 96 96" fill="currentColor" aria-hidden="true"><g transform="rotate(45 48 48)">${tiles()}</g></svg>`, "The whole mark turned"],
+    [`<svg viewBox="0 0 96 96" fill="url(#fade)" aria-hidden="true"><linearGradient id="fade" gradientUnits="userSpaceOnUse" x1="-22" y1="-22" x2="22" y2="22"><stop stop-color="#2e86ab"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient>${tiles()}</svg>`, "A gradient"],
+    [mark({ fills: LIT }), "The marker colour on a light ground", "light"],
+  ];
+  find("#nots").innerHTML = misuses.map(([drawing, name, ground = ""]) => `<li><div class="${ground}">${drawing}</div>${name}</li>`).join("");
+
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const loop = find("#loop");
+  const hero = find("#hero");
+  hero.innerHTML = BIG_CENTRES.map(([x, y]) => `<g transform="translate(${x} ${y})"><path d="${BIG}"/></g>`).join("");
+  const paths = [...hero.querySelectorAll("path")];
+  const items = every("#steps li");
+  let step = 0;
+  let playing = false;
+  let turning = false;
+  let waiting = 0;
+
+  const along = (first, second, t) => 3 * (1 - t) ** 2 * t * first + 3 * (1 - t) * t ** 2 * second + t ** 3;
+  const eased = (progress) => {
+    let low = 0;
+    let high = 1;
+    for (let round = 0; round < 24; round++) {
+      const middle = (low + high) / 2;
+      if (along(EASE_X1, EASE_X2, middle) < progress) low = middle;
+      else high = middle;
+    }
+    return along(EASE_Y1, EASE_Y2, low);
+  };
+  const place = (tile, degrees) => {
+    const angle = (degrees * Math.PI) / 180;
+    const scale = 1 / (Math.abs(Math.cos(angle)) + Math.abs(Math.sin(angle)));
+    paths[tile].setAttribute("transform", `rotate(${degrees}) scale(${scale})`);
+  };
+  const show = (next) => {
+    step = next;
+    STEPS[step].forEach((turns, tile) => place(tile, turns * 90));
+    items.forEach((item, index) => item.setAttribute("aria-current", index === step ? "step" : "false"));
+  };
+  const turn = (after) => {
+    if (turning) return;
+    const next = (step + 1) % STEPS.length;
+    if (calm.matches) return show(next);
+    const from = STEPS[step];
+    const to = STEPS[next];
+    const tile = from.findIndex((turns, index) => turns !== to[index]);
+    const began = performance.now();
+    turning = true;
+    paths[tile].style.fill = "var(--marker)";
+    const draw = (now) => {
+      const progress = Math.min(1, Math.max(0, (now - began) / TURN));
+      place(tile, (from[tile] + (to[tile] - from[tile]) * eased(progress)) * 90);
+      if (progress < 1) return requestAnimationFrame(draw);
+      turning = false;
+      show(next);
+      paths[tile].animate([{ fill: "{{marker}}" }, { fill: "#fff" }], FADE);
+      paths[tile].style.fill = "";
+      after?.();
+    };
+    requestAnimationFrame(draw);
+  };
+  const wait = () => {
+    clearTimeout(waiting);
+    if (playing) waiting = setTimeout(() => turn(wait), HOLD);
+  };
+  const play = (on) => {
+    playing = on;
+    loop.textContent = on ? "Pause" : "Play";
+    wait();
+  };
+  const settle = () => {
+    loop.hidden = calm.matches;
+    play(!calm.matches);
+  };
+
+  find("#one").addEventListener("click", () => {
+    play(false);
+    turn();
+  });
+  loop.addEventListener("click", () => play(!playing));
+  calm.addEventListener("change", settle);
+  show(0);
+  settle();
+}
+</script>
+</body>
+</html>
