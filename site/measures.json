@@ -3,7 +3,7 @@
   {
    "site": "workshop",
    "path": "/jobs",
-   "page": 1838,
+   "page": 1837,
    "styles": 4727,
    "scripts": 1895,
    "fonts": 21704
@@ -11,16 +11,16 @@
   {
    "site": "home",
    "path": "/",
-   "page": 6206,
-   "styles": 6200,
-   "scripts": 4064,
+   "page": 6202,
+   "styles": 6245,
+   "scripts": 2569,
    "fonts": 21704
   },
   {
    "site": "pressure",
    "path": "/board",
-   "page": 6051,
-   "styles": 5217,
+   "page": 6049,
+   "styles": 5262,
    "scripts": 6518,
    "fonts": 21704
   },
@@ -28,7 +28,7 @@
    "site": "kit",
    "path": "/kit",
    "page": 5902,
-   "styles": 8661,
+   "styles": 8690,
    "scripts": 6861,
    "fonts": 21704
   }

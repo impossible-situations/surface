@@ -12,7 +12,7 @@
       <Field id="{id}-start" error="{error}"><Field.Label>From</Field.Label><input type="date" name="{from}" value="{start}"></Field>
       <Field id="{id}-end"><Field.Label>To</Field.Label><input type="date" name="{to}" value="{end}"></Field>
     </div>
-    <day-pick class="calendar" data-load="idle" data-for="{id}" data-today="{today}" data-week="{week}">
+    <day-pick class="calendar" data-load="visible" data-for="{id}" data-today="{today}" data-week="{week}">
       <div class="bar">
         <button kind="icon" aria-label="Month before" on-click="before()"><Icon name="chevron-left" /></button>
         <strong id="{id}-month" data-part="name" aria-live="polite"></strong>

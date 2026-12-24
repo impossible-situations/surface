@@ -63,6 +63,8 @@ def use(b):
     check('no page has an error',not faults(errs),'\n'.join(errs[:6]))
 
 def kit(b,person):
+    q=person('/',viewport={'width':1280,'height':800}); tall=lambda: q.evaluate("document.querySelector('day-pick').getBoundingClientRect().height"); q.wait_for_timeout(1000)
+    got=q.evaluate("performance.getEntriesByType('resource').some(e=>e.name.includes('/day-pick'))"); was=tall(); q.locator('day-pick').scroll_into_view_if_needed() if was else None; q.wait_for_selector('day-pick button[value]'); check('the calendar loads when it is scrolled to',not got); check('and the page does not jump for it',abs(tall()-was)<1,(was,tall()))
     q=person('/kit'); box=q.locator('textarea[name=source]'); good=box.input_value(); tried=q.locator('#tried')
     def put(text): box.fill(text)
     put(good.replace('tone="good"','tone="purple"')); q.wait_for_selector('#tried[data-wrong=true]'); check('a tone that is not there is refused, with its line',"purple" in tried.inner_text() and 'Line 4' in tried.inner_text(),tried.inner_text())
