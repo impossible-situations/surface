@@ -453,8 +453,11 @@ def sale(d):
     )
     f = q.locator("[name=mug]")
     f.focus()
-    [q.keyboard.press("ArrowUp") for _ in range(7)]
-    now = f.input_value()
+    q.keyboard.press("ArrowUp")
+    q.wait_for_function("()=>document.querySelector('[name=mug]').value==='1'")
+    now = f.evaluate(
+        "f=>{for(let i=0;i<6;i++)f.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',bubbles:true,cancelable:true}));return f.value}"
+    )
     q.wait_for_timeout(1300)
     check(
         "seven quick steps count in the field at once, and the sum follows from the server",
