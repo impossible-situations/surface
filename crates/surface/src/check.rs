@@ -2,7 +2,8 @@ use crate::{Config, Fields, Page, Places, ReadForms};
 use std::collections::{BTreeMap, BTreeSet};
 use surface_view::{
     Fault, Files, Pos,
-    plan::{self, Plan, Set},
+    ir::Plan,
+    plan::{self, Set},
 };
 
 pub struct Checked {
@@ -98,7 +99,7 @@ fn views(c: &Config, files: &Files, pages: &[Page]) -> Result<Views, Vec<Fault>>
                         Err(f) => bad.push(f),
                     }
                 }
-                if page.shared && p.reads.contains("now") {
+                if page.shared && p.ago {
                     bad.push(Fault::new(
                         &p.file,
                         Pos::START,

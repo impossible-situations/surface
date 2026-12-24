@@ -1,6 +1,10 @@
-use crate::expr::{Expr, Vars, eval};
-use crate::ir::{Ir, Kind, Plan, Tag, VOID};
-use crate::{View, reader::Reader};
+use crate::{
+    View,
+    expr::{Expr, Vars, eval},
+    ir::{Ir, Kind, Plan, Tag, VOID},
+    kept::{self, Piece},
+    reader::Reader,
+};
 use serde_json::Value;
 use std::borrow::Cow;
 
@@ -15,7 +19,6 @@ pub(crate) struct Out<'p> {
     pub(crate) kept: Option<Vec<Piece>>,
 }
 type R = Result<(), Stopped>;
-use crate::kept::{self, Piece};
 
 pub(crate) fn esc(s: &str, o: &mut String) {
     let mut from = 0;
@@ -171,8 +174,8 @@ impl Out<'_> {
         if t.idle {
             attr("data-load", "idle", o)
         }
-        if !t.parts.is_empty() {
-            attr("data-l", &t.parts.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(" "), o)
+        if !t.spots.is_empty() {
+            attr("data-l", &t.spots.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(" "), o)
         }
         for (n, x) in &t.plain {
             attr(n, x.as_deref().unwrap_or(""), o)

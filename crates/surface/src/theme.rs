@@ -1,8 +1,9 @@
 use std::{collections::BTreeMap, path::PathBuf};
 use surface_view::{
     Fault, Files, Pos, Ty, View, digest,
+    ir::Plan,
     kept::{self, Kept},
-    plan::{self, Plan, Set},
+    plan::{self, Set},
     reader::Reader,
     render::{self, Stopped},
 };

@@ -24,6 +24,19 @@ pub enum Look {
     Ago,
     Iso,
 }
+impl Look {
+    pub(crate) fn named(method: &str) -> Option<Look> {
+        Some(match method {
+            "usual" => Look::Usual,
+            "date" => Look::Date,
+            "time" => Look::Time,
+            "day" => Look::Day,
+            "short" => Look::Short,
+            "ago" => Look::Ago,
+            _ => return None,
+        })
+    }
+}
 
 #[derive(Debug, PartialEq)]
 pub enum Unclear {

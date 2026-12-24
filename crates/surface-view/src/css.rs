@@ -1,4 +1,6 @@
-use crate::{Fault, Files, Pos, near};
+mod letter;
+
+use crate::{Fault, Files, Pos, hint};
 use lightningcss::{
     css_modules::{Config, Pattern},
     properties::custom::Variable,
@@ -60,10 +62,6 @@ const FIXED: &[(&str, &str, &str)] = &[
 ];
 const SCALED: &[(&str, &str)] = &[("gap", "gap"), ("p", "padding"), ("mt", "margin-block-start"), ("mb", "margin-block-end")];
 
-fn at(s: &str, i: usize) -> Pos {
-    let b = &s[..i];
-    Pos { line: b.matches('\n').count() + 1, col: b.chars().rev().take_while(|c| *c != '\n').count() + 1 }
-}
 fn word(s: &str) -> &str {
     &s[..s.find(|c: char| !(c.is_alphanumeric() || c == '-' || c == '_')).unwrap_or(s.len())]
 }
@@ -186,9 +184,22 @@ fn reaches(src: &str, tags: &[&str]) -> Vec<(String, Pos)> {
             {
                 let w = word(&t[i..]);
                 if tags.contains(&w) {
-                    out.push((w.into(), at(src, a + i)))
+                    out.push((w.into(), Pos::at(src, a + i)))
                 }
             }
+        }
+    });
+    out
+}
+
+fn declared(src: &str) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    scan(src, &mut |b| {
+        if let Bit::Decl(_, t) = b
+            && let Some((n, _)) = t.split_once(':')
+            && n.starts_with("--")
+        {
+            out.insert(n.trim().to_string());
         }
     });
     out
@@ -199,28 +210,15 @@ impl Styles {
         let read = |n: &str| files.text(n);
         let all = |n: &str| files.layers(n).iter().map(|n| read(n)).collect::<Vec<_>>().join("\n");
         let (reset, token_src, base_src) = (all("reset.css"), all(crate::FACES) + &all("tokens.css"), all("base.css"));
-        let mut tokens = BTreeSet::new();
-        scan(&token_src, &mut |b| {
-            if let Bit::Decl(_, t) = b
-                && let Some((n, _)) = t.split_once(':')
-                && n.starts_with("--")
-            {
-                tokens.insert(n.trim().to_string());
-            }
-        });
+        let tokens = declared(&token_src);
         let mut bad = vec![];
         for n in ["reset.css", crate::FACES, "tokens.css"].iter().flat_map(|n| files.layers(n)) {
             Self::parses(n, &read(n), &mut bad)
         }
         for n in files.layers("base.css") {
             for (c, x) in &Self::sheet(n, &read(n), &tokens, &mut bad).classes {
-                bad.push(Fault {
-                    file: n.clone(),
-                    pos: x.pos,
-                    text: format!("`.{c}` is a class, and base.css styles bare elements"),
-                    help: Some("move it to a component's stylesheet".into()),
-                    code: "style",
-                })
+                let text = format!("`.{c}` is a class, and base.css styles bare elements");
+                bad.push(Fault::new(n, x.pos, "style", text, Some("move it to a component's stylesheet".into())))
             }
         }
         let mut sheets = BTreeMap::new();
@@ -234,13 +232,8 @@ impl Styles {
             let src = read(file);
             let others: Vec<&str> = tags.iter().filter(|t| t.1 != n).map(|t| t.0).collect();
             for (tag, pos) in reaches(&src, &others) {
-                bad.push(Fault {
-                    file: file.clone(),
-                    pos,
-                    text: format!("this reaches into <{tag}>, which has its own stylesheet"),
-                    help: Some("pass it a parameter, or arrange it with a utility class".into()),
-                    code: "style",
-                })
+                let text = format!("this reaches into <{tag}>, which has its own stylesheet");
+                bad.push(Fault::new(file, pos, "style", text, Some("pass it a parameter, or arrange it with a utility class".into())))
             }
             sheets.insert(n.to_string(), Self::sheet(file, &src, &tokens, &mut bad));
         }
@@ -249,29 +242,18 @@ impl Styles {
 
     fn parses(file: &str, src: &str, bad: &mut Vec<Fault>) {
         if let Err(e) = StyleSheet::parse(src, ParserOptions::default()) {
-            let pos = e.loc.as_ref().map_or(Pos { line: 1, col: 1 }, |l| Pos { line: l.line as usize + 1, col: l.column as usize });
-            bad.push(Fault { file: file.into(), pos, text: e.kind.to_string(), help: None, code: "style" });
+            let pos = e.loc.as_ref().map_or(Pos::START, |l| Pos { line: l.line as usize + 1, col: l.column as usize });
+            bad.push(Fault::new(file, pos, "style", e.kind.to_string(), None));
         }
     }
 
     fn sheet(file: &str, src: &str, tokens: &BTreeSet<String>, bad: &mut Vec<Fault>) -> Sheet {
         Self::parses(file, src, bad);
-        let mut own = tokens.clone();
-        scan(src, &mut |b| {
-            if let Bit::Decl(_, t) = b
-                && let Some((n, _)) = t.split_once(':')
-                && n.starts_with("--")
-            {
-                own.insert(n.trim().to_string());
-            }
-        });
-        let tokens = &own;
+        let own = declared(src);
         let mut classes: BTreeMap<String, Class> = BTreeMap::new();
         let (mut states, mut open): (Vec<_>, Vec<(String, Vec<Set>)>) = (vec![], vec![]);
         scan(src, &mut |bit| {
-            let mut fault = |i: usize, text: String, help: Option<String>| {
-                bad.push(Fault { file: file.into(), pos: at(src, i), text, help, code: "style" })
-            };
+            let mut fault = |i: usize, text: String, help: Option<String>| bad.push(Fault::new(file, Pos::at(src, i), "style", text, help));
             match bit {
                 Bit::Close => {
                     open.pop();
@@ -281,7 +263,7 @@ impl Styles {
                         for (i, _) in t.match_indices('.').filter(|x| !(t.contains("::view-transition") && t[..x.0].ends_with('*'))) {
                             let w = word(&t[i + 1..]);
                             if !w.is_empty() && !w.as_bytes()[0].is_ascii_digit() {
-                                classes.entry(w.into()).or_insert(Class { pos: at(src, a + i), base: vec![] });
+                                classes.entry(w.into()).or_insert(Class { pos: Pos::at(src, a + i), base: vec![] });
                             }
                         }
                         for (i, _) in t.match_indices('#') {
@@ -290,7 +272,7 @@ impl Styles {
                         for (i, _) in t.match_indices("[data-") {
                             let n = word(&t[i + 1..]);
                             if let Some(v) = t[i + 1 + n.len()..].strip_prefix('=') {
-                                states.push((n.into(), word(v.trim_start_matches('"')).into(), at(src, a + i)))
+                                states.push((n.into(), word(v.trim_start_matches('"')).into(), Pos::at(src, a + i)))
                             }
                         }
                         if open.is_empty()
@@ -318,8 +300,8 @@ impl Styles {
                     let Ok(mut p) = Property::parse_string(id.clone(), v, ParserOptions::default()) else { return };
                     let mut look = Look::default();
                     let _ = p.visit(&mut look);
-                    for n in look.vars.iter().filter(|n| !tokens.contains(*n)) {
-                        fault(find(n), format!("there is no token `{n}`"), near(n, tokens.iter()).map(|h| format!("did you mean `{h}`?")))
+                    for n in look.vars.iter().filter(|n| !tokens.contains(*n) && !own.contains(*n)) {
+                        fault(find(n), format!("there is no token `{n}`"), hint(n, tokens.iter().chain(&own)))
                     }
                     if look.colour {
                         fault(start, "a colour is written here".into(), Some("name a token from tokens.css".into()))
@@ -394,7 +376,7 @@ impl Styles {
                 sets(&PropertyId::from(p))
             } else {
                 let have: Vec<String> = sheet.iter().flat_map(|s| s.classes.keys().cloned()).chain(self.names()).collect();
-                let h = near(c, have.iter()).map(|h| format!("did you mean `{h}`?")).or(Some(if own {
+                let h = hint(c, &have).or(Some(if own {
                     format!("add it to {comp}.css, or use a layout utility")
                 } else {
                     "a component takes layout utilities only; change its look in its own stylesheet".into()
@@ -436,18 +418,9 @@ impl Styles {
                 let most = k.base.len().max(k2.base.len());
                 if (n == n2 && both.len() == most) || (both.len() >= 3 && both.len() * 3 >= most * 2) {
                     let (l, whole) = (&s2.classes[*n2].pos.line, both.len() == most);
-                    out.push(Fault {
-                        file: s.file.clone(),
-                        pos: k.pos,
-                        text: format!(
-                            "`.{n}` {} `.{n2}` at {}:{l} ({})",
-                            if whole { "is the same as" } else { "nearly matches" },
-                            s2.file,
-                            both.join(", ")
-                        ),
-                        help: Some("one shared component would hold it once".into()),
-                        code: "note",
-                    });
+                    let how = if whole { "is the same as" } else { "nearly matches" };
+                    let text = format!("`.{n}` {how} `.{n2}` at {}:{l} ({})", s2.file, both.join(", "));
+                    out.push(Fault::new(&s.file, k.pos, "note", text, Some("one shared component would hold it once".into())));
                 }
             }
         }
@@ -493,65 +466,32 @@ impl Styles {
         o
     }
 
-    pub fn letter(&self, comps: &BTreeSet<String>, utils: &BTreeSet<String>) -> Result<String, String> {
-        let known = roots(&self.token_src);
-        let own: String = self
-            .base_src
-            .split_inclusive('}')
-            .filter(|r| r.split('{').next().is_some_and(|s| !s.contains('@') && s.split(',').all(|s| LETTER.contains(&s.trim()))))
-            .collect();
-        let mut o = format!("body{{margin:0}}{own}");
-        for c in comps {
-            if let Some(s) = self.sheets.get(c) {
-                let modules =
-                    Config { pattern: Pattern::parse("[name]_[local]").unwrap(), custom_idents: false, grid: false, ..Config::default() };
-                o += &StyleSheet::parse(
-                    &s.src,
-                    ParserOptions { filename: s.file.clone(), css_modules: Some(modules), ..ParserOptions::default() },
-                )
-                .unwrap()
-                .to_css(PrinterOptions::default())
-                .unwrap()
-                .code;
-            }
-        }
-        for u in utils {
-            let (p, v) = self.utility(u).unwrap();
-            o += &format!(".{u}{{{p}:{v}}}");
-        }
-        let o = light(&settled(&o, &known, 0)?);
-        let old = Targets::from(Browsers { chrome: Some(49 << 16), safari: Some(9 << 16), ..Browsers::default() });
-        let mut all = StyleSheet::parse(&o, ParserOptions::default()).map_err(|e| e.to_string())?;
-        all.minify(MinifyOptions { targets: old, ..MinifyOptions::default() }).map_err(|e| e.to_string())?;
-        Ok(in_pixels(
-            &all.to_css(PrinterOptions { minify: true, targets: old, ..PrinterOptions::default() }).map_err(|e| e.to_string())?.code,
-        ))
+    fn components(&self, comps: &BTreeSet<String>) -> String {
+        let sheet = |s: &Sheet| {
+            let names =
+                Config { pattern: Pattern::parse("[name]_[local]").unwrap(), custom_idents: false, grid: false, ..Config::default() };
+            let options = ParserOptions { filename: s.file.clone(), css_modules: Some(names), ..ParserOptions::default() };
+            StyleSheet::parse(&s.src, options).unwrap().to_css(PrinterOptions::default()).unwrap().code
+        };
+        comps.iter().filter_map(|c| self.sheets.get(c)).map(sheet).collect()
     }
-
+    fn utilities(&self, utils: &BTreeSet<String>) -> String {
+        utils
+            .iter()
+            .map(|u| {
+                let (p, v) = self.utility(u).unwrap();
+                format!(".{u}{{{p}:{v}}}")
+            })
+            .collect()
+    }
     pub fn bundle(&self, comps: &BTreeSet<String>, utils: &BTreeSet<String>, assets: &BTreeMap<String, String>) -> String {
         let mut o = format!(
             "@layer reset,tokens,base,brand,component,utility;\n@layer reset{{{}[hidden]:not([hidden=until-found]){{display:none!important}}}}\n",
             self.reset
         );
         o += &format!("@layer tokens{{{}}}\n@layer base{{{}}}\n@layer component{{\n", self.token_src, self.base_src);
-        for c in comps {
-            if let Some(s) = self.sheets.get(c) {
-                let modules =
-                    Config { pattern: Pattern::parse("[name]_[local]").unwrap(), custom_idents: false, grid: false, ..Config::default() };
-                let sheet = StyleSheet::parse(
-                    &s.src,
-                    ParserOptions { filename: s.file.clone(), css_modules: Some(modules), ..ParserOptions::default() },
-                )
-                .unwrap();
-                o += &sheet.to_css(PrinterOptions::default()).unwrap().code;
-            }
-        }
-        o += "}\n@layer utility{";
-        for u in utils {
-            let (p, v) = self.utility(u).unwrap();
-            o += &format!(".{u}{{{p}:{v}}}");
-        }
-        o += "}\n";
+        o += &self.components(comps);
+        o += &format!("}}\n@layer utility{{{}}}\n", self.utilities(utils));
         for (n, real) in assets {
             o = o.replace(&format!("/assets/{n}"), &format!("/assets/{real}"))
         }
@@ -559,113 +499,4 @@ impl Styles {
         all.minify(MinifyOptions { targets: targets(), ..MinifyOptions::default() }).unwrap();
         all.to_css(PrinterOptions { minify: true, targets: targets(), ..PrinterOptions::default() }).unwrap().code
     }
-}
-
-const LETTER: &[&str] = &["body", "h1", "h2", "h3", "strong", "th", "a", "small", "p", "table", "td", "ul", "ol", "li"];
-
-fn roots(src: &str) -> BTreeMap<String, String> {
-    let mut plain = String::new();
-    let mut rest = src;
-    while let Some((before, after)) = rest.split_once("/*") {
-        plain += before;
-        rest = after.split_once("*/").map_or("", |x| x.1)
-    }
-    plain += rest;
-    let (mut out, mut depth, mut head, mut from) = (BTreeMap::new(), 0, String::new(), 0);
-    for (i, c) in plain.char_indices() {
-        match c {
-            '{' => {
-                if depth == 0 {
-                    head = plain[from..i].trim().into();
-                    from = i + 1
-                }
-                depth += 1
-            }
-            '}' => {
-                depth -= 1;
-                if depth == 0 {
-                    if head == ":root" {
-                        for d in plain[from..i].split(';') {
-                            if let Some((n, v)) = d.split_once(':') {
-                                out.insert(n.trim().into(), v.trim().into());
-                            }
-                        }
-                    }
-                    from = i + 1
-                }
-            }
-            _ => {}
-        }
-    }
-    out
-}
-fn within(s: &str, from: usize) -> Option<(&str, usize)> {
-    let mut depth = 0;
-    for (i, c) in s[from..].char_indices() {
-        match c {
-            '(' => depth += 1,
-            ')' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some((&s[from + 1..from + i], from + i + 1));
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-fn halves(s: &str) -> (&str, Option<&str>) {
-    let mut depth = 0;
-    for (i, c) in s.char_indices() {
-        match c {
-            '(' => depth += 1,
-            ')' => depth -= 1,
-            ',' if depth == 0 => return (s[..i].trim(), Some(s[i + 1..].trim())),
-            _ => {}
-        }
-    }
-    (s.trim(), None)
-}
-fn settled(s: &str, known: &BTreeMap<String, String>, deep: u8) -> Result<String, String> {
-    let (mut out, mut rest) = (String::new(), s);
-    while let Some(i) = rest.find("var(") {
-        let Some((inside, end)) = within(rest, i + 3) else { break };
-        let (name, other) = halves(inside);
-        let value = known
-            .get(name)
-            .map(String::as_str)
-            .or(other)
-            .filter(|_| deep < 16)
-            .ok_or_else(|| format!("`{name}` is not known before the page is open, so a letter cannot use it"))?;
-        out += &rest[..i];
-        out += &settled(value, known, deep + 1)?;
-        rest = &rest[end..];
-    }
-    Ok(out + rest)
-}
-fn light(s: &str) -> String {
-    let (mut out, mut rest) = (String::new(), s);
-    while let Some(i) = rest.find("light-dark(") {
-        let Some((inside, end)) = within(rest, i + 10) else { break };
-        out += &rest[..i];
-        out += &light(halves(inside).0);
-        rest = &rest[end..];
-    }
-    out + rest
-}
-fn in_pixels(s: &str) -> String {
-    let (mut out, mut rest) = (String::new(), s);
-    while let Some(i) = rest.find("rem") {
-        let from = rest[..i].rfind(|c: char| !c.is_ascii_digit() && c != '.').map_or(0, |x| x + 1);
-        match rest[from..i].parse::<f64>() {
-            Ok(n) => {
-                out += &rest[..from];
-                out += &format!("{}px", (n * 1600.0).round() / 100.0)
-            }
-            Err(_) => out += &rest[..i + 3],
-        }
-        rest = &rest[i + 3..];
-    }
-    out + rest
 }

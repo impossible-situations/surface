@@ -1,8 +1,9 @@
 use serde_json::json;
 use surface_view::{
     Files, Moment, Ty,
+    ir::Plan,
     kept::{self, Kept, LATER},
-    plan::{self, Plan, Set},
+    plan::{self, Set},
     reader::Reader,
     render::{self, Stopped},
 };

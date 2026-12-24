@@ -102,7 +102,7 @@ pub(crate) fn build(c: &Config, p: &Places, b: &Checked, dev: bool) -> Result<(R
         |k: &str, f: &surface_view::File| b.plans.iter().any(|p| p.islands.contains(k)) || offered.iter().any(|t| f.path.starts_with(t));
     for (n, f) in &b.files.0 {
         let Some(k) = n.strip_suffix(".ts") else { continue };
-        if b.files.text(n).contains("island(\"") && wanted(k, f) {
+        if b.files.island(n) && wanted(k, f) {
             entries.app(k, std::fs::canonicalize(&f.path).map_err(io)?)?;
         }
     }
