@@ -8,15 +8,12 @@ pub use agree::{agree, styles};
 
 use crate::{
     Fault, Files, Pos, Ty,
-    expr::{Expr, Form},
-    fold::{fold, with},
+    expr::{self, Env, Expr, Form, R, fold, on_the_server, subst},
     hint,
     html::{self, At, El, Node},
-    ir::{Ir, Plan, Spot},
+    ir::{Ir, Part, Plan},
     parts::{self, Def},
     reader::Look,
-    syntax::{self, R},
-    types::{Env, on_the_server},
 };
 use join::join;
 use std::{
@@ -271,9 +268,9 @@ impl Comp<'_> {
     fn try_<T>(&mut self, pos: Pos, r: R<T>) -> Option<T> {
         r.map_err(|e| self.fault(pos, "expression", e)).ok()
     }
-    fn spot(&mut self, s: Spot) -> usize {
-        self.p.spots.push((s, self.scope.clone()));
-        self.p.spots.len() - 1
+    fn part(&mut self, p: Part) -> usize {
+        self.p.parts.push((p, self.scope.clone()));
+        self.p.parts.len() - 1
     }
     fn stem(&self) -> String {
         self.file.split('.').next().unwrap().into()
@@ -321,7 +318,7 @@ impl Comp<'_> {
     fn sub(&mut self, e: Expr, a: &Args, pos: Pos) -> Option<Expr> {
         let Some(map) = &a.map else { return Some(e) };
         let mut bad: Option<(String, Option<String>)> = None;
-        let out = with(&e, &mut |p| {
+        let out = subst(&e, &mut |p| {
             if let Some(x) = map.get(&p[0]) {
                 return Some(match x {
                     Expr::Path(q) => Expr::Path(q.iter().chain(&p[1..]).cloned().collect()),
@@ -386,15 +383,25 @@ impl Comp<'_> {
         let l = self.try_(pos, env.live(&e))?;
         self.asks(&e);
         let e = fold(e);
-        self.p.ago |= e.any(|e| match e {
-            Expr::Show(_, Form::Moment(look)) => *look == Look::Ago,
-            Expr::Call(_, m, _) => Look::named(m) == Some(Look::Ago),
-            _ => false,
+        e.walk(&mut |e| {
+            let look = match e {
+                Expr::Show(_, Form::Moment(look)) => Some(*look),
+                Expr::Show(_, Form::Number | Form::Money) => None,
+                Expr::Call(_, m, _) if m == "count" => None,
+                Expr::Call(_, m, _) if let Some(look) = Look::named(m) => Some(look),
+                _ => return,
+            };
+            self.p.reads.extend(match look {
+                Some(Look::Iso) => &[][..],
+                Some(Look::Ago) => &["now"],
+                Some(_) => &["zone", "language"],
+                None => &["language"],
+            })
         });
         Some((e, t, l))
     }
     fn parse(&mut self, s: &str, pos: Pos, env: &Env, a: &Args) -> Option<(Expr, Ty, bool)> {
-        let e = self.try_(pos, syntax::parse(s))?;
+        let e = self.try_(pos, expr::parse(s))?;
         let e = self.sub(e, a, pos)?;
         self.typed(e, pos, env)
     }
@@ -410,7 +417,7 @@ impl Comp<'_> {
                 self.fault(pos, "expression", ("`{` is never closed".into(), None));
                 return None;
             };
-            let e = self.try_(pos, syntax::parse(&rest[i + 1..i + j]))?;
+            let e = self.try_(pos, expr::parse(&rest[i + 1..i + j]))?;
             segs.push(self.sub(e, a, pos)?);
             rest = &rest[i + j + 1..];
         }
@@ -538,7 +545,7 @@ impl Comp<'_> {
         }
         let mut when = None;
         if let Some(at) = e.get("if") {
-            let Some(x) = self.try_(at.pos, syntax::parse(at.val.as_deref().unwrap_or(""))) else { return };
+            let Some(x) = self.try_(at.pos, expr::parse(at.val.as_deref().unwrap_or(""))) else { return };
             let Some(x) = self.sub(x, a, at.pos) else { return };
             if self.try_(at.pos, env.want(&x, &Ty::Bool)).is_none() {
                 return;
@@ -548,7 +555,7 @@ impl Comp<'_> {
                 Expr::Bool(false) => return,
                 Expr::Bool(true) => {}
                 x => {
-                    let id = l.then(|| self.spot(Spot::When(x.clone())));
+                    let id = l.then(|| self.part(Part::When(x.clone())));
                     when = Some((x, id))
                 }
             }
@@ -570,7 +577,7 @@ impl Comp<'_> {
                     ),
                 );
             }
-            let id = live.then(|| self.spot(Spot::Each(x.clone())));
+            let id = live.then(|| self.part(Part::Each(x.clone())));
             if live {
                 self.posts.push((x.clone(), if posts(&e.kids, &format!("{}.", n.trim())) { String::new() } else { n.trim().into() }))
             }

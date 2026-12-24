@@ -1,3 +1,15 @@
+mod fold;
+mod js;
+mod syntax;
+mod types;
+
+pub use fold::{fold, subst};
+pub use js::js;
+pub use syntax::{R, parse, parse_act};
+#[cfg(feature = "check")]
+pub(crate) use types::on_the_server;
+pub use types::{Env, roots};
+
 use crate::{
     Moment, Money, Ty,
     reader::{Look, Reader},
@@ -27,6 +39,15 @@ pub enum Form {
     Moment(Look),
     Link,
     Encoded,
+}
+
+#[derive(Clone, Debug)]
+pub enum Act {
+    Set(Expr, Expr),
+    Push(Expr),
+    Remove(Expr, Expr),
+    Move(Expr, Expr, i64),
+    Own(String, Vec<Expr>),
 }
 
 impl Expr {
@@ -61,7 +82,7 @@ impl Expr {
     }
 }
 
-pub(crate) const OPS: [&str; 18] = ["==", "!=", "<=", ">=", "&&", "||", "<", ">", "!", "?", ":", "+", "-", "(", ")", ".", ",", "="];
+const OPS: [&str; 18] = ["==", "!=", "<=", ">=", "&&", "||", "<", ">", "!", "?", ":", "+", "-", "(", ")", ".", ",", "="];
 fn op<'d, D: serde::Deserializer<'d>>(d: D) -> Result<&'static str, D::Error> {
     let s = <String as serde::Deserialize>::deserialize(d)?;
     OPS.into_iter().find(|o| *o == s).ok_or_else(|| serde::de::Error::custom(format!("`{s}` is not an operator")))

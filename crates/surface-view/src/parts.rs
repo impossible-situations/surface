@@ -4,6 +4,8 @@ use crate::{
 };
 use std::{collections::BTreeMap, rc::Rc};
 
+pub use crate::elements::{TAGS, known, takes};
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Takes {
     Text,

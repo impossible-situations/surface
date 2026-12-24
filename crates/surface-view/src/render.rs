@@ -174,8 +174,8 @@ impl Out<'_> {
         if t.idle {
             attr("data-load", "idle", o)
         }
-        if !t.spots.is_empty() {
-            attr("data-l", &t.spots.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(" "), o)
+        if !t.parts.is_empty() {
+            attr("data-l", &t.parts.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(" "), o)
         }
         for (n, x) in &t.plain {
             attr(n, x.as_deref().unwrap_or(""), o)

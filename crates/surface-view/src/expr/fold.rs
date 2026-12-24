@@ -1,7 +1,7 @@
-use crate::expr::Expr;
+use super::Expr;
 
-pub fn with(e: &Expr, f: &mut dyn FnMut(&[String]) -> Option<Expr>) -> Expr {
-    let mut s = |x: &Expr| Box::new(with(x, f));
+pub fn subst(e: &Expr, f: &mut dyn FnMut(&[String]) -> Option<Expr>) -> Expr {
+    let mut s = |x: &Expr| Box::new(subst(x, f));
     match e {
         Expr::Path(p) => f(p).unwrap_or_else(|| e.clone()),
         Expr::Not(a) => Expr::Not(s(a)),

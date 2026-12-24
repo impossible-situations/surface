@@ -86,7 +86,7 @@ pub const TAGS: &[&str] = &[
     "tspan",
     "defs",
 ];
-pub const ENDS_A_PARAGRAPH: &[&str] = &[
+pub(crate) const ENDS_A_PARAGRAPH: &[&str] = &[
     "address",
     "article",
     "aside",
@@ -120,8 +120,8 @@ pub const ENDS_A_PARAGRAPH: &[&str] = &[
     "table",
     "ul",
 ];
-pub const TOLD: &[&str] = &["aria-label", "aria-description", "aria-valuetext", "title", "placeholder", "alt", "label"];
-pub const LINKS: &[&str] = &["href", "src", "action", "formaction", "from", "draft", "stream"];
+pub(crate) const TOLD: &[&str] = &["aria-label", "aria-description", "aria-valuetext", "title", "placeholder", "alt", "label"];
+pub(crate) const LINKS: &[&str] = &["href", "src", "action", "formaction", "from", "draft", "stream"];
 const SVG: &[&str] = &["svg", "path", "use", "g", "rect", "circle", "line", "polyline", "ellipse", "polygon", "text", "tspan", "defs"];
 const EVERY: &[&str] = &[
     "id",

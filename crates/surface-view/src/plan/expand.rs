@@ -1,13 +1,11 @@
 use super::{Args, Around, Comp, Mode, Picked, Scope, Set, Shared, strip};
 use crate::{
     Pos, Ty, elements,
-    expr::Expr,
-    fold::fold,
+    expr::{Env, Expr, fold},
     hint,
     html::{At, El, Node},
     ir::Ir,
     parts::{Def, Param, Takes},
-    types::Env,
 };
 use std::{collections::HashMap, rc::Rc};
 

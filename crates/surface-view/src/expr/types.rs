@@ -1,10 +1,8 @@
-use crate::{
-    Ty,
-    expr::Expr,
-    hint, near,
-    reader::Look,
+use super::{
+    Expr,
     syntax::{R, err},
 };
+use crate::{Ty, hint, near, reader::Look};
 
 const TEXT_LENGTH: &str = "text has no len() in a view, because Rust counts bytes and the browser counts UTF-16 units";
 const METHODS: &str = "a list has len(), is_empty() and contains(x); text has is_empty() and trim(); a number has count('one', 'many'); \
@@ -20,6 +18,14 @@ fn one_of<'n>(want: &str, have: impl Iterator<Item = &'n String> + Clone, all: &
     hint(want, have.clone()).or_else(|| Some(format!("{all} {}", have.cloned().collect::<Vec<_>>().join(", "))))
 }
 
+pub fn roots(e: &Expr, o: &mut Vec<String>) {
+    e.walk(&mut |e| {
+        if let Expr::Path(p) = e {
+            o.push(p[0].clone())
+        }
+    })
+}
+
 pub struct Env {
     pub names: Vec<(String, Ty, bool)>,
 }
@@ -33,12 +39,8 @@ impl Env {
     }
     pub fn live(&self, e: &Expr) -> R<bool> {
         let mut names = vec![];
-        e.walk(&mut |e| {
-            if let Expr::Path(p) = e {
-                names.push(&p[0])
-            }
-        });
-        let all = names.into_iter().map(|n| self.get(n)).collect::<R<Vec<_>>>()?;
+        roots(e, &mut names);
+        let all = names.iter().map(|n| self.get(n)).collect::<R<Vec<_>>>()?;
         match (all.iter().find(|x| x.2), all.iter().find(|x| !x.2)) {
             (Some(a), Some(b)) => Err((
                 format!("`{}` changes in the browser and `{}` stays on the server", a.0, b.0),

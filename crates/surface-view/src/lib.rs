@@ -5,12 +5,10 @@ mod acts;
 #[cfg(feature = "check")]
 pub mod css;
 #[cfg(feature = "check")]
-pub mod elements;
+mod elements;
 pub mod expr;
 mod fault;
 mod files;
-#[cfg(feature = "check")]
-pub mod fold;
 pub mod form;
 #[cfg(feature = "check")]
 pub mod html;
@@ -25,10 +23,6 @@ pub mod reader;
 pub mod render;
 #[cfg(feature = "check")]
 pub mod script;
-#[cfg(feature = "check")]
-pub mod syntax;
-#[cfg(feature = "check")]
-pub mod types;
 
 pub use fault::*;
 pub use files::*;

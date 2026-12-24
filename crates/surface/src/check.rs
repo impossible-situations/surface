@@ -86,7 +86,7 @@ fn drawn(c: &Config, files: &Files, pages: &[Page]) -> Result<Checked, Vec<Fault
                         Err(f) => bad.push(f),
                     }
                 }
-                if page.shared && p.ago {
+                if page.shared && p.reads.contains("now") {
                     bad.push(Fault::new(
                         &p.file,
                         Pos::START,

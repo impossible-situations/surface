@@ -1,13 +1,10 @@
 use super::{Args, Comp, Island, Mode, Picked, pattern};
 use crate::{
     Fault, Pos, Ty, elements,
-    expr::{self, Expr, Form},
-    fold::fold,
+    expr::{self, Act, Env, Expr, Form, fold, parse_act},
     hint,
     html::{At, El, Node},
-    ir::{Act, Ir, Kind, Spot, Tag},
-    syntax::parse_act,
-    types::Env,
+    ir::{Ir, Kind, Part, Tag},
 };
 
 impl Comp<'_> {
@@ -170,8 +167,8 @@ impl Comp<'_> {
                 if ty == Ty::View {
                     t.kids.push(Ir::Drawn(x))
                 } else if live {
-                    let id = self.spot(Spot::Text(x.clone()));
-                    t.spots.push(id);
+                    let id = self.part(Part::Text(x.clone()));
+                    t.parts.push(id);
                     t.live_text = Some(x)
                 } else {
                     t.kids.push(match x {
@@ -233,15 +230,15 @@ impl Comp<'_> {
             Expr::Str(s) => t.plain.push(("name".into(), Some(s))),
             n => {
                 if l {
-                    let id = self.spot(Spot::Attr("name".into(), n.clone()));
-                    t.spots.push(id)
+                    let id = self.part(Part::Attr("name".into(), n.clone()));
+                    t.parts.push(id)
                 }
                 t.attrs.push(("name".into(), n, l))
             }
         }
         if l {
-            let id = self.spot(Spot::Bind(x.clone(), k));
-            t.spots.push(id)
+            let id = self.part(Part::Bind(x.clone(), k));
+            t.parts.push(id)
         }
         t.bind = Some((x.clone(), k, l));
         (k == Kind::Pick).then_some((x, l))
@@ -398,8 +395,8 @@ impl Comp<'_> {
                     }
                 };
                 if self.try_(pos, ok).is_some() {
-                    let id = self.spot(Spot::On(n[3..].into(), Box::new(act), shape));
-                    t.spots.push(id)
+                    let id = self.part(Part::On(n[3..].into(), Box::new(act), shape));
+                    t.parts.push(id)
                 }
             }
             _ if n.starts_with("on") && n.len() > 2 => self.fault(
@@ -452,8 +449,8 @@ impl Comp<'_> {
             }
             x => {
                 if l {
-                    let id = self.spot(Spot::Attr(out.into(), x.clone()));
-                    t.spots.push(id)
+                    let id = self.part(Part::Attr(out.into(), x.clone()));
+                    t.parts.push(id)
                 }
                 t.attrs.push((out.into(), x, l))
             }

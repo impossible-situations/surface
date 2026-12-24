@@ -1,10 +1,7 @@
-use crate::{
-    expr::{Expr, OPS},
-    ir::Act,
-};
+use super::{Act, Expr, OPS};
 
 pub type R<T> = Result<T, (String, Option<String>)>;
-pub(crate) fn err<T>(t: impl Into<String>) -> R<T> {
+pub(super) fn err<T>(t: impl Into<String>) -> R<T> {
     Err((t.into(), None))
 }
 

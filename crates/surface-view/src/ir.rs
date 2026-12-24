@@ -1,4 +1,7 @@
-use crate::{Fault, Shape, Ty, expr::Expr};
+use crate::{
+    Fault, Shape, Ty,
+    expr::{Act, Expr},
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const VOID: &[&str] = &["input", "br", "hr", "img", "link", "meta", "wbr", "source", "col"];
@@ -23,7 +26,7 @@ pub struct Tag {
     pub when: Option<(Expr, Option<usize>)>,
     pub each: Option<(String, Expr, Option<usize>)>,
     pub live_text: Option<Expr>,
-    pub spots: Vec<usize>,
+    pub parts: Vec<usize>,
     pub kids: Vec<Ir>,
     pub root: Option<Vec<String>>,
     pub islands: Vec<String>,
@@ -39,16 +42,7 @@ pub enum Kind {
     Choice,
 }
 
-#[derive(Clone, Debug)]
-pub enum Act {
-    Set(Expr, Expr),
-    Push(Expr),
-    Remove(Expr, Expr),
-    Move(Expr, Expr, i64),
-    Own(String, Vec<Expr>),
-}
-
-pub enum Spot {
+pub enum Part {
     Text(Expr),
     Attr(String, Expr),
     Bind(Expr, Kind),
@@ -71,7 +65,7 @@ pub struct Plan {
     #[serde(skip)]
     pub file: String,
     #[serde(skip)]
-    pub spots: Vec<(Spot, Vec<String>)>,
+    pub parts: Vec<(Part, Vec<String>)>,
     #[serde(skip)]
     pub live: Vec<(String, Ty)>,
     #[serde(skip)]
@@ -87,7 +81,7 @@ pub struct Plan {
     #[serde(skip)]
     pub sends: Vec<Sends>,
     #[serde(skip)]
-    pub ago: bool,
+    pub reads: BTreeSet<&'static str>,
     #[serde(skip)]
     pub asks: BTreeSet<(String, String)>,
     #[serde(skip)]

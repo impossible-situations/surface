@@ -23,7 +23,7 @@ fn one(n: Ir, out: &mut Vec<Ir>) {
         Ir::El(t) if t.root.is_some() => out.push(Ir::El(t)),
         Ir::El(mut t)
             if t.bind.is_some()
-                || !t.spots.is_empty()
+                || !t.parts.is_empty()
                 || t.live_text.is_some()
                 || t.when.as_ref().is_some_and(|w| w.1.is_some())
                 || t.each.as_ref().is_some_and(|e| e.2.is_some()) =>

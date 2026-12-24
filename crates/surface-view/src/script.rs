@@ -1,21 +1,21 @@
 use crate::{
     Shape, Ty,
-    expr::{Expr, Form},
-    ir::{Act, Kind, Plan, Spot},
+    expr::{Act, js},
+    ir::{Kind, Part, Plan},
 };
 use std::collections::BTreeSet;
 
 pub fn module(p: &Plan) -> String {
     let mut uses: BTreeSet<&str> = ["live"].into();
     let mut rows = vec![];
-    for (spot, scope) in &p.spots {
+    for (spot, scope) in &p.parts {
         let a = scope.join(",");
         let (f, given) = match spot {
-            Spot::Text(e) => ("text", format!("({a})=>{}", js(e))),
-            Spot::Attr(n, e) => ("attr", format!("{n:?},({a})=>{}", js(e))),
-            Spot::When(e) => ("when", format!("({a})=>{}", js(e))),
-            Spot::Each(e) => ("each", format!("({a})=>{}", js(e))),
-            Spot::Bind(e, k) => (
+            Part::Text(e) => ("text", format!("({a})=>{}", js(e))),
+            Part::Attr(n, e) => ("attr", format!("{n:?},({a})=>{}", js(e))),
+            Part::When(e) => ("when", format!("({a})=>{}", js(e))),
+            Part::Each(e) => ("each", format!("({a})=>{}", js(e))),
+            Part::Bind(e, k) => (
                 match k {
                     Kind::Check => "check",
                     Kind::Member => "member",
@@ -25,7 +25,7 @@ pub fn module(p: &Plan) -> String {
                 },
                 format!("({a})=>{0},($,{a})=>{0}=$", js(e)),
             ),
-            Spot::On(event, act, blank) => ("on", format!("{event:?},({a})=>{}", does(act, blank.as_ref(), &mut uses))),
+            Part::On(event, act, blank) => ("on", format!("{event:?},({a})=>{}", does(act, blank.as_ref(), &mut uses))),
         };
         uses.insert(f);
         rows.push(format!("{f}({given})"))
@@ -97,40 +97,5 @@ fn decl(t: &Ty, seen: &mut BTreeSet<String>, o: &mut String) {
             fields.iter().for_each(|f| decl(&f.1, seen, o));
         }
         _ => {}
-    }
-}
-
-pub fn js(e: &Expr) -> String {
-    let q = |s: &str| serde_json::to_string(s).unwrap();
-    match e {
-        Expr::Str(s) => q(s),
-        Expr::Int(n) if *n < 0 => format!("({n})"),
-        Expr::Int(n) => n.to_string(),
-        Expr::Bool(b) => b.to_string(),
-        Expr::Path(p) => p.join("."),
-        Expr::Not(a) => format!("!({})", js(a)),
-        Expr::Cond(a, b, c) => format!("({}?{}:{})", js(a), js(b), js(c)),
-        Expr::Bin(o, a, b) => format!(
-            "({}{}{})",
-            js(a),
-            match *o {
-                "==" => "===",
-                "!=" => "!==",
-                o => o,
-            },
-            js(b)
-        ),
-        Expr::Call(x, m, a) => match m.as_str() {
-            "len" => format!("{}.length", js(x)),
-            "is_empty" => format!("!{}.length", js(x)),
-            "count" => format!("count({},{},{})", js(x), js(&a[0]), js(&a[1])),
-            "at" => format!("({}[{}]??\"\")", js(x), js(&a[0])),
-            "above" => format!("((a,b)=>a.currency===b.currency&&a.minor>b.minor)({},{})", js(x), js(&a[0])),
-            "trim" => format!("trim({})", js(x)),
-            _ => format!("{}.includes({})", js(x), js(&a[0])),
-        },
-        Expr::Concat(v) => format!("\"\"+{}", v.iter().map(js).collect::<Vec<_>>().join("+")),
-        Expr::Show(x, Form::Encoded) => format!("encodeURIComponent({})", js(x)),
-        Expr::As(x, _) | Expr::Show(x, _) => js(x),
     }
 }
