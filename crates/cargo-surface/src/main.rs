@@ -182,16 +182,16 @@ fn mine() -> Vec<PathBuf> {
 }
 
 fn dev(package: Option<&str>, rest: &[String]) -> Result<u8, String> {
-    let mut first = cfg!(target_os = "macos");
+    let mut open = cfg!(target_os = "macos") && std::env::var_os("OPEN").is_none();
     let act: Vec<String> = std::iter::once("dev".to_string()).chain(rest.iter().cloned()).collect();
     loop {
         let before = rust(&mine());
         if cargo(&["build"], package, &[], false)? == 0 {
-            let code = cargo(&["run", "-q"], package, &act, first)?;
-            if i32::from(code) != AGAIN {
+            let code = cargo(&["run", "-q"], package, &act, open)?;
+            if i32::from(code) != AGAIN && rust(&mine()) == before {
                 return Ok(code);
             }
-            first = false;
+            open = false;
         } else {
             println!("waiting for a .rs file to change");
             while rust(&mine()) == before {

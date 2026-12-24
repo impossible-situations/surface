@@ -160,8 +160,12 @@ def main(at):
     dev(at, app, own, keep, env)
 
 
+BROKEN = "\nfn broken( {"
+WAITS = "waiting for a .rs file"
+
+
 def dev(at, app, own, keep, env):
-    env = {**os.environ, **env, "CARGO_TARGET_DIR": str(keep), "CARGO_NET_OFFLINE": "true", "OPEN": ""}
+    env = {**os.environ, **env, "CARGO_TARGET_DIR": str(keep), "CARGO_NET_OFFLINE": "true", "OPEN": "0"}
     env.pop("PUBLIC_HOST", None)
     log = open(at / "dev.txt", "w+")
     s = subprocess.Popen(
@@ -181,7 +185,7 @@ def dev(at, app, own, keep, env):
                 return True
             if s.poll() is not None:
                 return False
-            time.sleep(0.1)
+            time.sleep(0.002)
         return False
 
     try:
@@ -190,10 +194,14 @@ def dev(at, app, own, keep, env):
         was = code.read_text()
         code.write_text(was.replace("on the list already", "here already"))
         check("it compiles again when Rust changes", heard("compiling") and heard("http://", 2), (at / "dev.txt").read_text()[-900:])
-        code.write_text(was + "\nfn broken( {")
-        check("it waits out code that does not compile", heard("waiting for a .rs file"), (at / "dev.txt").read_text()[-900:])
+        code.write_text(was + BROKEN)
+        check("it waits out code that does not compile", heard(WAITS), (at / "dev.txt").read_text()[-900:])
         code.write_text(was)
         check("and goes on once it does", heard("http://", 3), (at / "dev.txt").read_text()[-900:])
+        code.write_text(was + "\n")
+        heard("Finished", 4)
+        code.write_text(was + BROKEN)
+        check("and waits when it is saved between compiling and starting", heard(WAITS, 2), (at / "dev.txt").read_text()[-900:])
     finally:
         os.killpg(s.pid, signal.SIGTERM)
         s.wait()

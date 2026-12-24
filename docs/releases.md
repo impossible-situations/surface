@@ -110,6 +110,7 @@ surface::serve(&surface, surface::listen(4400).await?, app).await?;
 | --- | --- |
 | `HOST`, `PORT` | The address to listen on. Without `HOST` only this machine can reach it |
 | `PUBLIC_HOST` | The names people reach it by over HTTPS, with commas between them |
+| `OPEN` | `1` opens the app in a browser once it listens. `cargo surface dev` sets it on a Mac, and `0` stops that |
 | `SURFACE_PROVE` | Checks every part against one made from nothing. It is not in a program built without `tools` |
 | `SURFACE_BUILD` | The folder to serve, if it is not the app's own |
 | `SURFACE_CLOSE_MS`, `SURFACE_DRAIN_MS` | How long each step of [stopping](#stopping) takes, in milliseconds: 5,000 and 20,000 if not set |

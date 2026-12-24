@@ -33,7 +33,7 @@ pub async fn listen(port: u16) -> io::Result<TcpListener> {
         TcpListener::bind(&at).await.map_err(|e| io::Error::new(e.kind(), format!("{at} is not free ({e}). Set PORT to use another")))?;
     let at = on.local_addr()?;
     println!("http://{at}");
-    if std::env::var_os("OPEN").is_some() {
+    if std::env::var("OPEN").is_ok_and(|open| open == "1") {
         let _ = std::process::Command::new("open").arg(format!("http://{at}")).spawn();
     }
     Ok(on)
