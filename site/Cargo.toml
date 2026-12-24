@@ -17,5 +17,8 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 
+[target.'cfg(target_env = "musl")'.dependencies]
+mimalloc.workspace = true
+
 [lints]
 workspace = true

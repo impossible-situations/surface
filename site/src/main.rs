@@ -6,6 +6,10 @@ mod words;
 
 use surface::Sites;
 
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() {
     Sites::new(env!("CARGO_MANIFEST_DIR"))
         .add("bar", bar::app())

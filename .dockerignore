@@ -1,0 +1,15 @@
+*
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!package.json
+!package-lock.json
+!crates
+!examples
+!site
+!tests/apps
+**/build
+**/node_modules
+**/target
+**/__pycache__
+**/.DS_Store

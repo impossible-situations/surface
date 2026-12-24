@@ -20,6 +20,7 @@ axum = { version = "0.8", features = ["form"] }
 form_urlencoded = "1"
 futures-util = { version = "0.3", default-features = false }
 jiff = { version = "1", default-features = false, features = ["std", "alloc", "tzdb-bundle-always"] }
+mimalloc = { version = "0.1.52", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tokio = "1"
@@ -38,3 +39,9 @@ dbg_macro = "deny"
 
 [profile.dev]
 debug = 0
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
