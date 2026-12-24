@@ -4,6 +4,7 @@ use crate::{
     held::{self, Held},
     reads::{Counts, Mine, Own, Reading, Reads, clock, titled, until},
     release::{Compiled, Release},
+    serve::Window,
     store::{Folder, Store},
 };
 use axum::{
@@ -22,10 +23,12 @@ use std::{
     collections::{BTreeMap, HashMap, HashSet},
     convert::Infallible,
     fmt::Display,
-    future::{Ready, ready},
     path::PathBuf,
     pin::Pin,
-    sync::{Arc, Mutex, OnceLock, RwLock},
+    sync::{
+        Arc, Mutex, OnceLock, RwLock,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 use surface_view::{
@@ -35,10 +38,7 @@ use surface_view::{
     reader::Reader,
     render,
 };
-use tokio::{
-    signal::unix::{SignalKind, signal},
-    sync::watch,
-};
+use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tower::{Layer, Service};
 use tower_http::compression::{
@@ -116,6 +116,8 @@ struct Inner {
     hosts: Vec<String>,
     now: RwLock<Arc<Now>>,
     news: Option<watch::Receiver<News>>,
+    window: Window,
+    draining: AtomicBool,
     stop: CancellationToken,
     held: Held,
     reads: Reads,
@@ -157,7 +159,14 @@ impl Now {
 }
 
 impl Surface {
-    pub(crate) fn new(config: Config, p: &Places, settings: Settings, now: Now, news: Option<watch::Receiver<News>>) -> Surface {
+    pub(crate) fn new(
+        config: Config,
+        p: &Places,
+        settings: Settings,
+        now: Now,
+        news: Option<watch::Receiver<News>>,
+        window: Window,
+    ) -> Surface {
         let changes = settings.changes.unwrap_or_else(Changes::unheard);
         changes.follow();
         // Making everything twice is for tests, so a release has no way to be asked for it.
@@ -180,6 +189,8 @@ impl Surface {
             hosts: settings.hosts,
             now: RwLock::new(Arc::new(now)),
             news,
+            window,
+            draining: AtomicBool::new(false),
             stop: CancellationToken::new(),
             held: Held::new(REMEMBERED, settings.key.as_deref()),
         }))
@@ -187,7 +198,8 @@ impl Surface {
     pub(crate) fn open(settings: Settings, places: &Places, pages: Vec<Page>) -> Result<Surface, String> {
         let b = Compiled::read(&places.build)?;
         b.fits(&pages)?;
-        Ok(Surface::new(b.config, places, settings, Now::new(Release::read(&places.build)?, b.plans, b.texts, b.letters), None))
+        let window = Window::read(|n| std::env::var(n).ok())?;
+        Ok(Surface::new(b.config, places, settings, Now::new(Release::read(&places.build)?, b.plans, b.texts, b.letters), None, window))
     }
 
     /// An app's own pages, with what every page needs around them: this release's files, live pages, compression, security headers, and an `Ask` for each handler. It refuses a POST that did not come from this site's own pages, so an address that others post to goes outside it and has to know its caller some other way.
@@ -246,19 +258,22 @@ impl Surface {
             middleware::from_fn_with_state::<_, _, (State<Surface>, Request)>(self.clone(), guard),
         )
     }
-    pub fn health(&self) -> impl Fn() -> Ready<StatusCode> + Clone + Send + Sync + 'static {
+    /// `/healthz/alive`, and `/healthz/ready`, which answers 503 once the program has been asked to stop.
+    pub fn health(&self) -> Router {
         let s = self.clone();
-        move || ready(if s.0.stop.is_cancelled() { StatusCode::SERVICE_UNAVAILABLE } else { StatusCode::OK })
+        let ready = async move || if s.draining() { StatusCode::SERVICE_UNAVAILABLE } else { StatusCode::OK };
+        Router::new().route("/healthz/alive", get(StatusCode::OK)).route("/healthz/ready", get(ready))
     }
-    /// Waits for SIGTERM, then ends the streams so their pages move to another server. Give it to `with_graceful_shutdown`.
-    pub fn stopping(&self) -> impl Future<Output = ()> + Send + 'static {
-        let s = self.clone();
-        async move {
-            signal(SignalKind::terminate()).expect("listening for SIGTERM").recv().await;
-            s.stop()
-        }
+    pub(crate) fn window(&self) -> Window {
+        self.0.window
     }
-    pub fn stop(&self) {
+    pub(crate) fn draining(&self) -> bool {
+        self.0.draining.load(Ordering::Relaxed)
+    }
+    pub(crate) fn drain(&self) {
+        self.0.draining.store(true, Ordering::Relaxed)
+    }
+    pub(crate) fn stop(&self) {
         self.0.stop.cancel()
     }
     pub async fn stopped(&self) {
@@ -1125,7 +1140,7 @@ async fn sheet(State(s): State<Surface>) -> Response {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use tower::ServiceExt;
 
@@ -1144,7 +1159,7 @@ mod tests {
         assert_eq!(Format::Page.on("/a"), "/a");
     }
 
-    fn surface() -> Surface {
+    pub(crate) fn surface() -> Surface {
         let config = serde_json::from_value(serde_json::json!({"sources": [], "modules": {"always": [], "wanted": []}, "reader": {"language": "en-AU", "zone": "UTC", "follow": false}})).unwrap();
         Surface::new(
             config,
@@ -1152,6 +1167,7 @@ mod tests {
             Settings::new(".").hosts(["app.test"]),
             Now::new(Release { id: "r".into(), ..Default::default() }, vec![], vec![], BTreeMap::new()),
             None,
+            Window::DEV,
         )
     }
     async fn asks(app: &Router, method: &str, address: &str, heads: &[(&str, &str)]) -> (StatusCode, HeaderMap, String) {
@@ -1181,8 +1197,7 @@ mod tests {
             Router::new()
                 .route("/hook", axum::routing::post(async || "heard"))
                 .route("/bare", get(async |_: Ask| ""))
-                .route("/bare/fails", get(failed))
-                .route("/healthz", get(s.health())),
+                .route("/bare/fails", get(failed)),
         )
     }
 
@@ -1210,14 +1225,6 @@ mod tests {
             let (status, _, said) = asks(&app(), "GET", at, &[]).await;
             assert_eq!((status, said.as_str()), (StatusCode::INTERNAL_SERVER_ERROR, BARE));
         }
-    }
-    #[tokio::test]
-    async fn a_stopping_server_says_it_is_not_well() {
-        let s = surface();
-        assert_eq!(s.health()().await, StatusCode::OK);
-        s.stop();
-        assert_eq!(s.health()().await, StatusCode::SERVICE_UNAVAILABLE);
-        s.stopped().await;
     }
     #[test]
     fn a_policy_names_only_hosts_the_app_knows() {

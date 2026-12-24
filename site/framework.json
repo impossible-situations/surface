@@ -179,7 +179,7 @@
       "    .route(\"/services\", get(services))",
       "    .route(\"/services/{id}/pause\", post(pause))",
       "    .with_state(world);",
-      "let app = surface.around(pages).route(\"/healthz\", get(surface.health()));",
+      "let app = surface.around(pages).merge(surface.health());",
       "",
       "surface::serve(&surface, surface::listen(4401).await?, app).await?;"
     ]

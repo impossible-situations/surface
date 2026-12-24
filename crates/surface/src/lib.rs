@@ -26,6 +26,7 @@ mod remembers;
 #[cfg(feature = "tools")]
 #[doc(hidden)]
 pub mod scripts;
+mod serve;
 mod show;
 mod sites;
 pub mod store;
@@ -34,11 +35,12 @@ pub mod theme;
 pub mod upload;
 
 pub use changes::Changes;
-pub use cli::{listen, run, serve, start};
+pub use cli::{listen, run, start};
 pub use feed::Feed;
 pub use http::{Ask, At, Patch, Surface, later, take};
 pub use letter::Letter;
 pub use pages::{Drawn, Page, page};
+pub use serve::serve;
 pub use show::{Pieces, Show};
 pub use sites::{Frame, Sites};
 pub use upload::Upload;
@@ -55,9 +57,9 @@ use surface_view::Fault;
 
 /// The names of fields that a view takes from data, by the view that draws them. `*` stands for a part that differs from one to the next.
 pub type Fields = BTreeMap<&'static str, Vec<String>>;
+pub type ReadForms = fn() -> Result<Fields, Vec<Fault>>;
 
 /// What an app decides about itself. `home` holds `surface.json`, and every path in it is read from there.
-pub type ReadForms = fn() -> Result<Fields, Vec<Fault>>;
 #[derive(Clone)]
 pub struct Settings {
     pub(crate) home: &'static str,

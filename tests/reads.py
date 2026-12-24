@@ -14,7 +14,7 @@ class Server:
         self.port=port; self.log=tempfile.TemporaryFile('w+')
         self.run=subprocess.Popen([BIN/app,'serve'],stdout=self.log,stderr=self.log,env={**os.environ,'PORT':str(port),**env}); atexit.register(self.stop)
         for _ in range(100):
-            try: c=http.client.HTTPConnection('127.0.0.1',port,timeout=2); c.request('GET','/healthz'); c.getresponse().read(); return
+            try: c=http.client.HTTPConnection('127.0.0.1',port,timeout=2); c.request('GET','/healthz/ready'); c.getresponse().read(); return
             except OSError: time.sleep(.05)
         sys.exit(f'{app} did not start: {self.said()}')
     def said(self): self.log.seek(0); return self.log.read()

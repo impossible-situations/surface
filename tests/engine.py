@@ -4,6 +4,7 @@ from pathlib import Path
 NAME=os.environ.get('BROWSER','chrome')
 # How many browsers a suite opens at once.
 MANY=int(os.environ.get('MANY',6 if NAME=='chrome' else 3))
+os.environ.setdefault('SURFACE_CLOSE_MS','0')
 PORTS={'chrome':0,'webkit':3000,'firefox':2000}[NAME]
 
 def launch(p):

@@ -3,6 +3,7 @@ use crate::{
     build::build,
     check::{self, list},
     http::{News, Now, Surface},
+    serve::Window,
 };
 use std::{
     collections::BTreeMap,
@@ -83,7 +84,7 @@ pub(crate) fn run(settings: Settings, pages: Vec<Page>, mut p: Places) -> Result
     let start = now();
     let (tell, news) = watch::channel(News { at: start, full: start, css: first.release.files["app.css"].clone(), faults: String::new() });
     let forms = settings.forms;
-    let s = Surface::new(p.config()?, &p, settings, first, Some(news));
+    let s = Surface::new(p.config()?, &p, settings, first, Some(news), Window::DEV);
     let live = s.clone();
     std::thread::spawn(move || {
         loop {

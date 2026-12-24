@@ -2,6 +2,7 @@ use crate::{
     App, Page, Places, Settings,
     http::Surface,
     release::{self, Compiled, Release},
+    serve::serve,
     store::Folder,
 };
 #[cfg(feature = "tools")]
@@ -12,10 +13,7 @@ use crate::{
     dev, guide,
     theme::{Offer, Theme, folder},
 };
-use std::{
-    io,
-    time::{Duration, Instant},
-};
+use std::{io, time::Instant};
 #[cfg(feature = "tools")]
 use surface_view::{parts, plan::Set};
 use tokio::net::TcpListener;
@@ -42,9 +40,6 @@ pub async fn listen(port: u16) -> io::Result<TcpListener> {
     Ok(on)
 }
 
-/// What is under way has this long to finish once the server is asked to stop.
-const LAST: Duration = Duration::from_secs(20);
-
 #[tokio::main]
 pub async fn run(app: App) {
     let Some(s) = start(app.settings, app.pages).await else { return };
@@ -52,29 +47,12 @@ pub async fn run(app: App) {
         eprintln!("{e}");
         std::process::exit(1)
     });
-    let pages = (app.routes)(s.clone()).route("/healthz", axum::routing::get(s.health())).merge(app.alone.unwrap_or_default());
+    let pages = (app.routes)(s.clone()).merge(s.health()).merge(app.alone.unwrap_or_default());
     let all = s.around(pages).merge(app.outside.unwrap_or_default());
     if let Err(e) = serve(&s, on, all).await {
         eprintln!("{e}");
         std::process::exit(1)
     }
-}
-
-/// Serves until SIGTERM. Streams end at once so their pages move to another server, and what is under way has a moment to finish.
-pub async fn serve(s: &Surface, on: TcpListener, all: axum::Router) -> io::Result<()> {
-    together(std::slice::from_ref(s), on, all).await
-}
-pub(crate) async fn together(every: &[Surface], on: TcpListener, all: axum::Router) -> io::Result<()> {
-    let (first, rest) = (every[0].clone(), every.to_vec());
-    let late = async {
-        first.stopped().await;
-        tokio::time::sleep(LAST).await
-    };
-    let stopping = async move {
-        rest[0].stopping().await;
-        rest.iter().for_each(Surface::stop)
-    };
-    tokio::select! { r = axum::serve(on, all).with_graceful_shutdown(stopping) => r, _ = late => Ok(()) }
 }
 
 pub(crate) async fn go(settings: Settings, pages: Vec<Page>, act: &str) -> Result<Option<Surface>, String> {

@@ -1,9 +1,10 @@
 use crate::{
     App, Ask, Places, Surface,
-    cli::{listen, together, within},
+    cli::{listen, within},
     http::files,
+    serve::together,
 };
-use axum::{Router, http::StatusCode, routing::get};
+use axum::Router;
 use std::{path::PathBuf, sync::Arc};
 
 /// What an outer program puts around every page of a site, before the page's own markup.
@@ -13,9 +14,9 @@ pub struct Frame {
     pub body: String,
 }
 
-/// Several apps served as one, each with its own views, styles, scripts and releases. An address belongs to one of them.
 type MakeFrame = Box<dyn FnOnce(&[(&'static str, Surface)]) -> crate::Framing>;
 
+/// Several apps served as one, each with its own views, styles, scripts and releases. An address belongs to one of them.
 pub struct Sites {
     home: &'static str,
     all: Vec<(&'static str, App)>,
@@ -86,15 +87,7 @@ impl Sites {
             let _ = framing.set(f(&named));
         }
         let every: Vec<Surface> = named.into_iter().map(|n| n.1).collect();
-        let well = every.clone();
-        let health = get(move || async move {
-            let mut all = StatusCode::OK;
-            for s in &well {
-                all = all.max(s.health()().await)
-            }
-            all
-        });
-        let all = ready.into_iter().fold(files(every.clone()).route("/healthz", health), |all: Router, (_, s, routes, outside)| {
+        let all = ready.into_iter().fold(files(every.clone()).merge(every[0].health()), |all: Router, (_, s, routes, outside)| {
             all.merge(s.around(routes(s.clone()))).merge(outside.unwrap_or_default())
         });
         let on = listen(port).await.map_err(|e| e.to_string())?;

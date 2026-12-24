@@ -87,7 +87,7 @@ A program that has more to it puts the same pieces together itself:
 let settings = Settings::new(env!("CARGO_MANIFEST_DIR")).hosts(hosts).store(bucket).changes(changes).key(secret);
 let Some(surface) = surface::start(settings, models::views()).await else { return Ok(()) };
 let pages = surface.around(pages().with_state(state));
-let app = Router::new().merge(pages).merge(session()).route("/healthz", get(surface.health()));
+let app = Router::new().merge(pages).merge(session()).merge(surface.health());
 surface::serve(&surface, surface::listen(4400).await?, app).await?;
 ```
 
@@ -95,8 +95,8 @@ surface::serve(&surface, surface::listen(4400).await?, app).await?;
 | --- | --- |
 | `surface::start` | Runs the command the program was given. `serve` and `dev` hand back a surface to serve, and every other command is done when it returns `None` |
 | `surface.around(pages)` | Adds this release's files, older ones from the store, and live pages. Gives handlers their `Ask`, reads `_format`, sets the security headers, compresses, and refuses a POST from anywhere but this site's own pages |
-| `surface.health()` | Answers 200, and 503 once the program has been asked to stop |
-| `surface::serve` | Serves until SIGTERM. Then it ends the streams, so their pages connect to another copy, and gives what is under way 20 seconds |
+| `surface.health()` | Adds `/healthz/alive`, and `/healthz/ready`, which answers 503 once the program has been asked to stop |
+| `surface::serve` | Serves until SIGTERM or Ctrl-C, then stops as [Stopping](#stopping) says |
 | `surface::listen` | Listens on `HOST` and `PORT`. An app can bind its own listener instead |
 
 - An address goes outside `around` when something else posts to it, such as a webhook, a JSON API or a browser acting by itself. It then has to know its caller some other way, and gets none of those headers.
@@ -112,8 +112,19 @@ surface::serve(&surface, surface::listen(4400).await?, app).await?;
 | `PUBLIC_HOST` | The names people reach it by over HTTPS, with commas between them |
 | `SURFACE_PROVE` | Checks every part against one made from nothing. It is not in a program built without `tools` |
 | `SURFACE_BUILD` | The folder to serve, if it is not the app's own |
+| `SURFACE_CLOSE_MS`, `SURFACE_DRAIN_MS` | How long each step of [stopping](#stopping) takes, in milliseconds: 5,000 and 20,000 if not set |
 
 Run `publish` once for each release, before any copy of it starts. It keeps trying for a few seconds when the store does not answer. If every copy ran it, none could start or go back to an older release while the store was down.
+
+## Stopping
+
+A program that is asked to stop leaves in three steps, so a balancer can move people to another copy first:
+
+1. `/healthz/ready` answers 503, and every other address still works. Each answer closes its connection.
+2. After `SURFACE_CLOSE_MS`, it takes no more connections and ends the streams. Their pages connect again, to another copy.
+3. What is under way has `SURFACE_DRAIN_MS` to finish. The program then exits, and says so if something was cut off.
+
+Give the first step longer than the balancer takes to notice, and let the platform wait longer than both together before it kills the program. `/healthz/alive` answers 200 throughout, so a stopping program is not restarted. The dev server skips the first step.
 
 ## When a session ends
 

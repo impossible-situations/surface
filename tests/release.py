@@ -1,5 +1,5 @@
 """Release checks. `python3 tests/release.py` publishes one release, leaves pages open, puts the next one in its place and carries on."""
-import json,os,shutil,subprocess,sys,tempfile,urllib.request,urllib.error
+import json,os,shutil,signal,subprocess,sys,tempfile,time,urllib.request,urllib.error
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 from engine import PORTS,copied,launch,result
@@ -51,8 +51,14 @@ def main(at):
         kept=at/'store/assets'; kept.rename(at/'away'); kept.write_text(''); s,h=status(f'/assets/{old}'); s2,_=status(f'/assets/{now}'); check('when the store is down, its files say so and this release still works',(s,s2)==(502,200),str((s,s2))); kept.unlink(); (at/'away').rename(kept)
         r=surface('publish',at,'c'); check('a release that drops a field open pages send is refused',r.returncode==1 and '/client no longer takes `name`' in r.stderr,r.stdout+r.stderr)
         cfg=at/'source/c/tests/apps/workbench/surface.json'; cfg.write_text(cfg.read_text().replace('"accepts": []','"accepts": ["/client no longer takes `name`"]')); surface('build',at,'c'); r=surface('publish',at,'c'); check('unless the change is accepted in writing',r.returncode==0,r.stderr)
-        s,h=status('/healthz'); check('it says it is well',s==200); check('every answer carries the headers that protect it',all(h.get(k) for k in ('referrer-policy','cross-origin-opener-policy','cross-origin-resource-policy','permissions-policy')) and 'strict-transport-security' not in h,str(h))
-        server.terminate(); server.wait(); check('asked to stop, it leaves in good order',server.returncode==0,server.returncode); b.close()
+        s,h=status('/healthz/ready'); check('it says it is well',s==200); check('every answer carries the headers that protect it',all(h.get(k) for k in ('referrer-policy','cross-origin-opener-policy','cross-origin-resource-policy','permissions-policy')) and 'strict-transport-security' not in h,str(h))
+        server.terminate(); server.wait(); os.environ['SURFACE_CLOSE_MS']='5s'
+        r=surface('serve',at,'b'); check('a time it cannot read stops it before it listens',r.returncode==1 and 'http' not in r.stdout and 'SURFACE_CLOSE_MS' in r.stderr,r.stdout+r.stderr); os.environ['SURFACE_CLOSE_MS']='1500'
+        for name,ask in (('SIGTERM',signal.SIGTERM),('Ctrl-C',signal.SIGINT)):
+            server=serve(at,'b'); status('/healthz/ready'); server.send_signal(ask); time.sleep(.3); s,h=status('/healthz/ready'); s2,_=status('/healthz/alive'); s3,_=status('/parts')
+            check(f'asked to stop with {name}, it says so and still answers',(s,s2,s3)==(503,200,200) and h.get('connection')=='close',str((s,s2,s3,h)))
+            check('and then leaves in good order',server.wait(10)==0,server.returncode)
+        b.close()
 
 if __name__=='__main__':
     with tempfile.TemporaryDirectory() as t: main(Path(t))
