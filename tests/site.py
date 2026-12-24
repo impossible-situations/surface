@@ -65,11 +65,11 @@ def use(b):
 def kit(b,person):
     q=person('/',viewport={'width':1280,'height':800}); tall=lambda: q.evaluate("document.querySelector('day-pick').getBoundingClientRect().height"); q.wait_for_timeout(1000)
     got=q.evaluate("performance.getEntriesByType('resource').some(e=>e.name.includes('/day-pick'))"); was=tall(); q.locator('day-pick').scroll_into_view_if_needed() if was else None; q.wait_for_selector('day-pick button[value]'); check('the calendar loads when it is scrolled to',not got); check('and the page does not jump for it',abs(tall()-was)<1,(was,tall()))
-    q=person('/kit'); box=q.locator('textarea[name=source]'); good=box.input_value(); tried=q.locator('#tried')
+    q=person('/kit'); box=q.locator('textarea[name=source]'); good=box.input_value(); tried=q.locator('#tried'); check('the first example was checked before anyone came','Checked and drawn' not in tried.inner_text() and 'The Tide Tables' in tried.inner_text(),tried.inner_text())
     def put(text): box.fill(text)
     put(good.replace('tone="good"','tone="purple"')); q.wait_for_selector('#tried[data-wrong=true]'); check('a tone that is not there is refused, with its line',"purple" in tried.inner_text() and 'Line 4' in tried.inner_text(),tried.inner_text())
     put(good.replace('<Switch','<Swich').replace('</Switch','</Swich')); q.wait_for_selector('#tried >> text=Swich'); check('a misspelt component is refused with a guess','Switch' in tried.inner_text(),tried.inner_text())
-    put(good.replace('The Tide Tables','Snow Diaries')); q.wait_for_selector('#tried h3 >> text=Snow Diaries'); check('a change that holds is drawn',tried.get_attribute('data-wrong')=='false')
+    put(good.replace('The Tide Tables','Snow Diaries')); q.wait_for_selector('#tried h3 >> text=Snow Diaries'); check('a change that holds is checked and drawn',tried.get_attribute('data-wrong')=='false' and 'Checked and drawn' in tried.inner_text(),tried.inner_text())
     tried.locator('text=Borrow').first.click(); q.wait_for_selector('#tried dialog[open]'); q.keyboard.press('Escape'); tried.locator('[aria-label=More]').click(); q.wait_for_function("()=>document.querySelector('#tried [name=copies]').value==='2'"); check('and what was drawn works',True)
     check('it has its icons',q.evaluate("async()=>{const u=[...document.querySelectorAll('#tried use')].map(x=>x.getAttribute('href'));const t=await(await fetch(u[0].split('#')[0])).text();return u.length>0&&u.every(x=>t.includes(`id=\"${x.split('#')[1]}\"`))}"))
     put('<b onclick="x()">a</b><script>x()</script>'); q.wait_for_selector('#tried[data-wrong=true]'); check('a script is refused','<script' not in q.evaluate("document.getElementById('tried').innerHTML"))

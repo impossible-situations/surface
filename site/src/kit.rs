@@ -49,7 +49,7 @@ model! {
 
 const GROUPS: [&str; 7] = ["Buttons and menus", "Fields", "Choices", "Over the page", "Lists and records", "Status and messages", "Layout"];
 const SKILL: &str = include_str!("../../crates/cargo-surface/skill/kit/SKILL.md");
-const MIXED: &str = include_str!("../kit/mixed.html");
+const MIXED: &str = include_str!("../kit/app/pages/components/mixed-example.view.html");
 const MOST: usize = 12_000;
 const SHOWN: usize = 4;
 
@@ -106,6 +106,11 @@ fn tried(ask: &Ask, source: &str) -> Tried {
     }
 }
 
+/// An example that was checked as the site was built, so only what a visitor writes is checked while they wait.
+fn ready(ask: &Ask, name: &str) -> Tried {
+    Tried { shown: ask.view(name, &Given::default()), ..Tried::default() }
+}
+
 fn named(title: &str, about: &str) -> Document {
     Document {
         title: format!("{title} · Surface"),
@@ -127,8 +132,9 @@ fn kit(ask: &Ask, source: Option<String>) -> Response {
         return ask.markdown(index());
     }
     let shared = source.is_none();
+    let tried = source.as_ref().map_or_else(|| ready(ask, "mixed-example"), |s| tried(ask, s));
     let source = source.unwrap_or(MIXED.trim_end().into());
-    let shown = KitPage { count: ALL.len() as u32, groups: groups(""), tried: tried(ask, &source), source };
+    let shown = KitPage { count: ALL.len() as u32, groups: groups(""), tried, source };
     let d = named("Kit", "Every component in the kit: what it is for, what it takes and an example to change.");
     ask.page(&[("main", ask.view("components", &shown))], Document { shared, ..d })
 }
@@ -142,7 +148,7 @@ fn one(ask: &Ask, stem: &str, source: Option<String>) -> Response {
     let tried = match &source {
         _ if g.fills => Tried::default(),
         Some(s) => tried(ask, s),
-        None => Tried { shown: ask.view(&format!("{stem}-example"), &Given::default()), ..Tried::default() },
+        None => ready(ask, &format!("{stem}-example")),
     };
     let shown = ComponentPage {
         name: g.name.clone(),
@@ -266,6 +272,7 @@ pub fn app() -> App {
         page::<Loan>("try-loan"),
         page::<Rest>("try-rest"),
         page::<Said>("try-arrived"),
+        page::<Given>("mixed-example"),
     ];
     // A page's name has to last as long as the program, and these are read once as it starts.
     views.extend(ALL.iter().map(|g| page::<Given>(format!("{}-example", g.stem).leak())));
