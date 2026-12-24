@@ -13,6 +13,7 @@ A page framework for Rust services: it checks HTML views against typed data when
 - Writing views and handlers: the `surface` skill, which every new app gets as its `AGENTS.md`
 - Choosing, changing and writing a component: the `surface-kit` skill
 - Guides: `docs/components.md`, `docs/forms.md`, `docs/data.md`, `docs/pages.md`, `docs/releases.md` and `docs/wire.md`
+- The mark, its motion, its colours and its typeface: `docs/brand.md`
 
 ```
 surface/
@@ -22,8 +23,8 @@ surface/
   Dockerfile               static musl builds of the site and the example, each on scratch
   .agents/skills/          overview · prose-sweep · pull-request · surface · surface-kit (.claude/skills links here)
   .github/workflows/       check · release
-  docs/                    comments · components · data · development · forms · orchestration ·
-                           pages · releases · wire · writing
+  docs/                    brand · comments · components · data · development · forms · orchestration ·
+                           pages · releases · wire · writing; brand/ has the mark's files and the brand book
   crates/
     surface/               the server, the build, the checker's commands; runtime/ is the browser's side
     surface-view/          the view language
@@ -36,7 +37,7 @@ surface/
   site/                    the public site, and the bar over every example
   tests/                   the suites; apps/ has pressure and workbench, two apps made to be tested
   measures/                scripts that print sizes, speeds and memory
-  tools/                   cut-font.py · stamp.py
+  tools/                   cut-font.py · draw-brand.py · stamp.py
 ```
 
 ## Commands
