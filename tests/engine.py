@@ -7,7 +7,7 @@ PORTS={'chrome':0,'webkit':3000,'firefox':2000}[NAME]
 
 def launch(p):
     if NAME=='chrome': return p.chromium.launch(channel='chrome')
-    if NAME=='firefox': return p.firefox.launch(channel='moz-firefox')
+    if NAME=='firefox': return p.firefox.launch(channel='moz-firefox',executable_path=shutil.which('firefox'))
     if Path(p.webkit.executable_path).exists(): return p.webkit.launch()
     kept=sorted(Path(p.webkit.executable_path).parent.parent.glob('webkit-*/pw_run.sh'))
     return p.webkit.launch(executable_path=kept[-1]) if kept else p.webkit.launch()
@@ -19,7 +19,6 @@ _UNTRIED={'firefox':{
     'less motion means none',
     'on a touch screen the first tap finds its module already there',
     'fields on a touch screen are large enough that Safari does not zoom',
-    'with no script a draft is a page',
     'with no script the form posts and the refusal renders'}}.get(NAME,set())
 
 def result(name,passed,detail=''):

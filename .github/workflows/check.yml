@@ -73,7 +73,7 @@ jobs:
 
   suites:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 25
     permissions:
       contents: read
     strategy:

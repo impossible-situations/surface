@@ -134,7 +134,9 @@ def stock(d):
     for x in (q,bo): x.evaluate("n=>{for(let i=0;i<n;i++)document.querySelector(\"#goods [data-key='3'] button\").click()}",3)
     d.settle(q); q.wait_for_timeout(1200); a,b=q.evaluate(LEFT,3),bo.evaluate(LEFT,3); check('two people pressing at once agree on what is left',a==b and int(a)<40,(a,b))
     if NAME!='firefox':
-        c=d.person('cy',java_script_enabled=False); c.goto(f'{d.B}/stock'); c.click("#goods [data-key='4'] button"); c.wait_for_load_state(); check('with no script a take is a page','/stock' in c.url and 'Enamel' not in c.inner_text('#picked') and 'Oak board' in c.inner_text('#picked') and '39' in c.inner_text("#goods [data-key='4']"),c.url)
+        c=d.person('cy',java_script_enabled=False); c.goto(f'{d.B}/stock')
+        with c.expect_navigation(): c.click("#goods [data-key='4'] button")
+        check('with no script a take is a page','/stock' in c.url and 'Enamel' not in c.inner_text('#picked') and 'Oak board' in c.inner_text('#picked') and '39' in c.inner_text("#goods [data-key='4']"),c.url)
 
 def ledger(d):
     q=d.person(); n=lambda: q.locator('#entries li').count(); wait=q.wait_for_timeout; many=lambda k,t=5000: q.wait_for_function("k=>document.querySelectorAll('#entries li').length>=k",arg=k,timeout=t); got="()=>!!document.querySelector('#totals:not(:has(.late_coming)) dl')"
@@ -156,7 +158,9 @@ def ledger(d):
     d.chaos(); q.goto(f'{d.B}/ledger?shown=2000'); q.evaluate(low); wait(300); end=q.locator('#entries-more a'); check('a list stops growing, and goes on as a page',n()==2000,n()); last=q.evaluate(ROWS)[-1]; end.click(); q.wait_for_url('**begin=*'); wait(300); check('which starts where it left off',q.evaluate(ROWS)[0]==last-1,(last,q.evaluate(ROWS)[:1]))
 
     if NAME=='firefox': return
-    c=d.b.new_context(java_script_enabled=False); q=c.new_page(); q.goto(f'{d.B}/ledger'); q.click('text=Show more'); check('with no script there is a link to more',q.locator('#entries li').count()==200 and 'shown=200' in q.url,q.url); check('and no placeholder that never goes away',not q.locator('#totals .late_coming').is_visible()); q.click('#totals noscript a'); check('and one to the slow part','1,000,000 entries' in q.inner_text('#totals'))
+    c=d.b.new_context(java_script_enabled=False); q=c.new_page(); q.goto(f'{d.B}/ledger')
+    with q.expect_navigation(): q.click('text=Show more')
+    check('with no script there is a link to more',q.locator('#entries li').count()==200 and 'shown=200' in q.url,q.url); check('and no placeholder that never goes away',not q.locator('#totals .late_coming').is_visible()); q.click('#totals noscript a'); check('and one to the slow part','1,000,000 entries' in q.inner_text('#totals'))
 
 def dates(d):
     q=d.person(); wait=q.wait_for_timeout; day=lambda x: q.locator(f'day-pick button[value="{x}"]'); on=lambda: q.evaluate("()=>document.activeElement.value"); ends=lambda: [q.input_value('[name=from]'),q.input_value('[name=to]')]; picked=lambda: q.locator('day-pick td[aria-selected=true]').count()
@@ -172,9 +176,8 @@ def dates(d):
 
 SECTIONS={'ledger':ledger,'dates':dates,'board':board,'crowd':crowd,'thread':thread,'desk':desk,'table':table,'shop':shop,'stock':stock}
 def one(name,port):
-    server=start(port)
     with sync_playwright() as p:
-        b=launch(p); d=Desk(b,port); d.server=server; t=time.time()
+        b=launch(p); d=Desk(b,port); d.server=start(port); t=time.time()
         try: SECTIONS[name](d); check(f'no page error in {name}',not d.errs,d.errs[:3])
         finally: b.close(); d.server.terminate()
         print(f'{name} {time.time()-t:.0f} s')

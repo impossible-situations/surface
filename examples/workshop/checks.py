@@ -30,7 +30,9 @@ def run(b):
     q.goto(f'{B}/jobs/j2'); q.wait_for_timeout(300); answer(q); q.keyboard.press('Tab'); q.wait_for_function("()=>!document.querySelector('.stage_bar [formaction]').disabled"); check('it can be finished once everything needed is answered',said('all')=='7',said('all'))
     q.click('.stage_bar [formaction]'); q.wait_for_selector('#complete[open]'); q.click('#complete >> text=Stay here'); shut=q.is_disabled('[name="treatment.pieces"]'); q.click('button[name=unlock][value=treatment]'); q.wait_for_function("()=>!document.querySelector('[name=\"treatment.pieces\"]').matches(':disabled')"); typed(q,'[name="treatment.pieces"]','9'); q.keyboard.press('Tab'); q.wait_for_timeout(300); q.click('button[name=lock]'); q.wait_for_selector('button[name=unlock][value=treatment]'); check('a finished job is locked, opens for changes, and goes back to what was sent',shut and q.input_value('[name="treatment.pieces"]')=='3')
     if NAME!='firefox':
-        n=person(java_script_enabled=False); n.goto(f'{B}/jobs/j3'); n.fill('[name="treatment.pieces"]','5'); n.click('text=Add a step'); check('with no script the form is a page like any other',n.input_value('[name="treatment.pieces"]')=='5' and n.locator('text=Step 2').count()==1,n.url)
+        n=person(java_script_enabled=False); n.goto(f'{B}/jobs/j3'); n.fill('[name="treatment.pieces"]','5')
+        with n.expect_navigation(): n.click('text=Add a step')
+        check('with no script the form is a page like any other',n.input_value('[name="treatment.pieces"]')=='5' and n.locator('text=Step 2').count()==1,n.url)
     broad=[]; p=person()
     for w in (320,390,820,1280):
         p.set_viewport_size({'width':w,'height':800})
