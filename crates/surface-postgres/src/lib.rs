@@ -2,7 +2,7 @@ use futures_util::{future::poll_fn, pin_mut};
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicI32, Ordering::Relaxed},
     },
     time::Duration,
 };
@@ -12,7 +12,7 @@ use tokio::{
     time::{Instant, sleep_until, timeout_at},
 };
 use tokio_postgres::{
-    AsyncMessage, Client, Config, Error, NoTls, Socket,
+    AsyncMessage, Client, Config, Error, NoTls, Socket, Statement,
     tls::{MakeTlsConnect, TlsConnect},
 };
 
@@ -22,10 +22,13 @@ const NEXT: &str = "with now as materialized (select pg_current_snapshot() s)
 select o.born, pg_snapshot_xmin(s)::text, pg_snapshot_xmax(s)::text, o.floor::text, c.at::text, c.topic, exists (select from surface_changes w where w.at >= pg_snapshot_xmin(s))
 from now cross join surface_order o left join surface_changes c on o.born = $1 and c.at >= $2::text::xid8 and c.at < pg_snapshot_xmin(s)";
 
+const SOON: Duration = Duration::from_millis(20);
+const GATHER: Duration = Duration::from_millis(2);
+
 struct Line {
     client: Client,
     bell: Arc<Notify>,
-    next: tokio_postgres::Statement,
+    next: Statement,
 }
 
 pub struct Postgres<T = NoTls> {
@@ -49,7 +52,7 @@ impl<T: MakeTlsConnect<Socket, Stream: Send, TlsConnect: Send + TlsConnect<Socke
         }
         let (client, on) = self.config.connect(self.tls.clone()).await?;
         let bell = Arc::new(Notify::new());
-        let (rung, own) = (bell.clone(), Arc::new(std::sync::atomic::AtomicI32::new(0)));
+        let (rung, own) = (bell.clone(), Arc::new(AtomicI32::new(0)));
         let mine = own.clone();
         tokio::spawn(async move {
             pin_mut!(on);
@@ -102,9 +105,6 @@ impl<T: MakeTlsConnect<Socket, Stream: Send, TlsConnect: Send + TlsConnect<Socke
         }
     }
 }
-const SOON: Duration = Duration::from_millis(20);
-const GATHER: Duration = Duration::from_millis(2);
-
 impl<T: MakeTlsConnect<Socket, Stream: Send, TlsConnect: Send + TlsConnect<Socket, Future: Send>> + Clone + Send + Sync + 'static> Source
     for Postgres<T>
 {
