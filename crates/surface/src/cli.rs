@@ -91,15 +91,15 @@ fn tools(settings: Settings, pages: Vec<Page>, act: &str, places: Places, t: Ins
         return dev::run(settings, pages, places).map(Some);
     }
     let word = |n: usize| std::env::args().nth(n);
-    let page = || word(3).unwrap_or("product".into());
+    let page = || word(3).ok_or("name the page the theme draws, after the folder");
     if act == "theme" {
-        let theme = Theme::at(&offer(&c, &places), &word(2).ok_or("name the theme's folder")?, &page()).map_err(|f| list(&f))?;
+        let theme = Theme::at(&offer(&c, &places), &word(2).ok_or("name the theme's folder")?, &page()?).map_err(|f| list(&f))?;
         println!("theme {} holds, {:.1} ms", theme.id, ms());
         return Ok(None);
     }
     if act == "themes" {
         let dir = word(2).ok_or("name the folder that holds the themes")?;
-        let (held, bad) = Theme::all(&offer(&c, &places), &dir, &page())?;
+        let (held, bad) = Theme::all(&offer(&c, &places), &dir, &page()?)?;
         for f in &bad {
             eprintln!("{}", list(f))
         }

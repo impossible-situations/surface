@@ -141,7 +141,6 @@ pub fn folder(dir: &str) -> Result<Vec<(String, String)>, String> {
     let mut out: Vec<(String, String)> = std::fs::read_dir(dir)
         .map_err(|e| format!("{dir}: {e}"))?
         .flatten()
-        .filter(|f| f.file_name() != "data.json")
         .filter_map(|f| Some((f.file_name().to_string_lossy().into_owned(), std::fs::read_to_string(f.path()).ok()?)))
         .collect();
     out.sort();

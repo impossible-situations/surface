@@ -64,3 +64,5 @@ A theme is a folder of views, styles and tokens that no build of the app has see
 - `schema.json` says what a page is given. `plant.schema.json` does so for the page `plant` alone.
 - `tokens.json` sets the kit's tokens. A theme names its own `brand-…`.
 - It cannot bring a script.
+
+`cargo surface theme themes/garden plant` checks how the theme in that folder draws the page `plant`. `cargo surface themes themes plant` checks every theme in a folder.

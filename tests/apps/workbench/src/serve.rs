@@ -52,8 +52,7 @@ fn theme(ask: &Ask) -> Result<Arc<Theme>, Response> {
 }
 async fn shop(Path(id): Path<String>, ask: Ask) -> Result<Response, Response> {
     let (theme, reader) = (theme(&ask)?, ask.surface.anyone());
-    let all: Vec<Value> =
-        std::fs::read_to_string(format!("{HARBOUR}/data.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let all: Vec<Value> = serde_json::from_str(include_str!("harbour.json")).unwrap();
     let data = all.into_iter().find(|p| p["product"]["id"] == id).ok_or_else(|| StatusCode::NOT_FOUND.into_response())?;
     if !theme.holds(&data) {
         return Err((StatusCode::INTERNAL_SERVER_ERROR, "the data does not match schema.json").into_response());
