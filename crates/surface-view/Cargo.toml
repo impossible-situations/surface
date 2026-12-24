@@ -16,7 +16,7 @@ jiff.workspace = true
 lightningcss = { version = "1.0.0-alpha.72", default-features = false, features = ["visitor"], optional = true }
 serde.workspace = true
 serde_json.workspace = true
-sha2 = "0.10"
+sha2.workspace = true
 
 [lints]
 workspace = true

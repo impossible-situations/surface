@@ -1,11 +1,14 @@
 use crate::{
     App, Ask, Places, Surface,
-    cli::{listen, within},
+    cli::{listen, or_stop, within},
     http::files,
     serve::together,
 };
 use axum::Router;
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::PathBuf,
+    sync::{Arc, OnceLock},
+};
 
 #[derive(Default)]
 pub struct Frame {
@@ -13,7 +16,8 @@ pub struct Frame {
     pub body: String,
 }
 
-type MakeFrame = Box<dyn FnOnce(&[(&'static str, Surface)]) -> crate::Framing>;
+pub(crate) type Framing = Arc<dyn Fn(&Ask) -> Frame + Send + Sync>;
+type MakeFrame = Box<dyn FnOnce(&[(&'static str, Surface)]) -> Framing>;
 
 pub struct Sites {
     home: &'static str,
@@ -38,16 +42,13 @@ impl Sites {
 
     #[tokio::main]
     pub async fn run(self, port: u16) {
-        if let Err(e) = self.go(port).await {
-            eprintln!("{e}");
-            std::process::exit(1)
-        }
+        or_stop(self.go(port).await)
     }
 
     async fn go(self, port: u16) -> Result<(), String> {
         let act = std::env::args().nth(1).unwrap_or("check".into());
         let places = Places::new(self.home);
-        let framing = Arc::new(std::sync::OnceLock::<crate::Framing>::new());
+        let framing = Arc::new(OnceLock::<Framing>::new());
         let mut rest = vec![];
         let mut starting = vec![];
         for (name, app) in self.all {

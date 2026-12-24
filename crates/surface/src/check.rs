@@ -66,26 +66,13 @@ pub fn whole(c: &Config, p: &Places, pages: &[Page], forms: Option<ReadForms>) -
     b
 }
 pub fn these(c: &Config, files: Files, pages: &[Page]) -> Result<Checked, Vec<Fault>> {
-    match views(c, &files, pages) {
-        Ok((plans, texts, letters, css, notes, assets)) => {
-            let notes = files.locate(notes);
-            Ok(Checked {
-                plans,
-                texts,
-                letters,
-                css,
-                notes,
-                assets,
-                files,
-                types: pages.iter().map(|p| (p.name.to_string(), p.mark())).collect(),
-            })
-        }
+    match drawn(c, &files, pages) {
+        Ok(b) => Ok(Checked { notes: files.locate(b.notes), files, ..b }),
         Err(f) => Err(files.locate(f)),
     }
 }
 
-type Views = (Vec<Plan>, Vec<Plan>, BTreeMap<String, String>, String, Vec<Fault>, BTreeMap<String, String>);
-fn views(c: &Config, files: &Files, pages: &[Page]) -> Result<Views, Vec<Fault>> {
+fn drawn(c: &Config, files: &Files, pages: &[Page]) -> Result<Checked, Vec<Fault>> {
     let set = Set::read(files, &modules(c))?;
     let (mut plans, mut texts, mut letters, mut bad) = (vec![], vec![], BTreeMap::new(), vec![]);
     for page in pages {
@@ -135,7 +122,16 @@ fn views(c: &Config, files: &Files, pages: &[Page]) -> Result<Views, Vec<Fault>>
     let read = || plans.iter().filter(|p| !letters.contains_key(&p.name));
     let css = set.css.bundle(&read().flat_map(|p| p.comps.clone()).collect(), &read().flat_map(|p| p.utils.clone()).collect(), &set.assets);
     let notes = set.css.notes().into_iter().chain(plans.iter().flat_map(|p| p.notes.clone())).collect();
-    Ok((plans, texts, letters, css, notes, set.assets.clone()))
+    Ok(Checked {
+        plans,
+        texts,
+        letters,
+        css,
+        notes,
+        files: Files::default(),
+        assets: set.assets.clone(),
+        types: pages.iter().map(|p| (p.name.to_string(), p.mark())).collect(),
+    })
 }
 
 fn letter(set: &Set, p: &Plan) -> Result<String, Fault> {
@@ -157,6 +153,7 @@ fn letter(set: &Set, p: &Plan) -> Result<String, Fault> {
         .map_err(|e| refuse(e, "a letter's styles use the app's tokens and plain values"))
 }
 
+const ANY: &str = "*";
 pub fn name(b: &mut Checked, given: Result<Fields, Vec<Fault>>) -> Result<(), Vec<Fault>> {
     let mut bad = vec![];
     for (view, names) in given? {
@@ -188,8 +185,6 @@ pub fn unnamed(b: &Checked) -> Vec<&str> {
         .into_iter()
         .collect()
 }
-const ANY: &str = "*";
-
 pub fn list(f: &[Fault]) -> String {
     f.iter().map(|x| x.to_string()).collect::<Vec<_>>().join("\n")
 }

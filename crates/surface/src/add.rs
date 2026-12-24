@@ -1,6 +1,7 @@
 use crate::{
     Config, Places,
     check::{self, list},
+    places::borrowed,
 };
 use std::{
     collections::BTreeSet,
@@ -58,7 +59,7 @@ pub fn add(c: &Config, p: &Places, names: &[String]) -> Result<String, String> {
             c.sources
                 .iter()
                 .rev()
-                .find(|s| !kit.contains(&p.at(s)) && !s.starts_with("@") && !s.to_string_lossy().starts_with('@'))
+                .find(|s| !kit.contains(&p.at(s)) && borrowed(s).is_none())
                 .ok_or("surface.json has no source of your own to copy into")?,
         )
         .join("ui");

@@ -109,19 +109,15 @@ impl Theme {
         let html = html.placed(&|n| assets.get(&format!("{n}.js")).map(|f| format!("/assets/{f}")));
         Ok(Theme { html, text, css, id, ty })
     }
+    pub(crate) fn at(offer: &Offer, dir: &str, page: &str) -> Result<Theme, Vec<Fault>> {
+        let own = folder(dir).map_err(|e| vec![Fault::new(dir, Pos::START, "theme", e, None)])?;
+        Theme::read(offer, own, page).map_err(|f| f.into_iter().map(|f| Fault { file: format!("{dir}/{}", f.file), ..f }).collect())
+    }
     pub fn all(offer: &Offer, dir: &str, page: &str) -> Result<(usize, Vec<Vec<Fault>>), String> {
         let mut dirs: Vec<PathBuf> =
             std::fs::read_dir(dir).map_err(|e| format!("{dir}: {e}"))?.flatten().map(|f| f.path()).filter(|p| p.is_dir()).collect();
         dirs.sort();
-        let bad: Vec<_> = dirs
-            .iter()
-            .filter_map(|d| {
-                let at = d.display().to_string();
-                Theme::read(offer, folder(&at).ok()?, page)
-                    .err()
-                    .map(|f| f.into_iter().map(|f| Fault { file: format!("{at}/{}", f.file), ..f }).collect())
-            })
-            .collect();
+        let bad: Vec<_> = dirs.iter().filter_map(|d| Theme::at(offer, &d.display().to_string(), page).err()).collect();
         Ok((dirs.len() - bad.len(), bad))
     }
     pub fn keep(&self, data: &serde_json::Value, reader: &Reader) -> Result<Kept, Stopped> {

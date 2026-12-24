@@ -4,8 +4,12 @@ use crate::{
     release::{Compiled, Release},
     scripts::{self, Wanted, module},
 };
-use std::{collections::BTreeMap, path::PathBuf};
-use surface_view::{hashed, script};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicUsize, Ordering},
+};
+use surface_view::{FACES, File, digest, hashed, script};
 
 struct Entries {
     taken: BTreeMap<String, PathBuf>,
@@ -40,10 +44,10 @@ fn brotli(bytes: &[u8]) -> Vec<u8> {
     out
 }
 fn each<T: Sync, R: Send>(all: &[T], make: impl Fn(&T) -> R + Sync) -> Vec<R> {
-    let next = std::sync::atomic::AtomicUsize::new(0);
+    let next = AtomicUsize::new(0);
     let work = || {
         std::iter::from_fn(|| {
-            let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let i = next.fetch_add(1, Ordering::Relaxed);
             all.get(i).map(|x| (i, make(x)))
         })
         .collect::<Vec<_>>()
@@ -75,20 +79,15 @@ pub(crate) fn build(c: &Config, p: &Places, b: &Checked, dev: bool) -> Result<(R
     }
     let put = |n: String, t: &str| std::fs::write(work.join(n), t).map_err(io);
 
-    for n in &c.modules.wanted {
-        if !module(n).exists() {
-            return Err(format!("surface.json: there is no module `{n}`"));
-        }
+    if let Some(n) =
+        c.modules.wanted.iter().chain(&c.modules.always).chain(c.modules.kinds.values().flatten()).find(|n| !module(n).exists())
+    {
+        return Err(format!("surface.json: there is no module `{n}`"));
     }
     let mut entries = Entries { taken: BTreeMap::new(), want: Wanted::default() };
     for (kind, always) in
         std::iter::once(("core".to_string(), &c.modules.always)).chain(c.modules.kinds.iter().map(|(k, a)| (format!("core.{k}"), a)))
     {
-        for n in always {
-            if !module(n).exists() {
-                return Err(format!("surface.json: there is no module `{n}`"));
-            }
-        }
         entries.claim(&kind, module("core").with_extension(&kind))?;
         entries.want.cores.insert(kind, always.clone());
     }
@@ -98,8 +97,7 @@ pub(crate) fn build(c: &Config, p: &Places, b: &Checked, dev: bool) -> Result<(R
         imports.insert(format!("@surface/{n}"), format!("{n}.js"));
     }
     let offered: Vec<_> = c.themes.iter().map(|t| p.at(t)).collect();
-    let wanted =
-        |k: &str, f: &surface_view::File| b.plans.iter().any(|p| p.islands.contains(k)) || offered.iter().any(|t| f.path.starts_with(t));
+    let wanted = |k: &str, f: &File| b.plans.iter().any(|p| p.islands.contains(k)) || offered.iter().any(|t| f.path.starts_with(t));
     for (n, f) in &b.files.0 {
         let Some(k) = n.strip_suffix(".ts") else { continue };
         if b.files.island(n) && wanted(k, f) {
@@ -121,8 +119,8 @@ pub(crate) fn build(c: &Config, p: &Places, b: &Checked, dev: bool) -> Result<(R
         entries.app(&q.name, work.join(format!("{}.js", q.name)))?;
     }
     if dev {
-        for n in ["dev", "sheet"] {
-            entries.framework(&format!("surface.{n}"), module("core").with_file_name(format!("../dev/{n}.ts")))?;
+        for (n, at) in scripts::dev() {
+            entries.framework(&n, at)?
         }
     }
 
@@ -135,21 +133,15 @@ pub(crate) fn build(c: &Config, p: &Places, b: &Checked, dev: bool) -> Result<(R
     let small: BTreeMap<&str, Vec<u8>> = if dev {
         BTreeMap::new()
     } else {
-        {
-            let all: Vec<_> = made.iter().collect();
-            all.iter().map(|x| x.0.as_str()).zip(each(&all, |x| brotli(x.1.as_bytes()))).collect()
-        }
+        let all: Vec<_> = made.iter().collect();
+        all.iter().map(|x| x.0.as_str()).zip(each(&all, |x| brotli(x.1.as_bytes()))).collect()
     };
     let own: BTreeMap<String, usize> = if dev {
         BTreeMap::new()
     } else {
-        {
-            let all: Vec<_> = check::without_each(b).into_iter().collect();
-            all.iter()
-                .map(|x| x.0.clone())
-                .zip(each(&all, |x| small["app.css"].len().saturating_sub(brotli(x.1.as_bytes()).len())))
-                .collect()
-        }
+        let all: Vec<_> = check::without_each(b).into_iter().collect();
+        let sizes = each(&all, |x| small["app.css"].len().saturating_sub(brotli(x.1.as_bytes()).len()));
+        all.into_iter().map(|x| x.0).zip(sizes).collect()
     };
     scripts::types(c, p)?;
 
@@ -172,27 +164,15 @@ pub(crate) fn build(c: &Config, p: &Places, b: &Checked, dev: bool) -> Result<(R
         keep(n, f)?;
         sizes.insert(n.clone(), (f.len(), 0));
     }
-    let over: Vec<String> = c
-        .budgets
-        .iter()
-        .filter_map(|(n, most)| {
-            let (_, br) = sizes.get(n)?;
-            (!dev && br > most).then(|| format!("{n} is {br} bytes compressed, over its budget of {most}"))
-        })
-        .collect();
-    let over: Vec<String> = over
-        .into_iter()
-        .chain(own.iter().filter(|(_, n)| c.budgets.get(OWN).is_some_and(|most| *n > most)).map(|(v, n)| {
-            format!("{v} adds {n} bytes to the stylesheet that no other view uses, over the budget of {} for {OWN}", c.budgets[OWN])
-        }))
-        .collect();
+    let sizes = Sizes { files: sizes, own };
+    let over = sizes.over(c);
     if !over.is_empty() {
         return Err(over.join("\n"));
     }
 
-    let views: String = b.files.0.iter().filter(|(n, _)| n.contains(".view.")).map(|(_, f)| surface_view::digest(&f.bytes)).collect();
+    let views: String = b.files.0.iter().filter(|(n, _)| n.contains(".view.")).map(|(_, f)| digest(&f.bytes)).collect();
     let imports = imports.into_iter().map(|(k, f)| (k, format!("/assets/{}", files[&f]))).collect();
-    let face = b.files.text(surface_view::FACES).split("url(\"/assets/").nth(1).and_then(|f| f.split('"').next()).map(String::from);
+    let face = b.files.text(FACES).split("url(\"/assets/").nth(1).and_then(|f| f.split('"').next()).map(String::from);
     let r = Release::new(files, imports, b.plans.iter().flat_map(|p| p.sends.clone()).collect(), face, &views);
     if !dev {
         let kept: Vec<String> = r.files.values().cloned().collect();
@@ -206,21 +186,31 @@ pub(crate) fn build(c: &Config, p: &Places, b: &Checked, dev: bool) -> Result<(R
         for (f, small) in bare.iter().zip(each(&bare, |f| std::fs::read(f).map(|b| brotli(&b)))) {
             std::fs::write(beside(f), small.map_err(io)?).map_err(io)?
         }
-    }
-    if !dev {
         Compiled::write(c, b, &p.build)?
     }
     std::fs::write(p.build.join("release.json"), serde_json::to_vec_pretty(&r).unwrap()).map_err(io)?;
-    Ok((r, Sizes { files: sizes, own }))
+    Ok((r, sizes))
 }
 
-fn beside(f: &std::path::Path) -> PathBuf {
+fn beside(f: &Path) -> PathBuf {
     PathBuf::from(format!("{}.br", f.display()))
 }
 
 type Group<'a> = (&'a str, &'a dyn Fn(&str) -> bool);
 
 impl Sizes {
+    fn over(&self, c: &Config) -> Vec<String> {
+        let files = c.budgets.iter().filter_map(|(n, most)| {
+            let (_, br) = self.files.get(n)?;
+            (br > most).then(|| format!("{n} is {br} bytes compressed, over its budget of {most}"))
+        });
+        let own = c.budgets.get(OWN).into_iter().flat_map(|most| {
+            self.own.iter().filter(move |x| x.1 > most).map(move |(v, n)| {
+                format!("{v} adds {n} bytes to the stylesheet that no other view uses, over the budget of {most} for {OWN}")
+            })
+        });
+        files.chain(own).collect()
+    }
     pub(crate) fn print(&self, c: &Config) {
         println!("{:>31}{:>8}", "bytes", "brotli");
         let is = |n: &str, l: &[String]| l.iter().any(|m| n == format!("{m}.js"));

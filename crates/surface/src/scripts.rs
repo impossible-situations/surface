@@ -1,4 +1,8 @@
-use crate::{ALWAYS, Config, FRAMEWORK, Library, Places, WANTED};
+use crate::{
+    Config, Library, Places,
+    config::{ALWAYS, WANTED},
+    places::FRAMEWORK,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -33,6 +37,9 @@ fn core() -> PathBuf {
 }
 pub fn module(name: &str) -> PathBuf {
     core().join(format!("{name}.ts"))
+}
+pub(crate) fn dev() -> [(String, PathBuf); 2] {
+    ["dev", "sheet"].map(|n| (format!("surface.{n}"), Path::new(FRAMEWORK).join(format!("runtime/dev/{n}.ts"))))
 }
 fn of(from: &Path) -> Option<String> {
     std::fs::read(from).ok().map(|b| digest(&b))
@@ -279,9 +286,7 @@ fn built(libraries: &[Library], work: &Path) -> Result<Vec<(PathBuf, Built)>, St
         .filter(|n| n != "core" && !COPIED.contains(&n.as_str()))
         .map(|n| (n.clone(), module(&n)))
         .collect();
-    for n in ["dev", "sheet"] {
-        framework_files.insert(format!("surface.{n}"), core().join(format!("../dev/{n}.ts")));
-    }
+    framework_files.extend(dev());
     let want = Wanted {
         cores: sets.into_iter().enumerate().map(|(i, s)| (format!("set{i}"), s)).collect(),
         framework: framework_files,
