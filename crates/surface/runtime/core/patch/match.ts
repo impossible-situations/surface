@@ -8,7 +8,7 @@ const attributes = (from: Element, to: Element) => {
   for (const { name, value } of to.attributes)
     if (from.getAttribute(name) !== value && !(folds && name === "open")) from.setAttribute(name, value);
   for (const { name } of [...from.attributes])
-    if (!to.hasAttribute(name) && !(name === "open" || name === "data-own" || name === "data-state" || name === "inert"))
+    if (!to.hasAttribute(name) && !(name === "open" || name === "data-own" || name === "data-state"))
       from.removeAttribute(name);
 };
 
@@ -52,37 +52,45 @@ export const put = (list: Element, el: Node, before: Node | null) => {
   if (at !== doc.activeElement && el.contains(at)) at!.focus({ preventScroll: true });
 };
 export const place = (list: Element, el: Element, at = "end") => {
-  const before = at === "start" ? list.firstElementChild : at === "end" ? null : doc.getElementById(at);
+  const ref = at === "start" ? list.firstElementChild : at === "end" ? null : doc.getElementById(at);
+  const before = ref && ref.parentNode === list ? ref : null;
   if (el !== before && (el.parentNode !== list || el.nextElementSibling !== before)) put(list, el, before);
 };
 
-export const morph = (from: Element, to: Element) => {
-  if ((to as HTMLElement).dataset.same !== undefined) return unsent(from);
+export const morph = (from: Element, to: Element): boolean => {
+  if ((to as HTMLElement).dataset.same !== undefined) return unsent(from), true;
   drawn.delete(from);
-  if ((from as HTMLElement).dataset.held !== undefined) return void ((from as HTMLElement).dataset.held = "missed");
-  if (older(to, from) || (own(from) && own(from) === (to as HTMLElement).dataset.from)) return;
+  if ((from as HTMLElement).dataset.held !== undefined) return (from as HTMLElement).dataset.held = "missed", false;
+  if (older(to, from) || (own(from) && own(from) === (to as HTMLElement).dataset.from)) return false;
   const was = served.get(from);
   if (was) {
     fillGaps(was, to);
     merge(from, was, to);
     served.set(from, to);
-    return;
+    return true;
   }
-  if (from.isEqualNode(to) && !from.querySelector(fields)) return;
   const give = views.get(from);
-  if (give) return give(to.querySelector("script")!.textContent!);
+  if (give) return give(to.querySelector("script")!.textContent!), true;
+  if (from.isEqualNode(to) && !from.querySelector(fields)) return true;
   const field = from as HTMLInputElement;
   const mine = edited(field);
   attributes(from, to);
+  if (from.localName === "textarea") {
+    field.defaultValue = (to as HTMLTextAreaElement).defaultValue;
+    if (!mine) field.value = field.defaultValue;
+    return true;
+  }
   if (!mine && ticks(field)) field.checked = field.defaultChecked;
-  else if (!mine && "defaultValue" in from) field.value = field.defaultValue = (to as HTMLInputElement).defaultValue;
-  if (from.localName === "textarea") return;
-  const chosen = field.value;
+  else if (!mine && from.localName !== "output" && field.type !== "file" && "defaultValue" in from)
+    field.value = field.defaultValue = (to as HTMLInputElement).defaultValue;
+  const chosen = from.localName === "select" ? new Set([...(from as HTMLSelectElement).selectedOptions].map((o) => o.value)) : null;
   children(from, to);
-  if (from.localName !== "select") return;
+  if (from.localName !== "select") return true;
   const list = from as HTMLSelectElement;
-  if (mine) for (const option of list.options) option.selected ||= option.value === chosen;
+  if (mine && chosen) for (const option of list.options) option.selected = chosen.has(option.value);
+  else if (list.multiple) for (const option of list.options) option.selected = option.defaultSelected;
   else list.selectedIndex = first(list);
+  return true;
 };
 
 const children = (from: Element, to: ParentNode) => {

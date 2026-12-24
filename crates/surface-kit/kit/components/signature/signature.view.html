@@ -2,9 +2,9 @@
   <param name="name">
   <param name="value" default="">
   <param name="label" default="Signature">
-  <sign-here class="root">
+  <ui-signature class="root">
     <svg class="pad" data-part="pad" viewBox="0 0 600 200" role="img" aria-label="{label}, {value == '' ? 'not signed' : 'signed'}"><path class="line" d="M24 156H576"></path><path class="ink" data-part="ink" stroke-width="3" d="{value}"></path></svg>
     <input type="hidden" name="{name}" value="{value}" data-part="value">
     <button type="button" kind="plain" on-click="clear()">Clear</button>
-  </sign-here>
+  </ui-signature>
 </part>

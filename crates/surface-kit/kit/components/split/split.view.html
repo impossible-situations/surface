@@ -3,15 +3,15 @@
   <param name="size" values="quarter third half" default="third">
   <param name="way" values="across down" default="across">
   <let name="share" value="{size == 'quarter' ? '25' : size == 'third' ? '33' : '50'}">
-  <split-view class="root" data-size="{size}" data-way="{way}"><children /></split-view>
+  <ui-split class="root" data-size="{size}" data-way="{way}"><children /></ui-split>
 </part>
 <part name="Split.First" required once>
   <div class="pane" id="{Split.id}-first"><children /></div>
 </part>
 <part name="Split.Bar" required once>
   <param name="label">
-  <param name="min" default="10">
-  <param name="max" default="90">
+  <param name="min" takes="number" default="10">
+  <param name="max" takes="number" default="90">
   <div class="bar" role="separator" tabindex="0" data-part="bar" data-keys="Arrow|Home|End|Enter" aria-label="{label}" aria-controls="{Split.id}-first" aria-orientation="{Split.way == 'across' ? 'vertical' : 'horizontal'}" aria-valuemin="{min}" aria-valuemax="{max}" aria-valuenow="{Split.share}"></div>
 </part>
 <part name="Split.Rest" required once>

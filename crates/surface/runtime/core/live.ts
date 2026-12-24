@@ -10,7 +10,7 @@ type Row = { key: unknown; el: Element; scope: Scope; runs: Run[] };
 
 let fresh = 0;
 
-const { format } = new Intl.NumberFormat(document.documentElement.lang);
+const { format } = new Intl.NumberFormat(document.documentElement.lang || undefined);
 export const count = (n: number, one: string, many: string) => `${format(n)} ${n === 1 ? one : many}`;
 export const trim = (text: string) => text.replace(/^[ \t\n\f\r]+|[ \t\n\f\r]+$/g, "");
 
@@ -37,8 +37,11 @@ export const on = (type: string, fn: Fn): Part => ({ el, scope, touch }) =>
   el.addEventListener(type, () => {
     fn(...scope);
     acted = !calm.matches;
-    touch();
-    acted = false;
+    try {
+      touch();
+    } finally {
+      acted = false;
+    }
   });
 
 const input =
@@ -57,12 +60,20 @@ const typed = (el: any) => el.value !== el.defaultValue;
 const ticked = (el: any) => el.checked !== el.defaultChecked;
 
 export const field = input(put, (el) => el.value, (el) => (el.options ? !el.selectedOptions[0]?.defaultSelected : typed(el)));
-export const number = input((el, v) => put(el, String(v)), (el, v) => (el.value === "" ? v : Math.trunc(+el.value)), typed);
+export const number = input(
+  (el, v) => document.activeElement !== el && put(el, String(v)),
+  (el, v) => {
+    if (el.value === "" || el.value === "-") return v;
+    const n = Math.trunc(+el.value);
+    return Number.isNaN(n) ? v : n;
+  },
+  typed,
+);
 export const check = input((el, v) => (el.checked = v), (el) => el.checked, ticked);
 export const choice = input((el, v) => (el.checked = v === el.value), (el, v) => (el.checked ? el.value : v), ticked);
 export const member = input(
   (el, v) => (el.checked = v.includes(el.value)),
-  (el, v) => (el.checked ? [...v, el.value] : v.filter((x: string) => x !== el.value)),
+  (el, v) => (el.checked ? (v.includes(el.value) ? v : [...v, el.value]) : v.filter((x: string) => x !== el.value)),
   ticked,
 );
 
@@ -72,12 +83,16 @@ const block = (items: (scope: Scope) => any[], keyed: boolean): Part =>
 export const when = (fn: Fn) => block((scope) => (fn(...scope) ? [0] : []), false);
 export const each = (fn: Fn) => block((scope) => fn(...scope), true);
 
-export const add = (list: any[], blank: object) => list.push({ ...structuredClone(blank), id: `new-${++fresh}` });
-export const drop = (list: any[], item: unknown) => list.splice(list.indexOf(item), 1);
+export const add = (list: any[], blank: any) =>
+  list.push(blank && typeof blank === "object" && !Array.isArray(blank) ? { ...structuredClone(blank), id: `new-${++fresh}` } : structuredClone(blank));
+export const drop = (list: any[], item: unknown) => {
+  const at = list.indexOf(item);
+  if (at >= 0) list.splice(at, 1);
+};
 export const move = (list: any[], item: unknown, by: number) => {
   const from = list.indexOf(item);
   const to = from + by;
-  if (to >= 0 && to < list.length) list.splice(to, 0, ...list.splice(from, 1));
+  if (from >= 0 && to >= 0 && to < list.length) list.splice(to, 0, ...list.splice(from, 1));
 };
 
 const partsOf = (table: Part[], el: Element) =>

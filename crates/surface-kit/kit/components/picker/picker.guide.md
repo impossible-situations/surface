@@ -10,7 +10,7 @@ when: one or many from a long list, or from one that the server searches
 ## Keys
 - Typing narrows the list, and the up and down arrows move through it.
 - Enter takes one, and Escape closes the list.
-- Backspace in an empty field reaches the last one chosen, and again takes it off.
+- Backspace in an empty field takes the last one chosen off.
 
 ## Notes
 - It sends the values, not the words.

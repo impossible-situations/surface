@@ -1,4 +1,6 @@
+import { page } from "@surface/core";
 import { apply, busy, request, edited, failed, fetched, holding, outdated, settle, unpressed, undelivered, value } from "@surface/patch";
+import { formParams } from "./shared/form.ts";
 import { calm, slide, tops } from "./shared/slide.ts";
 
 type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
@@ -11,19 +13,25 @@ const ask = async (form: HTMLFormElement, by: HTMLElement | null) => {
   const sent = [...form.elements].map((el) => [el, value(el)] as [Field, unknown]);
   const focus = document.activeElement as HTMLElement | null;
   by?.setAttribute("aria-busy", "true");
+  let saved = false;
   try {
-    const body = new URLSearchParams(new FormData(form, by) as any);
+    const body = formParams(new FormData(form, by));
     const asked = performance.now();
-    const answer = await request(url, { method: "POST", body, headers: holding(), keepalive: true });
+    const answer = await request(url, { method: "POST", body, headers: holding(), keepalive: body.toString().length < 60_000 });
     if (failed(answer)) throw Error(`${answer.status}`);
     if (outdated(answer)) {
       form.action = url;
-      return form.submit();
+      form.dataset.native = "";
+      page.leaving = true;
+      return form.requestSubmit(by);
     }
     const html = await answer.text();
     await unpressed();
     if (!form.isConnected) return;
-    if (answer.status !== 401) for (const [el, was] of sent) settle(el, was);
+    if (answer.ok) {
+      saved = true;
+      for (const [el, was] of sent) settle(el, was);
+    }
     const rows = by && !calm.matches ? tops(form.querySelectorAll("[data-key]")) : [];
     fetched.clear();
     apply(html, asked);
@@ -33,7 +41,7 @@ const ask = async (form: HTMLFormElement, by: HTMLElement | null) => {
     undelivered(error);
   } finally {
     by?.removeAttribute("aria-busy");
-    form.dispatchEvent(new CustomEvent("settled", { detail: { by } }));
+    form.dispatchEvent(new CustomEvent("surface:settled", { detail: { saved, draft: true, by } }));
   }
 };
 
@@ -45,7 +53,11 @@ export const draft = (form: HTMLFormElement, by: HTMLElement | null = null) => {
 
 export const mount = (form: HTMLFormElement) => {
   let pause = 0;
-  form.addEventListener("change", () => draft(form));
+  form.addEventListener("change", () => {
+    clearTimeout(pause);
+    draft(form);
+  });
+  form.addEventListener("submit", () => clearTimeout(pause));
   if ("eager" in form.dataset)
     form.addEventListener("input", () => {
       clearTimeout(pause);

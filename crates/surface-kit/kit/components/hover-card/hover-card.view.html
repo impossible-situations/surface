@@ -1,13 +1,13 @@
 <part name="HoverCard" about="more about a link while it is pointed at; the link must lead to the same, because touch never shows it">
   <param name="id" auto>
-  <link-peek class="root"><children /></link-peek>
+  <ui-hover-card class="root"><children /></ui-hover-card>
 </part>
 <part name="HoverCard.Link" required once>
   <param name="href">
   <a class="link" href="{href}"><children /></a>
 </part>
-<part name="HoverCard.Content" required once about="give it an `ask` to load it when it is first shown; the answer is a region with its id">
+<part name="HoverCard.Content" required once about="give it a `from` to load it when it is first shown; the answer is a region with its id">
   <param name="for" default="{HoverCard.id}">
-  <param name="ask" default="">
-  <div class="content" id="{for}" popover="manual" data-part="content" data-ask="{ask}"><children /></div>
+  <param name="from" default="">
+  <div class="content" id="{for}" popover="manual" data-part="content" data-ask="{from}"><children /></div>
 </part>

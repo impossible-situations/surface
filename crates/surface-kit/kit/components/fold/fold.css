@@ -12,8 +12,8 @@
   font-weight: 500;
   cursor: pointer;
 }
-.title svg { transition: rotate var(--slow) var(--ease); }
-.root[open] .title svg { rotate: 180deg; }
+.title > svg:last-child { transition: rotate var(--slow) var(--ease); }
+.root[open] > .title > svg:last-child { rotate: 180deg; }
 .root::details-content {
   block-size: 0;
   overflow: clip;

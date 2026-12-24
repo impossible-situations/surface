@@ -190,7 +190,7 @@
         <Tree.Branch label="app" open>
           <Tree.Branch label="pages"><Tree.Leaf>parts.css</Tree.Leaf><Tree.Leaf>parts.view.html</Tree.Leaf></Tree.Branch>
           <Tree.Branch label="shell"><Tree.Leaf>sidebar.view.html</Tree.Leaf></Tree.Branch>
-          <Tree.Leaf href="/services" here>Services</Tree.Leaf>
+          <Tree.Leaf href="/services" current>Services</Tree.Leaf>
         </Tree.Branch>
         <Tree.Branch label="kit"><Tree.Leaf>tokens.css</Tree.Leaf></Tree.Branch>
         <Tree.Leaf>README.md</Tree.Leaf>
@@ -222,7 +222,7 @@
         <form method="post" action="/toast"><button type="submit" name="say" value="Saved">Show a notice</button></form>
         <Tip><button>Hover for a tip</button> <Tip.Content>Shown after a short wait</Tip.Content></Tip>
         <Popover id="demo-about"><Popover.Trigger>About this page</Popover.Trigger><Popover.Content label="About this page"><p>Each part of the kit is shown once, with nothing changed.</p></Popover.Content></Popover>
-        <HoverCard id="person-ana"><HoverCard.Link href="/services">Ana Ruiz</HoverCard.Link><HoverCard.Content ask="/parts/people/ana"><Skeleton /></HoverCard.Content></HoverCard>
+        <HoverCard id="person-ana"><HoverCard.Link href="/services">Ana Ruiz</HoverCard.Link><HoverCard.Content from="/parts/people/ana"><Skeleton /></HoverCard.Content></HoverCard>
       </div>
       <Alert>The last release was refused.</Alert>
       <Alert tone="warn" icon="pause">This rollout is held.</Alert>

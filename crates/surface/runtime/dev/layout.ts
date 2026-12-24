@@ -1,4 +1,4 @@
-export type Flaw = { rule: "covered" | "cut" | "wide" | "small" | "outside"; what: string; why: string };
+export type Flaw = { rule: "covered" | "cut" | "wide" | "small" | "outside" | "broken"; what: string; why: string };
 
 const CONTROLS = 'a[href],button,input:not([type="hidden"]),select,textarea,summary,[tabindex="0"]';
 const OVER = ":popover-open,dialog[open]";

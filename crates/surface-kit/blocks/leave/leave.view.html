@@ -1,10 +1,14 @@
 <part name="Leave" about="asks before a page with unsaved changes is left">
-  <Dialog id="leave">
+  <param name="id" default="leave">
+  <param name="title" default="Leave without saving?">
+  <param name="stay" default="Stay">
+  <param name="leave" default="Leave">
+  <Dialog id="{id}">
     <Dialog.Content data-leave>
-      <Dialog.Title>Leave without saving?</Dialog.Title>
-      <p>Your changes on this page will be lost.</p>
+      <Dialog.Title>{title}</Dialog.Title>
+      <p><children>Your changes on this page will be lost.</children></p>
       <form method="dialog">
-        <Dialog.Footer><Dialog.Close kind="quiet">Stay</Dialog.Close> <button type="submit" kind="danger" value="leave">Leave</button></Dialog.Footer>
+        <Dialog.Footer><Dialog.Close kind="quiet">{stay}</Dialog.Close> <button type="submit" kind="danger" value="leave">{leave}</button></Dialog.Footer>
       </form>
     </Dialog.Content>
   </Dialog>

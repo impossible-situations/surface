@@ -1,10 +1,16 @@
 import { island } from "@surface/island";
 
-island("sign-here", (_, parts, signal) => {
+island("ui-signature", (_, parts, signal) => {
   const pad = parts.pad as SVGSVGElement;
   const value = parts.value as HTMLInputElement;
-  const say = (path: string) => {
+  const label = (pad.ariaLabel ?? "Signature").replace(/, (not )?signed$/, "");
+  const initial = value.value;
+  const draw = (path: string) => {
     parts.ink.setAttribute("d", path);
+    pad.ariaLabel = `${label}, ${path ? "signed" : "not signed"}`;
+  };
+  const say = (path: string) => {
+    draw(path);
     value.value = path;
     value.dispatchEvent(new Event("change", { bubbles: true }));
   };
@@ -42,15 +48,23 @@ island("sign-here", (_, parts, signal) => {
     },
     { signal },
   );
-  for (const type of ["pointerup", "pointercancel"] as const)
-    pad.addEventListener(
-      type,
-      () => {
-        if (last) say(path);
-        last = undefined;
-      },
-      { signal },
-    );
+  const finish = () => {
+    if (!last) return;
+    last = undefined;
+    say(path);
+  };
+  const abort = () => {
+    if (!last) return;
+    last = undefined;
+    draw(value.value);
+  };
+  pad.addEventListener("pointerup", finish, { signal });
+  pad.addEventListener("lostpointercapture", finish, { signal });
+  pad.addEventListener("pointercancel", abort, { signal });
+  value.form?.addEventListener("reset", () => setTimeout(() => {
+    value.value = initial;
+    draw(initial);
+  }), { signal });
   return {
     clear() {
       if (value.value) say("");

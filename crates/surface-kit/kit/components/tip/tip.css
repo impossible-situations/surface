@@ -14,7 +14,7 @@
   background: var(--ink);
   color: var(--ground);
   opacity: 0;
-  transition: opacity var(--fast);
+  transition: opacity var(--fast), overlay var(--fast) allow-discrete, display var(--fast) allow-discrete;
 }
 .content:popover-open { opacity: 1; }
 @starting-style {

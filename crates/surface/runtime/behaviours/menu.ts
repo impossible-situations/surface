@@ -1,47 +1,40 @@
 import { openers } from "@surface/core";
 import { along } from "@surface/keys";
-import { close, isOpen, open } from "@surface/overlay";
+import { anchor, close, isOpen, open, place } from "@surface/overlay";
 import { typeahead } from "@surface/typeahead";
 
-const placed = CSS.supports("position-area: block-end");
 const role = '[role^="menuitem"]';
 const doc = document;
 type At = [number, number];
 
 export const menu = (list: HTMLElement, signal: AbortSignal) => {
-  const mine = `[popovertarget="${list.id}"]`;
+  const mine = `[popovertarget="${CSS.escape(list.id)}"]`;
   const owner = (el: Element) => el.closest("[role=menu]");
   const leave = () => {
     (openers.get(list) as HTMLElement | undefined)?.focus();
     close(list);
   };
-  const items = () => [...list.querySelectorAll<HTMLButtonElement>(role)].filter((item) => !item.disabled && owner(item) === list);
+  const items = () => [...list.querySelectorAll<HTMLButtonElement>(role)].filter((item) => !item.disabled && item.ariaDisabled !== "true" && owner(item) === list);
   const above = list.parentElement!.closest<HTMLElement>("[role=menu]");
   const search = typeahead();
   let start: number | undefined = 0;
   let point: At | undefined;
 
-  const place = (x: number, y: number) => {
-    list.dataset.at = "point";
-    list.style.left = `${Math.max(8, Math.min(x, innerWidth - list.offsetWidth - 8))}px`;
-    list.style.top = `${Math.max(8, Math.min(y, innerHeight - list.offsetHeight - 8))}px`;
-  };
   const enter = () => {
     if (start !== undefined && !items().includes(doc.activeElement as HTMLButtonElement)) items().at(start)?.focus();
   };
   const opened = () => {
     const by = openers.get(list);
-    if (point) place(...point);
-    else if (!placed && by) {
-      const { left, right, top, bottom } = by.getBoundingClientRect();
-      if (above) place(right + list.offsetWidth > innerWidth ? left - list.offsetWidth : right, top);
-      else place(right - list.offsetWidth, bottom + 4);
-    }
+    if (point) place(list, ...point);
+    else if (by) anchor(list, by, above ? "right" : list.dataset.side === "start" ? "below" : "end");
     enter();
   };
   const show = (by: HTMLElement, from?: number, at?: At) => {
     if (isOpen(list)) close(list);
-    if (at) list.popover = "manual";
+    if (at) {
+      for (const other of doc.querySelectorAll<HTMLElement>("[role=menu]:popover-open")) if (other !== list) close(other);
+      list.popover = "manual";
+    }
     start = from;
     point = at;
     void open(list, by);
@@ -50,6 +43,10 @@ export const menu = (list: HTMLElement, signal: AbortSignal) => {
     on.addEventListener(type, fn as EventListener, { signal, capture });
 
   hear(doc, "keydown", (event) => {
+    if (event.key === "Escape" && list.popover === "manual" && isOpen(list)) {
+      event.preventDefault();
+      return leave();
+    }
     const by = (event.target as Element).closest<HTMLElement>(mine);
     if (!by || (above ? along(by, event.key) !== 1 : event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
     event.preventDefault();
@@ -139,7 +136,7 @@ export const menu = (list: HTMLElement, signal: AbortSignal) => {
     if ((event as ToggleEvent).newState === "open") opened();
     else list.popover = "auto";
   });
-  list.addEventListener("filled", () => isOpen(list) && opened(), { signal });
+  list.addEventListener("surface:filled", () => isOpen(list) && opened(), { signal });
   hear(list, "keydown", (event) => {
     if (event.key === "Tab") return close(list);
     if (owner(event.target as Element) !== list) return;
@@ -168,5 +165,6 @@ export const menu = (list: HTMLElement, signal: AbortSignal) => {
     const item = (target as Element).closest(role);
     if (item && item.ariaHasPopup !== "menu") queueMicrotask(() => isOpen(list) && close(list));
   });
+  signal.addEventListener("abort", () => clearTimeout(press));
   if (isOpen(list)) opened();
 };

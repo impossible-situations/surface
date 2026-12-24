@@ -4,11 +4,11 @@
   <Dialog id="{id}">
     <Dialog.Content side="top">
       <Dialog.Title unseen>{label}</Dialog.Title>
-      <command-palette>
+      <ui-finder>
         <div class="box"><Icon name="search" /> <input kind="bare" class="input" data-part="input" placeholder="{label}" aria-label="{label}" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="{id}-list"></div>
         <Finder.List />
         <p class="none" role="status">Nothing matches. Try another name.</p>
-      </command-palette>
+      </ui-finder>
     </Dialog.Content>
   </Dialog>
 </part>

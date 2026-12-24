@@ -1,6 +1,7 @@
 <part name="SignedOut" about="says that someone's session has ended, and keeps what they were doing; an answer opens it with .open(&quot;signed-out&quot;).signed_out()">
   <param name="href">
-  <Dialog id="signed-out">
+  <param name="id" default="signed-out">
+  <Dialog id="{id}">
     <Dialog.Content>
       <Dialog.Title>You have been signed out</Dialog.Title>
       <p>Sign in again in a new tab, then carry on here. Nothing you typed is lost.</p>
