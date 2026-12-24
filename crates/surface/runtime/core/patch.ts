@@ -1,6 +1,11 @@
-import { page, scan, served, views } from "@surface/core";
-import { toast } from "./toast.ts";
+import { page, scan } from "@surface/core";
+import { calm } from "./shared/slide.ts";
+import { fields, redraw, settle, value } from "./patch/fields.ts";
+import { match, morph, older, place } from "./patch/match.ts";
+import { toast } from "./patch/toast.ts";
 
+export { edited, settle, ticks, value } from "./patch/fields.ts";
+export { place, put } from "./patch/match.ts";
 export { toast };
 
 const asking = new Set<number>();
@@ -24,161 +29,12 @@ const touched = (el: Element) => {
   }
 };
 const drawing = (held?: string) => held?.split("~")[0];
-let lost = false;
 const nav = (self as any).navigation;
 const rules = { createHTML: (html: string) => html };
 const policy: typeof rules = (self as any).trustedTypes?.createPolicy("surface", rules) ?? rules;
 
-const attributes = (from: Element, to: Element) => {
-  const folds = from.localName === "details";
-  for (const { name, value } of to.attributes)
-    if (from.getAttribute(name) !== value && !(folds && name === "open")) from.setAttribute(name, value);
-  for (const { name } of [...from.attributes])
-    if (!to.hasAttribute(name) && !(name === "open" || name === "data-own" || name === "data-state" || name === "inert"))
-      from.removeAttribute(name);
-};
-
-const keyOf = (node: Node) => (node as Element).id || (node as HTMLElement).dataset?.key;
-const own = (node: Node) => (node as HTMLElement).dataset?.own;
-const same = (a: Node, b: Node) =>
-  a.nodeName === b.nodeName && keyOf(a) === keyOf(b) && !(own(a) && (b as HTMLElement).dataset.from && own(a) !== (b as HTMLElement).dataset.from);
-let anew = false;
-const older = (a: Element, b: Element) => !anew && +(a as HTMLElement).dataset.version! < +(b as HTMLElement).dataset.version!;
-
-const whole = (was: Element, to: Element) => {
-  for (const gap of to.querySelectorAll("[data-same]")) {
-    const kept = [...was.querySelectorAll("[id],[data-key]")].find((el) => same(el, gap));
-    if (kept) gap.replaceWith(kept.cloneNode(true));
-    else lost = true;
-  }
-};
-const merge = (from: Element, was: Element, to: Element) => {
-  if (was.isEqualNode(to)) return unsent(from);
-  if (from.matches(fields) && (drawn.has(from) || starts(was) !== starts(to))) {
-    drawn.set(from, starts(to));
-    redraw(from);
-  }
-  for (const { name, value } of to.attributes)
-    if (was.getAttribute(name) !== value) from.setAttribute(name, value);
-  for (const { name } of was.attributes) if (!to.hasAttribute(name)) from.removeAttribute(name);
-  const [now, old, next] = [from, was, to].map((el) => [...el.childNodes]) as [ChildNode[], ChildNode[], ChildNode[]];
-  const alike = (a: ChildNode[], b: ChildNode[]) => a.length === b.length && a.every((n, i) => n.nodeName === b[i]!.nodeName);
-  if (!alike(now, old)) return;
-  if (!alike(old, next)) return from.replaceChildren(...next.map((n) => n.cloneNode(true)));
-  now.forEach((node, i) => {
-    if (node.nodeType === 1) merge(node as Element, old[i] as Element, next[i] as Element);
-    else if (old[i]!.nodeValue !== next[i]!.nodeValue) node.nodeValue = next[i]!.nodeValue;
-  });
-};
-
-const first = (el: HTMLSelectElement) => Math.max([...el.options].findIndex((o) => o.defaultSelected), 0);
-const ticks = (el: any) => el.type === "checkbox" || el.type === "radio";
-export const edited = (el: any): boolean =>
-  el.localName === "select" ? el.selectedIndex !== first(el) : ticks(el) ? el.checked !== el.defaultChecked : "defaultValue" in el && el.value !== el.defaultValue;
-const starts = (el: any) => (el.localName === "select" ? el.options[first(el)]?.value : ticks(el) ? el.defaultChecked : el.defaultValue);
-const drawn = new WeakMap<Element, unknown>();
-export const settle = (el: any, was: any) => {
-  if (!drawn.has(el)) drawn.set(el, starts(el));
-  reset(el, was);
-};
-const reset = (el: any, was: any) => {
-  if (el.localName === "select") {
-    const chosen = [...el.selectedOptions];
-    for (const option of el.options) option.defaultSelected = option.value === was;
-    for (const option of chosen) option.selected = true;
-  }
-  else if (ticks(el)) el.defaultChecked = was;
-  else if ("defaultValue" in el && el.localName !== "output") el.defaultValue = was;
-};
-const redraw = (el: any) => {
-  if (!drawn.has(el)) return;
-  const mine = edited(el);
-  const was: any = drawn.get(el);
-  drawn.delete(el);
-  reset(el, was);
-  if (mine) return;
-  if (el.localName === "select") el.selectedIndex = first(el);
-  else if (ticks(el)) el.checked = was;
-  else el.value = was;
-};
-const fields = "input,textarea,select";
-const unsent = (from: Element) => [from, ...from.querySelectorAll(fields)].forEach(redraw);
-export const holds = (el: any) => (ticks(el) ? el.checked : el.value);
-
-export const put = (list: Element, el: Node, before: Node | null) => {
-  if ((list as any).moveBefore && el.isConnected) return (list as any).moveBefore(el, before);
-  const at = doc.activeElement as HTMLElement | null;
-  list.insertBefore(el, before);
-  if (at !== doc.activeElement && el.contains(at)) at!.focus({ preventScroll: true });
-};
-export const place = (list: Element, el: Element, at = "end") => {
-  const before = at === "start" ? list.firstElementChild : at === "end" ? null : doc.getElementById(at);
-  if (el !== before && (el.parentNode !== list || el.nextElementSibling !== before)) put(list, el, before);
-};
-
-export const morph = (from: Element, to: Element) => {
-  if ((to as HTMLElement).dataset.same !== undefined) return unsent(from);
-  drawn.delete(from);
-  if ((from as HTMLElement).dataset.held !== undefined) return void ((from as HTMLElement).dataset.held = "missed");
-  if (older(to, from) || (own(from) && own(from) === (to as HTMLElement).dataset.from)) return;
-  const was = served.get(from);
-  if (was) {
-    whole(was, to);
-    merge(from, was, to);
-    served.set(from, to);
-    return;
-  }
-  if (from.isEqualNode(to) && !from.querySelector(fields)) return;
-  const give = views.get(from);
-  if (give) return give(to.querySelector("script")!.textContent!);
-  const field = from as HTMLInputElement;
-  const mine = edited(field);
-  attributes(from, to);
-  if (!mine && ticks(field)) field.checked = field.defaultChecked;
-  else if (!mine && "defaultValue" in from) field.value = field.defaultValue = (to as HTMLInputElement).defaultValue;
-  if (from.localName === "textarea" || from.hasAttribute("data-keep")) return;
-  const chosen = field.value;
-  children(from, to);
-  if (from.localName !== "select") return;
-  const list = from as HTMLSelectElement;
-  if (mine) for (const option of list.options) option.selected ||= option.value === chosen;
-  else list.selectedIndex = first(list);
-};
-
-const children = (from: Element, to: ParentNode) => {
-  const keyed = new Map<string, Element>();
-  const wanted = new Set([...to.childNodes].map(keyOf));
-  for (const child of [...from.children]) {
-    const key = keyOf(child);
-    if (key && wanted.has(key)) keyed.set(key, child);
-    else if (key) child.remove();
-  }
-  let at = from.firstChild;
-  for (const next of [...to.childNodes]) {
-    const key = keyOf(next);
-    let hit: Node | null | undefined = key ? keyed.get(key) : at;
-    while (!key && hit && !same(hit, next)) hit = keyOf(hit) ? hit.nextSibling : null;
-    if (hit && same(hit, next)) {
-      if (hit === at) at = at.nextSibling;
-      else if (at && key && hit === at.nextSibling) {
-        put(from, at, null);
-        at = hit.nextSibling;
-      } else put(from, hit, at);
-      if (hit.nodeType === 1) morph(hit as Element, next as Element);
-      else if (hit.nodeValue !== next.nodeValue) hit.nodeValue = next.nodeValue;
-    } else {
-      lost ||= next.nodeType === 1 && ((next as Element).matches("[data-same]") || !!(next as Element).querySelector("[data-same]"));
-      from.insertBefore(next, at);
-    }
-  }
-  while (at) {
-    const next: ChildNode | null = at.nextSibling;
-    at.remove();
-    at = next;
-  }
-};
-
-export const fetched = new Map<string, { answer: Promise<string>; html?: string }>();
+export type Fetched = { answer: Promise<string>; html?: string; ended?: string };
+export const fetched = new Map<string, Fetched>();
 
 const early = new Map<string, { at: number; answer: Promise<Response> }>();
 const elsewhere = new Set<string>();
@@ -210,13 +66,12 @@ export const apply = (html: string, asked = Infinity) => {
       const next = part.content.firstElementChild;
       const have = drawing(held.get(region));
       if (was && drawing(was) !== have) {
-        if (!target || drawing(is) !== have) lost = true;
+        if (!target || drawing(is) !== have) match.lost = true;
         else {
           held.set(region, is!);
           [target, ...target.querySelectorAll(fields)].forEach(redraw);
         }
-      }
-      else if (target && next) {
+      } else if (target && next) {
         touched(target);
         morph(target, next);
         if (is) held.set(region, is);
@@ -242,8 +97,7 @@ export const apply = (html: string, asked = Infinity) => {
       const el = doc.getElementById(gone);
       if (el) touched(el);
       el?.remove();
-    }
-    else if (tone !== undefined) toast(words, tone);
+    } else if (tone !== undefined) toast(words, tone);
     else if (title !== undefined) doc.title = words;
     else if (path) to = path;
     else if (open) shown = open;
@@ -257,8 +111,8 @@ export const apply = (html: string, asked = Infinity) => {
   scan();
   if (doc.activeElement === doc.body && focus?.isConnected) focus.focus();
   doc.dispatchEvent(new Event("shown"));
-  if (lost) {
-    lost = false;
+  if (match.lost) {
+    match.lost = false;
     void refresh(true);
   }
   if (shown) void import("@surface/overlay").then((m) => m.open(doc.getElementById(shown)!));
@@ -271,7 +125,6 @@ export const apply = (html: string, asked = Infinity) => {
 
 let tag: string | null = null;
 let turning: any;
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
 const get = (url: string, headers: Record<string, string> = {}, signal?: AbortSignal) => request(url, { signal: signal ?? null, headers });
 
 const fresh = (url: string) => {
@@ -344,9 +197,9 @@ export const refresh = async (whole = false) => {
       await import("@surface/keep").then((m) => m.stash(), () => {});
       return leave(location.href);
     }
-    anew = whole;
+    match.whole = whole;
     const status = await show(answer, false, asked);
-    anew = false;
+    match.whole = false;
     tag = answer.headers.get("etag") ?? tag;
     return status;
   } catch {
@@ -357,10 +210,15 @@ export const refresh = async (whole = false) => {
 let pressed = false;
 doc.addEventListener("pointerdown", () => (pressed = true), { capture: true, passive: true });
 for (const type of ["pointerup", "pointercancel"]) doc.addEventListener(type, () => (pressed = false), { capture: true, passive: true });
-export const released = async () => {
+export const unpressed = async () => {
   while (pressed) await new Promise((done) => setTimeout(done, 16));
 };
 
+export const address = (form: HTMLFormElement, by: HTMLElement | null) => (by?.hasAttribute("formaction") ? (by as HTMLButtonElement).formAction : form.action);
+export const undelivered = (error: unknown) => {
+  toast("That did not go through. Nothing was lost, so try again.", "bad");
+  reportError(error);
+};
 export const busy = new WeakMap<HTMLFormElement, Promise<unknown>>();
 const attempts = new WeakMap<HTMLFormElement, [string, string]>();
 export const send = async (form: HTMLFormElement, by: HTMLElement | null) => {
@@ -369,7 +227,6 @@ export const send = async (form: HTMLFormElement, by: HTMLElement | null) => {
   if (files && !files.fits(form)) return;
   form.dataset.state = "pending";
   await busy.get(form);
-  const to = by?.hasAttribute("formaction") ? (by as HTMLButtonElement).formAction : form.action;
   const data = new FormData(form, by);
   const sent = new URLSearchParams([...data].map(([name, value]) => [name, typeof value === "string" ? value : `${value.name} ${value.size} ${value.lastModified}`])).toString();
   const [last, id] = attempts.get(form) ?? [];
@@ -384,7 +241,7 @@ export const send = async (form: HTMLFormElement, by: HTMLElement | null) => {
   let refused = false;
   try {
     const asked = performance.now();
-    const answer = await request(to, { method: "POST", body: files ? data : new URLSearchParams(sent), headers: { ...holding(), "idempotency-key": key } }, files?.post(form));
+    const answer = await request(address(form, by), { method: "POST", body: files ? data : new URLSearchParams(sent), headers: { ...holding(), "idempotency-key": key } }, files?.post(form));
     if (failed(answer)) throw Error(`${answer.status}`);
     if (outdated(answer)) {
       if (answer.ok) return await leave(/data-location="([^"]+)"/.exec(await answer.text())?.[1] ?? location.href);
@@ -394,14 +251,13 @@ export const send = async (form: HTMLFormElement, by: HTMLElement | null) => {
       return form.requestSubmit(by);
     }
     if (over && answer.ok && !(await answer.clone().text()).includes(`data-region="${over.id}"`)) over.close();
-    if (answer.ok) for (const el of form.elements) settle(el, holds(el));
+    if (answer.ok) for (const el of form.elements) settle(el, value(el));
     const status = await show(answer, false, asked);
     if (status < 500) attempts.delete(form);
     saved = status < 400;
     refused = !saved;
   } catch (error) {
-    toast("That did not go through. Nothing was lost, so try again.", "bad");
-    reportError(error);
+    undelivered(error);
   } finally {
     delete form.dataset.state;
     form.inert = false;

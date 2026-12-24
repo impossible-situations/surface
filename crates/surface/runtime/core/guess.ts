@@ -1,5 +1,5 @@
 import { page } from "@surface/core";
-import { apply, request, edited, guesses, holding, outdated, place, put, refresh, toast } from "@surface/patch";
+import { address, apply, request, edited, guesses, holding, outdated, place, put, refresh, toast } from "@surface/patch";
 
 type Guess = { key: string; parts: HTMLTemplateElement[]; undo: (() => void)[]; adds: boolean; saved: boolean };
 
@@ -62,11 +62,11 @@ guesses.off = (html) => {
 };
 guesses.on = () => shown.forEach(play);
 
-const held = new WeakMap<HTMLFormElement, number>();
+const sending = new WeakMap<HTMLFormElement, number>();
 const latest = new WeakMap<HTMLFormElement, Guess>();
-const released = (form: HTMLFormElement, saved: boolean) => {
-  const left = held.get(form)! - 1;
-  held.set(form, left);
+const answered = (form: HTMLFormElement, saved: boolean) => {
+  const left = sending.get(form)! - 1;
+  sending.set(form, left);
   if (left) return true;
   const missed = form.dataset.held === "missed";
   delete form.dataset.held;
@@ -97,7 +97,7 @@ const sent = async (to: string, body: BodyInit, key: string) => {
 export const guess = async (form: HTMLFormElement, by: HTMLElement | null) => {
   if (form.dataset.guess !== "change" && form.closest('[data-state="pending"]')) return;
   const data = new FormData(form, by);
-  const to = by?.hasAttribute("formaction") ? (by as HTMLButtonElement).formAction : form.action;
+  const to = address(form, by);
   const body = form.enctype.startsWith("multipart") ? data : new URLSearchParams(data as any);
   const holder = by?.querySelector(":scope > template") ? by : form;
   const parts = [...holder.querySelectorAll<HTMLTemplateElement>(":scope > template")].map((part) => written(part, data));
@@ -109,7 +109,7 @@ export const guess = async (form: HTMLFormElement, by: HTMLElement | null) => {
   if (made.adds) form.reset();
   const choice = form.dataset.guess === "change";
   if (choice) {
-    held.set(form, (held.get(form) ?? 0) + 1);
+    sending.set(form, (sending.get(form) ?? 0) + 1);
     form.dataset.held ??= "";
     latest.set(form, made);
   }
@@ -118,7 +118,7 @@ export const guess = async (form: HTMLFormElement, by: HTMLElement | null) => {
     await before;
     if (choice && !by && latest.get(form) !== made) {
       flying--;
-      held.set(form, held.get(form)! - 1);
+      sending.set(form, sending.get(form)! - 1);
       drop(made);
       return guesses.on();
     }
@@ -133,7 +133,7 @@ export const guess = async (form: HTMLFormElement, by: HTMLElement | null) => {
     if (!answer.ok || made.adds || !flying) drop(made);
     else made.saved = true;
     if (!answer.ok && !mine) toast("That did not go through, so it was put back.", "bad");
-    const missed = choice && !released(form, answer.ok);
+    const missed = choice && !answered(form, answer.ok);
     apply(mine ? html : "", asked);
     if (!answer.ok && made.adds) for (const [el, value] of typed) el.value = el.value ? `${value}${el.localName === "textarea" ? "\n" : " "}${el.value}` : value;
     if (missed || (!flying && unsure)) {

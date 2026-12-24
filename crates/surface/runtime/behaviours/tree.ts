@@ -1,4 +1,4 @@
-import { along, chord } from "@surface/keys";
+import { along, chord, stop } from "@surface/keys";
 import { typeahead } from "@surface/typeahead";
 
 export const tree = (root: HTMLElement, signal: AbortSignal) => {
@@ -9,12 +9,9 @@ export const tree = (root: HTMLElement, signal: AbortSignal) => {
   const row = (item: HTMLElement) => item.firstElementChild as HTMLElement;
   const search = typeahead();
 
-  const stop = (item?: HTMLElement) => {
-    for (const one of all()) one.tabIndex = one === item ? 0 : -1;
-  };
   const go = (item?: HTMLElement | null) => {
     if (!item) return;
-    stop(item);
+    stop(all(), item);
     item.focus();
   };
   const fold = (item: HTMLElement, open: boolean) => {
@@ -52,5 +49,5 @@ export const tree = (root: HTMLElement, signal: AbortSignal) => {
     if (item.ariaExpanded && !(target as Element).closest("a")) fold(item, item.ariaExpanded === "false");
   }, { signal });
   const here = seen();
-  stop(here.find((item) => item === document.activeElement) ?? here.find((item) => item.ariaCurrent) ?? here[0]);
+  stop(all(), here.find((item) => item === document.activeElement) ?? here.find((item) => item.ariaCurrent) ?? here[0]);
 };

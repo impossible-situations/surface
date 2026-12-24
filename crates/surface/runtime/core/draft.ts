@@ -1,4 +1,4 @@
-import { apply, busy, request, edited, failed, fetched, holding, holds, outdated, released, settle, toast } from "@surface/patch";
+import { apply, busy, request, edited, failed, fetched, holding, outdated, settle, unpressed, undelivered, value } from "@surface/patch";
 import { calm, slide, tops } from "./shared/slide.ts";
 
 type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
@@ -8,7 +8,7 @@ const ask = async (form: HTMLFormElement, by: HTMLElement | null) => {
   waiting.delete(form);
   if (!form.isConnected) return;
   const url = form.dataset.draft!;
-  const sent = [...form.elements].map((el) => [el, holds(el)] as [Field, unknown]);
+  const sent = [...form.elements].map((el) => [el, value(el)] as [Field, unknown]);
   const focus = document.activeElement as HTMLElement | null;
   by?.setAttribute("aria-busy", "true");
   try {
@@ -21,7 +21,7 @@ const ask = async (form: HTMLFormElement, by: HTMLElement | null) => {
       return form.submit();
     }
     const html = await answer.text();
-    await released();
+    await unpressed();
     if (!form.isConnected) return;
     if (answer.status !== 401) for (const [el, was] of sent) settle(el, was);
     const rows = by && !calm.matches ? tops(form.querySelectorAll("[data-key]")) : [];
@@ -30,8 +30,7 @@ const ask = async (form: HTMLFormElement, by: HTMLElement | null) => {
     if (focus?.isConnected && document.activeElement === document.body) focus.focus();
     for (const [el, top] of rows) if (el.isConnected) slide(el, top);
   } catch (error) {
-    toast("That did not go through. Nothing was lost, so try again.", "bad");
-    reportError(error);
+    undelivered(error);
   } finally {
     by?.removeAttribute("aria-busy");
     form.dispatchEvent(new CustomEvent("settled", { detail: { by } }));

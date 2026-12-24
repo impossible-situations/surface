@@ -5,14 +5,14 @@ export const held = (button: HTMLElement, signal: AbortSignal) => {
     if (button.matches(":disabled")) return;
     times++;
     button.click();
-    timer = setTimeout(again, 60) as unknown as number;
+    timer = setTimeout(again, 60);
   };
   const stop = () => clearTimeout(timer);
   button.addEventListener("pointerdown", (event) => {
     if (event.button) return;
     stop();
     times = 0;
-    timer = setTimeout(again, 400) as unknown as number;
+    timer = setTimeout(again, 400);
   }, { signal });
   for (const type of ["pointerup", "pointerleave", "pointercancel"]) button.addEventListener(type, stop, { signal });
   button.addEventListener("contextmenu", (event) => event.preventDefault(), { signal });

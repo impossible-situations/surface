@@ -1,10 +1,12 @@
+import { chord } from "@surface/keys";
+
 const plain = (words: string) => words.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 export const typeahead = () => {
   let typed = "";
   let last = 0;
   return (event: KeyboardEvent, items: HTMLElement[], at: number) => {
-    if (event.key.length > 1 || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key.length > 1 || chord(event)) return;
     const waiting = event.timeStamp - last < 600 && typed !== "";
     if (event.key === " " && !waiting) return;
     typed = (waiting ? typed : "") + plain(event.key);

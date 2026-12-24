@@ -77,10 +77,7 @@ body:has(> .root) {
   align-items: center;
 }
 .text, .label, .count { transition: opacity var(--fast); }
-.tip {
-  --size-tip: calc(var(--size-rail) - var(--space-3));
-  display: none;
-}
+.tip { display: none; }
 @media (width >= 48rem) {
   :root[data-rail] :is(.text, .label, .count) { opacity: 0; }
   :root[data-rail] .heading::after {

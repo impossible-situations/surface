@@ -39,7 +39,7 @@ const ask = async () => {
   return import("@surface/overlay").then(async ({ open }) => !(await open(dialog)).cancelled, plainly);
 };
 
-page.holds = (event) => {
+page.guard = (event) => {
   if (!event.cancelable || event.info === "leave" || !any()) return false;
   event.preventDefault();
   void ask().then((sure) => sure && nav.navigate(event.destination.url, { info: "leave" }));

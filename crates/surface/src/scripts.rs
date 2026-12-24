@@ -12,7 +12,7 @@ use std::{
 use surface_view::digest;
 
 const TARGET: &str = "--target=chrome123,firefox128,safari17.5";
-const COPIED: [&str; 2] = ["island", "toast"];
+const COPIED: &str = "island";
 const BUILT: &str = "built.json";
 
 pub type Code = BTreeMap<String, String>;
@@ -130,7 +130,7 @@ fn app(
 ) -> Result<(Code, Meta), String> {
     let mut args: Vec<String> =
         std::iter::once("core").chain(shared.iter().map(String::as_str)).map(|n| format!("--external:@surface/{n}")).collect();
-    let mut at: BTreeMap<String, PathBuf> = COPIED.iter().map(|n| (n.to_string(), module(n))).collect();
+    let mut at: BTreeMap<String, PathBuf> = BTreeMap::from([(COPIED.to_string(), module(COPIED))]);
     for dir in [Some(Path::new(FRAMEWORK).join("runtime/behaviours")), own.map(Path::to_path_buf)].into_iter().flatten() {
         for f in std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten().map(|f| f.path()) {
             if f.extension().is_some_and(|e| e == "ts")
@@ -283,7 +283,7 @@ fn built(libraries: &[Library], work: &Path) -> Result<Vec<(PathBuf, Built)>, St
         .map_err(|e| e.to_string())?
         .flatten()
         .filter_map(|f| Some(f.file_name().to_str()?.strip_suffix(".ts")?.to_string()))
-        .filter(|n| n != "core" && !COPIED.contains(&n.as_str()))
+        .filter(|n| n != "core" && n != COPIED)
         .map(|n| (n.clone(), module(&n)))
         .collect();
     framework_files.extend(dev());

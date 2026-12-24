@@ -1,4 +1,4 @@
-import { hear, holding, refresh, released } from "@surface/patch";
+import { hear, holding, refresh, unpressed } from "@surface/patch";
 
 export const mount = (el: HTMLElement) => {
   let source: EventSource | undefined;
@@ -27,7 +27,7 @@ export const mount = (el: HTMLElement) => {
     of = here();
     const now = (source = new EventSource(`${el.dataset.at}?${new URLSearchParams({ of, holds })}`));
     now.onmessage = async ({ data }) => {
-      await released();
+      await unpressed();
       if (now === source && of === here()) hear(data);
     };
     now.addEventListener("over", () => {

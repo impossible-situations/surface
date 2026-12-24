@@ -4,11 +4,11 @@ type Module = { mount?: (el: any) => void };
 export const served = new WeakMap<Element, Element>();
 export const views = new WeakMap<Element, (state: string) => void>();
 export const openers = new WeakMap<Element, Element>();
-export const page = { leaving: false, holds: (_event: any) => false, guess: undefined as undefined | ((form: HTMLFormElement, by: HTMLElement | null) => Promise<void>) };
+export const page = { leaving: false, guard: (_event: any) => false, guess: undefined as undefined | ((form: HTMLFormElement, by: HTMLElement | null) => Promise<void>) };
 
 const waking = new WeakMap<Element, Promise<unknown>>();
 const awake = new WeakSet<Element>();
-export const wake = (el: HTMLElement) => {
+const wake = (el: HTMLElement) => {
   let started = waking.get(el);
   if (!started) {
     started = Promise.all(el.dataset.island!.split(" ").map((name) => import(name) as Promise<Module>)).then(
@@ -27,7 +27,7 @@ export const wake = (el: HTMLElement) => {
 };
 const asleep = (el: Element | null | undefined): el is HTMLElement => !!el?.matches("[data-island]") && !awake.has(el);
 const within = (el: Element | null) => (el ? [el, ...el.querySelectorAll("[data-island]")].filter(asleep) : []);
-const target = (el: Element) => doc.getElementById(el.getAttribute("popovertarget") ?? el.getAttribute("commandfor") ?? "");
+export const target = (el: Element) => doc.getElementById(el.getAttribute("popovertarget") ?? el.getAttribute("commandfor") ?? "");
 const opens = "[popovertarget],[commandfor]";
 
 for (const type of ["pointerover", "focusin", "click"])

@@ -12,7 +12,7 @@ if (matchMedia("(hover: none)").matches) idle(() => void (document.querySelector
 
 nav?.addEventListener("navigate", (event: any) => {
   if (page.leaving || event.navigationType === "reload" || !event.canIntercept || event.hashChange || event.downloadRequest !== null || event.formData) return;
-  if (page.holds(event)) return;
+  if (page.guard(event)) return;
   const { url } = event.destination;
   const quiet = event.info === "quiet";
   const over = document.querySelectorAll("dialog[open],:popover-open");

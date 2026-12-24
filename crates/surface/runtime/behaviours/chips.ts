@@ -1,4 +1,4 @@
-import { along, chord } from "@surface/keys";
+import { along, chord, composing } from "@surface/keys";
 
 export const chips = (box: HTMLElement, input: HTMLInputElement, blank: HTMLTemplateElement, signal: AbortSignal, off?: (value: string, words: string) => void) => {
   const all = () => [...box.children] as HTMLElement[];
@@ -33,7 +33,7 @@ export const chips = (box: HTMLElement, input: HTMLInputElement, blank: HTMLTemp
   };
 
   input.addEventListener("keydown", (event) => {
-    if (input.selectionStart || input.selectionEnd || chord(event) || event.isComposing) return;
+    if (input.selectionStart || input.selectionEnd || chord(event) || composing(event)) return;
     if (event.key === "Backspace" && !input.value && !event.repeat) drop(all().at(-1));
     else if (along(input, event.key) === -1) button(all().at(-1))?.focus();
     else return;

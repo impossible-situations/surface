@@ -54,7 +54,7 @@ export const reorder = (list: HTMLElement, moved: (item: HTMLElement, at: number
     else if (put(item, to)) {
       item.scrollIntoView({ block: "nearest" });
       clearTimeout(timer);
-      timer = setTimeout(end, 600) as unknown as number;
+      timer = setTimeout(end, 600);
     }
     event.preventDefault();
     moved(item, items().indexOf(item) + 1, items().length);

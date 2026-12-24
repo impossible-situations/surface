@@ -1,16 +1,13 @@
-import { along, chord } from "@surface/keys";
+import { along, chord, stop } from "@surface/keys";
 
 const typing = (el: Element) => el.matches("textarea,input:not([type=checkbox],[type=radio],[type=button])") && (el as HTMLInputElement);
 
 export const roving = (list: HTMLElement, items: () => HTMLElement[], signal: AbortSignal, moved?: (item: HTMLElement) => void) => {
-  const stop = (item?: HTMLElement) => {
-    for (const one of items()) one.tabIndex = one === item ? 0 : -1;
-  };
   const holding = (at: EventTarget | null) => items().findIndex((item) => item.contains(at as Node));
 
   list.addEventListener("focusin", ({ target }) => {
     const item = items()[holding(target)];
-    if (item) stop(item);
+    if (item) stop(items(), item);
   }, { signal });
   list.addEventListener("keydown", (event) => {
     const all = items();
@@ -25,5 +22,5 @@ export const roving = (list: HTMLElement, items: () => HTMLElement[], signal: Ab
     item.focus();
     moved?.(item);
   }, { signal });
-  if (!items().some((item) => item.tabIndex === 0) || items().filter((item) => item.tabIndex === 0).length > 1) stop(items()[Math.max(holding(document.activeElement), 0)]);
+  if (items().filter((item) => item.tabIndex === 0).length !== 1) stop(items(), items()[Math.max(holding(document.activeElement), 0)]);
 };
