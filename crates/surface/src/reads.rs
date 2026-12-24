@@ -23,6 +23,7 @@ pub(crate) fn clock() -> u64 {
 pub(crate) struct Used {
     pub topics: BTreeSet<Topic>,
     pub until: Option<u64>,
+    pub heard: bool,
     pub loose: bool,
     pub personal: bool,
     pub names: Vec<String>,
@@ -32,6 +33,7 @@ impl Used {
     pub(crate) fn add(&mut self, u: &Used) {
         self.topics.extend(&u.topics);
         self.until = self.until.into_iter().chain(u.until).min();
+        self.heard |= u.heard;
         self.loose |= u.loose;
         self.personal |= u.personal;
         self.names.extend(u.names.iter().cloned());
@@ -171,7 +173,7 @@ impl Reads {
         if used.loose || used.until.is_some_and(|u| u <= clock()) {
             return false;
         }
-        if used.until.is_none() && !used.topics.is_empty() && !self.changes.hears() {
+        if used.heard && !self.changes.hears() {
             return false;
         }
         let topics: Vec<Topic> = used.topics.iter().copied().collect();
@@ -290,6 +292,7 @@ impl<'a> Reading<'a> {
         if self.reads.changes.hears() && !self.used.topics.is_empty() {
             self.used.until = None
         }
+        self.used.heard = self.used.until.is_none() && !self.used.topics.is_empty();
         let known = self.shared || self.who.is_some();
         if !known {
             self.used.loose = true
@@ -408,6 +411,17 @@ mod tests {
         assert_eq!(t.read(Some("a"), None, |r| r.told("x").kept(soon)).await, 3, "but its own changes are");
         tokio::time::sleep(soon * 2).await;
         assert_eq!(t.read(Some("a"), None, |r| r.told("x").kept(soon)).await, 4);
+    }
+
+    #[tokio::test]
+    async fn time_vouches_for_no_read_but_its_own() {
+        let t = Try::new(Changes::unheard());
+        let (_, used) = noted(async {
+            t.read(Some("a"), None, |r| r.told("x")).await;
+            t.read(Some("a"), None, |r| r.kept(Duration::from_secs(60))).await
+        })
+        .await;
+        assert!(used.until.is_some() && !t.reads.stands(&used, t.reads.changes.place(), None, None));
     }
 
     #[tokio::test]

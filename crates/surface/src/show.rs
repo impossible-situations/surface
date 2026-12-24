@@ -56,11 +56,11 @@ impl Receipt {
     pub(crate) fn read(held: &str) -> Option<Receipt> {
         let p: Vec<&str> = held.split('~').skip(1).collect();
         let n = |i: usize| u64::from_str_radix(p.get(i)?, 36).ok();
-        let topics = p.get(4)?.split('.').filter(|t| !t.is_empty()).map(|t| u64::from_str_radix(t, 36).ok()).collect::<Option<_>>()?;
+        let topics = p.get(5)?.split('.').filter(|t| !t.is_empty()).map(|t| u64::from_str_radix(t, 36).ok()).collect::<Option<_>>()?;
         Some(Receipt {
             inputs: n(0)?,
             since: Place { order: n(1)?, at: n(2)? },
-            used: Used { topics, until: n(3).filter(|u| *u > 0), ..Default::default() },
+            used: Used { topics, until: n(3).filter(|u| *u > 0), heard: n(4)? > 0, ..Default::default() },
         })
     }
     fn text(&self) -> String {
@@ -68,11 +68,12 @@ impl Receipt {
             return String::new();
         }
         format!(
-            "~{}~{}~{}~{}~{}",
+            "~{}~{}~{}~{}~{}~{}",
             code(self.inputs),
             code(self.since.order),
             code(self.since.at),
             code(self.used.until.unwrap_or(0)),
+            u8::from(self.used.heard),
             self.used.topics.iter().map(|t| code(*t)).collect::<Vec<_>>().join(".")
         )
     }

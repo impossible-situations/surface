@@ -250,9 +250,11 @@ def copies(program):
     )
     told("select pg_terminate_backend(pid) from pg_stat_activity where query like '%surface_changes%' and pid<>pg_backend_pid()")
     told("update goods set count=11 where id=6; select surface_changed('goods')")
+    seen = [shelf(Tab(x, {"name": "bo"}).ask("GET", "/stock", patch=False))[6] for x in many]
+    check("a change made while no copy is listening shows at once", seen == [11] * 3, seen)
     time.sleep(1.2)
     seen = [shelf(Tab(x, {"name": "bo"}).ask("GET", "/stock", patch=False))[6] for x in many]
-    check("a change made while no copy was listening is found on return", seen == [11] * 3, seen)
+    check("and still does once they listen again", seen == [11] * 3, seen)
 
     def person(n):
         t = Tab(many, {"name": ["ada", "bo", "cy"][n % 3]})

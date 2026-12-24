@@ -121,11 +121,11 @@ enum Drew {
 }
 impl Live {
     fn receipts(&self) -> impl Iterator<Item = (&String, Receipt)> {
-        self.holds.iter().filter_map(|(id, h)| Some((id, Receipt::read(h)?)))
+        let hears = self.ask.surface.reads().changes.hears();
+        self.holds.iter().filter_map(|(id, h)| Some((id, Receipt::read(h)?))).filter(move |(_, r)| hears || !r.used.heard)
     }
     fn stale(&self) -> HashSet<String> {
-        let hears = self.ask.surface.reads().changes.hears();
-        self.receipts().filter(|(_, r)| (hears || r.used.until.is_some()) && !r.stands(&self.ask)).map(|(id, _)| id.clone()).collect()
+        self.receipts().filter(|(_, r)| !r.stands(&self.ask)).map(|(id, _)| id.clone()).collect()
     }
     fn due(&self) -> Option<Instant> {
         self.receipts().filter_map(|(_, r)| r.used.until).min().map(|u| Instant::now() + Duration::from_millis(u.saturating_sub(clock())))

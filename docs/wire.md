@@ -47,7 +47,7 @@ Inside a region with `data-was`, an empty element with `data-same` stands for on
 
 ## A drawing
 
-A drawing is written as a fingerprint. For a part of a page made with `ask.show`, a receipt follows it: what the part was given, when it was read, when it stops being right, and the topics it read. The pieces have `~` between them. The server checks a receipt against the changes it has heard of. A receipt gives nobody access to anything, because the handler runs as it would for any request.
+A drawing is written as a fingerprint. For a part of a page made with `ask.show`, a receipt follows it: what the part was given, when it was read, when it stops being right, whether that depends on hearing of changes, and the topics it read. The pieces have `~` between them. The server checks a receipt against the changes it has heard of. A receipt gives nobody access to anything, because the handler runs as it would for any request.
 
 ## Status
 
