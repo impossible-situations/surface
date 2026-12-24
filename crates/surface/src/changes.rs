@@ -220,6 +220,24 @@ impl Changes {
         let k = self.0.known.lock().unwrap();
         Place { order: k.order, at: if heard { k.head } else { u64::MAX } }
     }
+    /// Whether every change made before now is told within `most`, those held back by an older transaction included.
+    pub(crate) async fn all_told(&self, most: Duration) -> bool {
+        let told = async {
+            let mut tick = self.watch();
+            let head = loop {
+                let p = self.catch_up().await;
+                if p.at != u64::MAX {
+                    break p;
+                }
+            };
+            while matches!(self.place(), p if p.order == head.order && p.at < head.at) {
+                if tick.changed().await.is_err() {
+                    return;
+                }
+            }
+        };
+        timeout(most, told).await.is_ok()
+    }
 
     pub fn place(&self) -> Place {
         let k = self.0.known.lock().unwrap();
@@ -375,6 +393,21 @@ mod tests {
         assert!(!c.untouched(&[topic("a")], c.place()), "read again until the order has moved past it");
         heard(&c, &tx, Ok(batch(58, &[("a", 57)]))).await;
         assert!(!c.untouched(&[topic("a")], read) && c.untouched(&[topic("a")], c.place()));
+    }
+
+    #[tokio::test]
+    async fn all_is_told_only_once_an_older_transaction_has_finished() {
+        let (c, tx) = scripted().await;
+        heard(&c, &tx, Ok(batch(50, &[]))).await;
+        let every = c.clone();
+        let mut told = tokio::spawn(async move { every.all_told(Duration::from_secs(5)).await });
+        for _ in 0..10 {
+            tx.send(Ok(Batch { head: 60, ..batch(50, &[]) })).await.unwrap();
+            assert!(timeout(Duration::from_millis(20), &mut told).await.is_err(), "a change below 60 may still be on its way");
+        }
+        tx.send(Ok(batch(60, &[("a", 57)]))).await.unwrap();
+        assert!(told.await.unwrap());
+        assert!(!Changes::from(Log::new(1)).all_told(Duration::from_millis(100)).await, "it follows nothing");
     }
 
     #[tokio::test]

@@ -11,6 +11,7 @@ use std::{
     hash::Hash,
     pin::Pin,
     sync::{Arc, atomic::Ordering::Relaxed},
+    time::Duration,
 };
 use surface_view::View;
 
@@ -326,7 +327,10 @@ async fn prove<'a, E: Send + 'a>(
         }
         // Another program's change may be on its way here, which is late but not lost.
         let changes = &ask.surface.reads().changes;
-        changes.catch_up().await;
+        if !changes.all_told(Duration::from_secs(5)).await {
+            eprintln!("{} on {} could not be proved, because the changes behind it were not heard in time.", p.id, ask.address());
+            continue;
+        }
         let topics: Vec<u64> = used.topics.iter().copied().collect();
         if !changes.untouched(&topics, before) {
             continue;

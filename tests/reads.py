@@ -100,8 +100,12 @@ def copies(check,ports):
     o=Tab(many[1],{'name':'bo'}); o.ask('GET','/stock',patch=False); live=o.follow(); took=[]
     for n in range(20): at=time.perf_counter(); a.ask('POST','/stock/3/return' if n%2 else '/stock/3/take',{},to=0); said=live.next(); took.append((time.perf_counter()-at)*1000); assert 'data-region="goods"' in said; time.sleep(.21)
     took.sort(); check('a page open on another copy is told',took[10]<100,took); print(f'       told on another copy: median {took[10]:.0f} ms, slowest {took[-1]:.0f} ms')
-    slow=sql("begin; update goods set count=7 where id=5; select surface_changed('goods'); select pg_sleep(1.5); commit",wait=False); time.sleep(.5); a.ask('POST','/stock/4/take',{},to=0); d=a.ask('GET','/stock',patch=False,to=2); mine=shelf(d)[4]; slow.wait(); time.sleep(.3)
-    seen=[shelf(Tab(x,{'name':'bo'}).ask('GET','/stock',patch=False)) for x in many]; check('a slow change that began before a quick one is not missed',mine==34 and all(x[5]==7 and x[4]==34 for x in seen),(mine,seen))
+    slow=sql("begin; update goods set count=7 where id=5; select surface_changed('goods'); select pg_sleep(1.5); commit",wait=False); time.sleep(.5); a.ask('POST','/stock/4/take',{},to=0); d=a.ask('GET','/stock',patch=False,to=2); mine=shelf(d)[4]; slow.wait(); end=time.time()+5
+    while True:
+        seen=[shelf(Tab(x,{'name':'bo'}).ask('GET','/stock',patch=False)) for x in many]
+        if all(x[5]==7 and x[4]==34 for x in seen) or time.time()>end: break
+        time.sleep(.05)
+    check('a slow change that began before a quick one is not missed',mine==34 and all(x[5]==7 and x[4]==34 for x in seen),(mine,seen))
     sql("select pg_terminate_backend(pid) from pg_stat_activity where query like '%surface_changes%' and pid<>pg_backend_pid()"); sql("update goods set count=11 where id=6; select surface_changed('goods')"); time.sleep(1.2)
     seen=[shelf(Tab(x,{'name':'bo'}).ask('GET','/stock',patch=False))[6] for x in many]; check('a change made while no copy was listening is found on return',seen==[11]*3,seen)
     def person(n):
