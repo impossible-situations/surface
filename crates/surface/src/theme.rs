@@ -1,8 +1,9 @@
 use std::{collections::BTreeMap, path::PathBuf};
 use surface_view::{
     Fault, Files, Pos, Ty, View, digest,
+    ir::Plan,
     kept::{self, Kept},
-    plan::{self, Plan, Set},
+    plan::{self, Set},
     reader::Reader,
     render::{self, Stopped},
 };
@@ -108,19 +109,15 @@ impl Theme {
         let html = html.placed(&|n| assets.get(&format!("{n}.js")).map(|f| format!("/assets/{f}")));
         Ok(Theme { html, text, css, id, ty })
     }
+    pub(crate) fn at(offer: &Offer, dir: &str, page: &str) -> Result<Theme, Vec<Fault>> {
+        let own = folder(dir).map_err(|e| vec![Fault::new(dir, Pos::START, "theme", e, None)])?;
+        Theme::read(offer, own, page).map_err(|f| f.into_iter().map(|f| Fault { file: format!("{dir}/{}", f.file), ..f }).collect())
+    }
     pub fn all(offer: &Offer, dir: &str, page: &str) -> Result<(usize, Vec<Vec<Fault>>), String> {
         let mut dirs: Vec<PathBuf> =
             std::fs::read_dir(dir).map_err(|e| format!("{dir}: {e}"))?.flatten().map(|f| f.path()).filter(|p| p.is_dir()).collect();
         dirs.sort();
-        let bad: Vec<_> = dirs
-            .iter()
-            .filter_map(|d| {
-                let at = d.display().to_string();
-                Theme::read(offer, folder(&at).ok()?, page)
-                    .err()
-                    .map(|f| f.into_iter().map(|f| Fault { file: format!("{at}/{}", f.file), ..f }).collect())
-            })
-            .collect();
+        let bad: Vec<_> = dirs.iter().filter_map(|d| Theme::at(offer, &d.display().to_string(), page).err()).collect();
         Ok((dirs.len() - bad.len(), bad))
     }
     pub fn keep(&self, data: &serde_json::Value, reader: &Reader) -> Result<Kept, Stopped> {
@@ -144,7 +141,6 @@ pub fn folder(dir: &str) -> Result<Vec<(String, String)>, String> {
     let mut out: Vec<(String, String)> = std::fs::read_dir(dir)
         .map_err(|e| format!("{dir}: {e}"))?
         .flatten()
-        .filter(|f| f.file_name() != "data.json")
         .filter_map(|f| Some((f.file_name().to_string_lossy().into_owned(), std::fs::read_to_string(f.path()).ok()?)))
         .collect();
     out.sort();
@@ -154,30 +150,42 @@ pub fn folder(dir: &str) -> Result<Vec<(String, String)>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    const OWN: [(&str, &str); 6] = [
+        ("theme.json", r#"{"language":1}"#),
+        ("schema.json", r#"{"title":"text","stock":["in","out"],"said":[{"id":"text","words":"text"}]}"#),
+        ("home.view.html", "<main><h1 class=\"root\">{title}</h1><p if=\"stock == 'out'\">Sold out</p></main>"),
+        ("home.view.md", "# {title}\n\n<group if=\"stock == 'out'\">Sold out.</group>"),
+        ("home.css", ".root { color: var(--brand-leaf); }"),
+        ("tokens.json", r##"{"brand-leaf":"#063"}"##),
+    ];
     fn read(page: &str, more: &[(&str, &str)]) -> Result<Theme, String> {
-        let mut own = vec![
-            ("theme.json", r#"{"language":1}"#),
-            ("schema.json", r#"{"title":"text"}"#),
-            ("home.view.html", "<h1 class=\"root\">{title}</h1>"),
-            ("home.css", ".root { color: var(--brand-leaf); }"),
-            ("tokens.json", r##"{"brand-leaf":"#063"}"##),
-        ];
-        for (n, t) in more {
-            own.retain(|(o, _)| o != n);
-            own.push((n, t))
-        }
-        Theme::read(&Offer::default(), own.into_iter().map(|(n, t)| (n.into(), t.into())).collect(), page).map_err(|f| f[0].to_string())
+        let kept = OWN.iter().filter(|(n, _)| more.iter().all(|m| m.0 != *n));
+        let own = kept.chain(more).map(|(n, t)| (n.to_string(), t.to_string())).collect();
+        Theme::read(&Offer::default(), own, page).map_err(|f| f[0].to_string())
+    }
+    fn refuses(more: (&str, &str), says: &str) {
+        let e = read("home", &[more]).err().expect(says);
+        assert!(e.contains(says), "{e}")
+    }
+    fn reader() -> Reader {
+        Reader::new("en-AU", "UTC", None, surface_view::Moment(0))
+    }
+
+    #[test]
+    fn a_theme_answers_in_both_forms() {
+        let (t, d) = (read("home", &[]).unwrap(), json!({"title": "Tide mug", "stock": "out", "said": []}));
+        assert!(t.holds(&d) && !t.holds(&json!({"title": "Tide mug"})));
+        assert!(t.page(&d, &reader()).unwrap().contains(">Tide mug</h1><p>Sold out</p>"));
+        assert_eq!(t.markdown(&d, &reader()).unwrap().unwrap().trim(), "# Tide mug\n\nSold out.");
     }
     #[test]
     fn a_page_of_a_theme_may_have_a_schema_of_its_own() {
-        let more = [
-            ("card.schema.json", r#"{"name":"text"}"#),
-            ("card.view.html", "<p>{name}</p>"),
-            ("home.view.html", "<h1 class=\"root\">{title}</h1>"),
-        ];
+        let more = [("card.schema.json", r#"{"name":"text"}"#), ("card.view.html", "<p>{name}</p>")];
         assert!(read("card", &more).is_ok(), "{:?}", read("card", &more).err());
         assert!(read("home", &more).is_ok());
-        assert!(read("card", &[("card.view.html", "<p>{name}</p>")]).err().unwrap().contains("name"));
+        assert!(read("card", &more[1..]).err().unwrap().contains("name"));
     }
     #[test]
     fn a_theme_names_its_own_tokens_and_no_others() {
@@ -191,5 +199,19 @@ mod tests {
         ] {
             assert!(read("home", &[("tokens.json", bad)]).is_err(), "{bad}")
         }
+    }
+    #[test]
+    fn a_theme_cannot_do_what_only_code_may() {
+        refuses(("x.ts", "alert(1)"), "cannot bring a script");
+        refuses(("home.view.html", "<h1>{secret}</h1>"), "`secret` is not a field");
+        refuses(("home.view.md", "# {title}"), "has a case for `stock` being `out`");
+    }
+    #[test]
+    fn a_theme_cannot_hold_the_server() {
+        let nested = "<main><group each=\"a in said\"><group each=\"b in said\"><i each=\"c in said\">{c.words}</i></group></group></main>";
+        let t = read("home", &[("home.view.html", nested), ("home.css", ""), ("home.view.md", "# {title}")]).unwrap();
+        let said: Vec<_> = (0..400).map(|i| json!({"id": i.to_string(), "words": "x"})).collect();
+        let page = |n: usize| t.page(&json!({"title": "x", "stock": "in", "said": said[..n]}), &reader());
+        assert!(page(3).is_ok() && page(400).is_err());
     }
 }

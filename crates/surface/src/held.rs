@@ -1,7 +1,7 @@
+use crate::shelf::Shelf;
 use memchr::memmem::Finder;
 use std::{
     borrow::Cow,
-    collections::HashMap,
     hash::{BuildHasher, DefaultHasher, Hash, Hasher, RandomState},
     sync::{Arc, Mutex, OnceLock},
 };
@@ -33,17 +33,9 @@ impl BuildHasher for Keyed {
     }
 }
 
-#[derive(Default)]
-struct Kept {
-    new: HashMap<u64, Arc<Outline>>,
-    old: HashMap<u64, Arc<Outline>>,
-    marks: usize,
-}
-
 pub(crate) struct Held {
     by: Keyed,
-    kept: Mutex<Kept>,
-    most: usize,
+    kept: Mutex<Shelf<u64, Arc<Outline>>>,
     id: Name,
     key: Name,
 }
@@ -89,8 +81,7 @@ impl Held {
                     h.finish()
                 },
             )),
-            kept: Mutex::default(),
-            most,
+            kept: Mutex::new(Shelf::new(most)),
             id: Name::new(" id=\""),
             key: Name::new(" data-key=\""),
         }
@@ -102,8 +93,8 @@ impl Held {
             return (small && !moves(html)).then(|| Sent { is: format!("{:x}", self.by.hash_one(html)), short: None });
         }
         let outline = d.outline.get_or_init(|| if moves(html) { None } else { self.outline(html, None).map(|o| Arc::new(o.0)) }).clone()?;
-        let had = had.and_then(|h| u64::from_str_radix(h, 16).ok()).and_then(|h| self.find(h));
-        self.keep(outline.clone());
+        let had = had.and_then(|h| u64::from_str_radix(h, 16).ok()).and_then(|h| self.kept.lock().unwrap().find(&h));
+        self.kept.lock().unwrap().keep(outline.whole, outline.clone(), outline.marks.len());
         let short = had.and_then(|had| {
             let mut last = d.short.lock().unwrap();
             if let Some((_, s)) = last.as_ref().filter(|l| l.0 == had.whole) {
@@ -114,23 +105,6 @@ impl Held {
             Some(s)
         });
         Some(Sent { is: format!("{:x}", outline.whole), short })
-    }
-
-    fn find(&self, id: u64) -> Option<Arc<Outline>> {
-        let k = self.kept.lock().unwrap();
-        k.new.get(&id).or_else(|| k.old.get(&id)).cloned()
-    }
-    fn keep(&self, o: Arc<Outline>) {
-        let mut k = self.kept.lock().unwrap();
-        if k.new.contains_key(&o.whole) {
-            return;
-        }
-        k.marks += o.marks.len();
-        k.new.insert(o.whole, o);
-        if k.marks > self.most / 2 {
-            k.old = std::mem::take(&mut k.new);
-            k.marks = 0
-        }
     }
 
     fn outline(&self, html: &str, had: Option<&Outline>) -> Option<(Outline, String)> {

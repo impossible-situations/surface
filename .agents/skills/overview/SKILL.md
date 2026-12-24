@@ -51,7 +51,7 @@ for.
 ## Doing it
 
 1. Gather from the sources of truth: the guides in `docs/` for what the
-   framework does, `crates/cargo-surface/skill/SKILL.md` for what an author
+   framework does, `crates/cargo-surface/skills/surface/SKILL.md` for what an author
    does, and the suites in `tests/` for what is held. A claim no source
    supports stays out.
 2. Draft in the shape above.

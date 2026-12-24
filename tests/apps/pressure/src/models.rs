@@ -9,8 +9,7 @@ macro_rules! model { ($($i:item)*) => { $( #[derive(Model, Serialize, Deserializ
 model! {
     pub struct Outer {}
     pub struct Link { pub href: String, pub name: String, pub icon: Icon }
-    pub struct Person { pub id: String, pub name: String }
-    pub struct Sidebar { pub path: String, pub links: Vec<Link>, pub may: String, pub choices: Vec<Person>, pub delay: u32, pub refuse: u32, pub others: u32 }
+    pub struct Sidebar { pub path: String, pub links: Vec<Link>, pub choices: Vec<Choice>, pub delay: u32, pub refuse: u32, pub others: u32 }
 
     pub struct Column { pub id: String, pub name: String, pub cards: View }
     pub struct BoardPage { pub me: String, pub at: String, pub here: String, pub edits: bool, pub mine: View, pub columns: Vec<Column> }
@@ -41,7 +40,7 @@ model! {
     pub struct Moves { pub rows: Vec<Move> }
     pub struct StockPage { pub me: String, pub goods: View, pub picked: View, pub moves: View }
 
-    pub struct ShopPage { pub at: String, pub id: String, pub other: String, pub name: String, pub about: String, pub price: Money, pub stock: String }
+    pub struct SalePage { pub at: String, pub id: String, pub other: String, pub name: String, pub about: String, pub price: Money, pub stock: String }
     pub struct BagLine { pub id: String, pub name: String, pub many: u32, pub sum: Money }
     pub struct Yours { pub at: String, pub hello: String, pub refusal: String, pub lines: Vec<BagLine>, pub total: Money }
 }

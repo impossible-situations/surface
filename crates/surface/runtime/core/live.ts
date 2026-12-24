@@ -1,10 +1,11 @@
 import { views } from "@surface/core";
+import { arrive, calm, slide, tops } from "./shared/slide.ts";
 
 type Scope = any[];
 type Fn = (...scope: any[]) => any;
 type Run = () => void;
 type Bind = { el: Element; scope: Scope; runs: Run[]; early: Run[]; touch: Run };
-type Part = ((b: Bind) => void) & { block?: (scope: Scope) => any[]; };
+type Part = ((b: Bind) => void) & { block?: (scope: Scope) => any[]; keyed?: boolean };
 type Row = { key: unknown; el: Element; scope: Scope; runs: Run[] };
 
 let fresh = 0;
@@ -31,8 +32,6 @@ export const attr = (name: string, fn: Fn): Part => (b) =>
   });
 
 let acted = false;
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const time = { duration: 220, easing: "cubic-bezier(.2,.8,.2,1)" };
 
 export const on = (type: string, fn: Fn): Part => ({ el, scope, touch }) =>
   el.addEventListener(type, () => {
@@ -123,7 +122,7 @@ const repeat = (table: Part[], template: HTMLTemplateElement, part: any, scope: 
   }
   runs.push(() => {
     const old = new Map(rows.map((r) => [r.key, r]));
-    const tops = acted && part.keyed && rows.length < 200 && new Map(rows.map((r) => [r.el, r.el.getBoundingClientRect().top]));
+    const were = acted && part.keyed && rows.length < 200 && tops(rows.map((r) => r.el));
     let at: Element = template;
     const items = part.block(scope);
     const keys = new Set(items.map((item: any) => item.id ?? item));
@@ -148,11 +147,7 @@ const repeat = (table: Part[], template: HTMLTemplateElement, part: any, scope: 
       at = r.el;
       return r;
     });
-    if (tops)
-      for (const { el } of rows) {
-        const by = (tops.get(el) ?? NaN) - el.getBoundingClientRect().top;
-        if (by) el.animate(isNaN(by) ? { opacity: [0, 1], scale: [0.98, 1] } : { translate: [`0 ${by}px`, "0"] }, time);
-      }
+    if (were) for (const { el } of rows) were.has(el) ? slide(el, were.get(el)!) : arrive(el);
     for (const r of rows) for (const run of r.runs) run();
   });
   return after;

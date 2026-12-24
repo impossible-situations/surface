@@ -76,7 +76,7 @@ fn one(files: &Files, set: &Set, stem: &str) -> Guide {
         scripts: files
             .0
             .iter()
-            .filter(|(n, f)| f.path.parent() == folder && n.ends_with(".ts") && files.text(n).contains("island(\""))
+            .filter(|(n, f)| f.path.parent() == folder && files.island(n))
             .map(|(n, _)| n.trim_end_matches(".ts").to_string())
             .collect(),
     }

@@ -1,140 +1,29 @@
 use crate::tour::TOURS;
 use axum::{Router, http::header, routing::get};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use std::{collections::BTreeMap, hint::black_box, sync::LazyLock, time::Instant};
 use surface::{
-    App, Ask, Model,
+    App, Ask,
     http::Document,
     page,
     view::{self, Moment},
 };
 use surface_kit::{BLOCKS, KIT};
 
-#[derive(Model, Serialize, Deserialize, Clone, Default)]
-#[serde(default)]
-pub struct Site {
-    pub name: String,
-    pub href: String,
-    pub about: String,
-    pub from: String,
-    pub unlock: String,
-    pub sent: String,
-    pub script: String,
-    pub share: u32,
-}
-#[derive(Model, Serialize, Deserialize, Clone, Default)]
-#[serde(default)]
-pub struct HomePage {
-    pub core: String,
-    pub gives: Vec<Line>,
-    pub begin: String,
-    pub sites: Vec<Site>,
-}
-#[derive(Model, Serialize, Deserialize, Clone, Default)]
-#[serde(default)]
-pub struct Hello {
-    pub at: Moment,
-    pub patch: String,
-}
-
-#[derive(Model, Serialize, Deserialize, Clone, Default)]
-#[serde(default)]
-pub struct Line {
-    pub name: String,
-    pub text: String,
-    pub cost: String,
-    pub share: u32,
-}
-#[derive(Model, Serialize, Deserialize, Clone, Default)]
-#[serde(default)]
-pub struct Costs {
-    pub choice: String,
-    pub number: String,
-    pub picker: String,
-    pub slider: String,
-    pub order: String,
-    pub tree: String,
-}
-#[derive(Model, Serialize, Deserialize, Clone, Default)]
-#[serde(default)]
-pub struct FrameworkPage {
-    pub costs: Costs,
-    pub steps: Vec<Line>,
-    pub ways: Vec<Line>,
-    pub sends: Vec<Line>,
-    pub layers: Vec<Line>,
-    pub refused: Vec<String>,
-    pub limits: Vec<String>,
-    pub view: String,
-    pub model: String,
-    pub handler: String,
-    pub faults: String,
-    pub reads: String,
-    pub writes: String,
-    pub plugs: String,
-}
-
-#[derive(Model, Serialize, Deserialize, Clone, Default)]
-#[serde(default)]
-pub struct Bar {
-    pub of: String,
-    pub from: u32,
-    pub wide: u32,
-}
-#[derive(Model, Serialize, Deserialize, Clone, Default)]
-#[serde(default)]
-pub struct Weighed {
-    pub name: String,
-    pub path: String,
-    pub total: String,
-    pub said: String,
-    pub bars: Vec<Bar>,
-}
-#[derive(Model, Serialize, Deserialize, Clone, Default)]
-#[serde(default)]
-pub struct Drawn {
-    pub time: String,
-    pub rate: String,
-    pub bytes: String,
-    pub slow: bool,
-}
-#[derive(Model, Serialize, Deserialize, Clone, Default)]
-#[serde(default)]
-pub struct Beside {
-    pub name: String,
-    pub here: String,
-    pub base: String,
-    pub ui: String,
-}
-#[derive(Model, Serialize, Deserialize, Clone, Default)]
-#[serde(default)]
-pub struct MeasuresPage {
-    pub whole: String,
-    pub pieces: Vec<Bar>,
-    pub modules: Vec<Line>,
-    pub kit: Vec<Beside>,
-    pub first: String,
-    pub sites: Vec<Weighed>,
-    pub held: Vec<String>,
-    pub drawn: Drawn,
-}
-
-#[derive(Model, Serialize, Deserialize, Clone, Default)]
-#[serde(default)]
-pub struct Listing {
-    pub name: String,
-    pub text: String,
-}
-#[derive(Model, Serialize, Deserialize, Clone, Default)]
-#[serde(default)]
-pub struct StartPage {
-    pub install: String,
-    pub make: String,
-    pub broken: Listing,
-    pub edits: Vec<Listing>,
-    pub parts: String,
-    pub release: String,
-    pub prompt: String,
+model! {
+    pub struct Site { pub name: String, pub href: String, pub about: String, pub from: String, pub unlock: String, pub sent: String, pub script: String, pub share: u32 }
+    pub struct HomePage { pub core: String, pub gives: Vec<Line>, pub begin: String, pub sites: Vec<Site> }
+    pub struct Hello { pub at: Moment, pub patch: String }
+    pub struct Line { pub name: String, pub text: String, pub cost: String }
+    pub struct Costs { pub choice: String, pub number: String, pub picker: String, pub slider: String, pub order: String, pub tree: String }
+    pub struct FrameworkPage { pub costs: Costs, pub steps: Vec<Line>, pub ways: Vec<Line>, pub sends: Vec<Line>, pub layers: Vec<Line>, pub refused: Vec<String>, pub limits: Vec<String>, pub view: String, pub model: String, pub handler: String, pub faults: String, pub reads: String, pub writes: String, pub plugs: String }
+    pub struct Bar { pub of: String, pub from: u32, pub wide: u32 }
+    pub struct Weighed { pub name: String, pub path: String, pub total: String, pub said: String, pub bars: Vec<Bar> }
+    pub struct Drawn { pub time: String, pub rate: String, pub bytes: String, pub slow: bool }
+    pub struct Beside { pub name: String, pub here: String, pub base: String, pub ui: String }
+    pub struct MeasuresPage { pub whole: String, pub pieces: Vec<Bar>, pub modules: Vec<Line>, pub kit: Vec<Beside>, pub sites: Vec<Weighed>, pub held: Vec<String>, pub drawn: Drawn }
+    pub struct Listing { pub name: String, pub text: String }
+    pub struct StartPage { pub install: String, pub make: String, pub broken: Listing, pub edits: Vec<Listing>, pub parts: String, pub release: String, pub prompt: String }
 }
 
 #[derive(Deserialize)]
@@ -159,7 +48,7 @@ struct Edit {
 }
 static STEPS: LazyLock<Steps> =
     LazyLock::new(|| serde_json::from_str(include_str!("../start.json")).unwrap_or_else(|e| panic!("start.json: {e}")));
-const SKILL: &str = include_str!("../../crates/cargo-surface/skill/SKILL.md");
+const SKILL: &str = include_str!("../../crates/cargo-surface/skills/surface/SKILL.md");
 
 #[derive(Deserialize)]
 struct Measures {
@@ -245,7 +134,6 @@ fn lines(rows: &[Row]) -> Vec<Line> {
             name: r.name.clone(),
             text: r.text.clone(),
             cost: if r.file.is_empty() { r.cost.clone() } else { weight(&r.file) },
-            share: 0,
         })
         .collect()
 }
@@ -336,15 +224,46 @@ fn measures() -> MeasuresPage {
         .collect();
     let theirs = |b: u32| if b == 0 { "Not in it".into() } else { size(b) };
     MeasuresPage {
-        kit: TOLD.kit.iter().map(|c| Beside { name: c.name.clone(), here: if c.file.is_empty() { "No script".into() } else { weight(&c.file) }, base: theirs(c.base), ui: theirs(c.ui) }).collect(),
-        first: "The compressed size of the first page of each section, with an empty cache and before any interaction. The bar at the foot of the page is left out.".into(),
-        whole: size(whole), pieces, modules: lines(&TOLD.modules),
-        sites: MEASURES.pages.iter().map(|p| {
-            let mut from = 0;
-            let bars = [("page", p.page), ("styles", p.styles), ("scripts", p.scripts), ("fonts", p.fonts)].map(|(of, bytes)| { let bar = Bar { of: of.into(), from, wide: bytes * 1000 / most }; from += bar.wide; bar });
-            Weighed { name: TOURS.iter().find(|t| t.site == p.site).map_or_else(|| p.site.clone(), |t| t.name.clone()), path: p.path.clone(), total: size(p.total()), said: format!("HTML {}, styles {}, scripts {}, typefaces {}", size(p.page), size(p.styles), size(p.scripts), size(p.fonts)), bars: bars.into() }
-        }).collect(),
-        held: TOLD.held.clone(), drawn: Drawn::default(),
+        kit: TOLD
+            .kit
+            .iter()
+            .map(|c| Beside {
+                name: c.name.clone(),
+                here: if c.file.is_empty() { "No script".into() } else { weight(&c.file) },
+                base: theirs(c.base),
+                ui: theirs(c.ui),
+            })
+            .collect(),
+        whole: size(whole),
+        pieces,
+        modules: lines(&TOLD.modules),
+        sites: MEASURES
+            .pages
+            .iter()
+            .map(|p| {
+                let mut from = 0;
+                let bars = [("page", p.page), ("styles", p.styles), ("scripts", p.scripts), ("fonts", p.fonts)].map(|(of, bytes)| {
+                    let bar = Bar { of: of.into(), from, wide: bytes * 1000 / most };
+                    from += bar.wide;
+                    bar
+                });
+                Weighed {
+                    name: TOURS.iter().find(|t| t.site == p.site).map_or_else(|| p.site.clone(), |t| t.name.clone()),
+                    path: p.path.clone(),
+                    total: size(p.total()),
+                    said: format!(
+                        "HTML {}, styles {}, scripts {}, typefaces {}",
+                        size(p.page),
+                        size(p.styles),
+                        size(p.scripts),
+                        size(p.fonts)
+                    ),
+                    bars: bars.into(),
+                }
+            })
+            .collect(),
+        held: TOLD.held.clone(),
+        drawn: Drawn::default(),
     }
 }
 fn timed(ask: &Ask) -> Drawn {
@@ -363,7 +282,7 @@ fn timed(ask: &Ask) -> Drawn {
     }
 }
 
-fn named(title: &str, about: &str) -> Document {
+pub fn named(title: &str, about: &str) -> Document {
     Document {
         title: format!("{title} · Surface"),
         shared: true,

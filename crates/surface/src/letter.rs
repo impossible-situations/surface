@@ -1,4 +1,4 @@
-use crate::{Drawn, http::Surface};
+use crate::{Drawn, Surface, http::escape};
 use surface_view::reader::Reader;
 
 pub struct Letter {
@@ -9,11 +9,11 @@ impl Surface {
     pub fn letter<T: Drawn>(&self, title: &str, model: &T, reader: &Reader, site: &str) -> Letter {
         let (body, css) = self.lettered(model, reader);
         let whole = |s: &str| s.replace(" href=\"/", &format!(" href=\"{site}/")).replace(" src=\"/", &format!(" src=\"{site}/"));
-        let title = crate::http::escape(title);
+        let title = escape(title);
         Letter {
             html: format!(
                 "<!doctype html><html lang=\"{}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><meta name=\"color-scheme\" content=\"light\"><title>{title}</title><style>{css}</style></head><body>{}</body></html>",
-                crate::http::escape(&reader.language),
+                escape(&reader.language),
                 whole(&body)
             ),
             text: self.has_text(T::VIEW).then(|| self.text(T::VIEW, model, reader)),

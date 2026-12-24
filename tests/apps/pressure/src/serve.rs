@@ -33,7 +33,7 @@ pub struct App {
     board: Arc<Feed<Board>>,
     thread: Arc<Feed<Said>>,
     desk: Arc<Feed<Moved>>,
-    shop: Arc<Feed<&'static str>>,
+    sale: Arc<Feed<&'static str>>,
     pub stock: crate::stock::Stock,
 }
 pub type S = State<Arc<App>>;
@@ -87,7 +87,7 @@ impl App {
             link("/stock", "Stock", Icon::Cup),
             link("/ledger", "Ledger", Icon::ScrollText),
             link("/sheet", "Sheet", Icon::Rows3),
-            link("/sale/mug", "Shop", Icon::Cup),
+            link("/sale/mug", "Sale", Icon::Cup),
         ];
         let (delay, refuse, others) = self.setting();
         let shared = path.starts_with("/sale");
@@ -96,8 +96,7 @@ impl App {
             &Sidebar {
                 path: path.into(),
                 links,
-                may: if shared { "" } else { may(ask) }.into(),
-                choices: MAY.map(|p| Person { id: p.0.into(), name: p.1.into() }).into(),
+                choices: MAY.map(|p| Choice { value: p.0.into(), label: p.1.into(), on: !shared && p.0 == may(ask) }).into(),
                 delay,
                 refuse,
                 others,
@@ -475,14 +474,14 @@ async fn sheet(State(a): S, ask: Ask) -> Response {
 fn stock(n: u32) -> String {
     if n == 0 { "Sold out".into() } else { format!("{n} left") }
 }
-async fn shop(State(a): S, Path(id): Path<String>, mut ask: Ask) -> Answer {
+async fn sale(State(a): S, Path(id): Path<String>, mut ask: Ask) -> Answer {
     ask.reader = ask.surface.anyone();
-    let at = a.shop.at();
+    let at = a.sale.at();
     let g = GOODS.iter().find(|g| g.0 == id).ok_or(StatusCode::NOT_FOUND)?;
     let left = a.world().stock[g.0];
     let main = ask.view(
-        "shop",
-        &ShopPage {
+        "sale",
+        &SalePage {
             at,
             id: g.0.into(),
             other: GOODS.iter().find(|o| o.0 != g.0).unwrap().0.into(),
@@ -513,7 +512,7 @@ async fn set_bag(State(a): S, ask: Ask, b: Bytes) -> Response {
         w.stock.insert(g.0, left - want.min(left));
         drop(w);
         if want != had {
-            a.shop.send(g.0)
+            a.sale.send(g.0)
         }
     }
     if ask.patch {
@@ -584,7 +583,7 @@ pub fn routes(_: Surface) -> Router {
         board: Feed::new(512),
         thread: Feed::new(512),
         desk: Feed::new(512),
-        shop: Feed::new(64),
+        sale: Feed::new(64),
         stock: Default::default(),
     });
     tokio::spawn(others(a.clone()));
@@ -660,13 +659,13 @@ pub fn routes(_: Surface) -> Router {
         .route("/table", get(table).post(change))
         .route("/table/{id}/out", post(drop_row))
         .route("/sheet", get(sheet))
-        .route("/sale/{id}", get(shop))
+        .route("/sale/{id}", get(sale))
         .route(
             "/sale/live",
             get(|State(a): S, mut ask: Ask| async move {
                 ask.reader = ask.surface.anyone();
                 let b = a.clone();
-                a.shop.stream(ask, move |ask, id| Some(ask.answer().words("stock", &stock(b.world().stock[id]))))
+                a.sale.stream(ask, move |ask, id| Some(ask.answer().words("stock", &stock(b.world().stock[id]))))
             }),
         )
         .route("/ledger", get(crate::ledger::page))
@@ -678,7 +677,7 @@ pub fn routes(_: Surface) -> Router {
         .route("/chaos", post(chaos));
     if std::env::var_os("SURFACE_TEST").is_some() {
         app = app
-            .route("/truth", get(|State(a): S| async move { let w = a.world(); serde_json::json!({"columns": w.columns.iter().map(|c| c.iter().map(|x| x.id).collect::<Vec<_>>()).collect::<Vec<_>>(), "stars": w.columns.iter().flatten().filter(|x| x.stars.contains("ada")).map(|x| x.id).collect::<Vec<_>>(), "lines": w.lines.iter().map(|x| x.words.clone()).collect::<Vec<_>>(), "cells": w.cells.iter().map(|c| c.price).collect::<Vec<_>>(), "rows": w.rows.iter().map(|x| x.id).collect::<Vec<_>>(), "watching": a.board.watching() + a.thread.watching() + a.desk.watching() + a.shop.watching(), "now": Reader::now().0}).to_string() }));
+            .route("/truth", get(|State(a): S| async move { let w = a.world(); serde_json::json!({"columns": w.columns.iter().map(|c| c.iter().map(|x| x.id).collect::<Vec<_>>()).collect::<Vec<_>>(), "stars": w.columns.iter().flatten().filter(|x| x.stars.contains("ada")).map(|x| x.id).collect::<Vec<_>>(), "lines": w.lines.iter().map(|x| x.words.clone()).collect::<Vec<_>>(), "cells": w.cells.iter().map(|c| c.price).collect::<Vec<_>>(), "rows": w.rows.iter().map(|x| x.id).collect::<Vec<_>>(), "watching": a.board.watching() + a.thread.watching() + a.desk.watching() + a.sale.watching(), "now": Reader::now().0}).to_string() }));
     }
     app.layer(axum::middleware::from_fn(named)).with_state(a)
 }

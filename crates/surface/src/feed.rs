@@ -1,15 +1,13 @@
 use crate::{
-    http::{Ask, Patch},
-    live::{Pack, event},
+    http::{Ask, Patch, said},
     reads::code,
+    stream::{QUIET, STILL_HERE, Speaker, ends, event, hello, stream},
 };
-use axum::{body::Body, response::Response};
+use axum::response::Response;
 use std::{
     collections::VecDeque,
-    convert::Infallible,
     hash::{BuildHasher, RandomState},
     sync::{Arc, Mutex},
-    time::Duration,
 };
 use surface_view::reader::Reader;
 use tokio::{
@@ -41,11 +39,7 @@ struct Watching<T, F> {
     feed: Arc<Feed<T>>,
     ask: Ask,
     draw: F,
-    pack: Pack,
 }
-
-const QUIET: Duration = Duration::from_secs(20);
-const LASTS: Duration = Duration::from_secs(600);
 
 impl<T: Send + Sync + 'static> Feed<T> {
     pub fn new(keep: usize) -> Arc<Feed<T>> {
@@ -89,41 +83,32 @@ impl<T: Send + Sync + 'static> Feed<T> {
     }
 
     pub fn stream(self: &Arc<Self>, ask: Ask, draw: impl for<'a> Fn(&'a Ask, &T) -> Option<Patch<'a>> + Send + 'static) -> Response {
-        let from = ask.headers.get("last-event-id").and_then(|h| h.to_str().ok()).unwrap_or(ask.query("at")).to_string();
+        let from = [said(&ask.headers, "last-event-id"), ask.query("at")].into_iter().find(|s| !s.is_empty()).unwrap_or("").to_string();
         let (heard, at, missed) = self.since(&from);
-        let spread = Duration::from_millis(ask.reader.now.0.unsigned_abs() % 60 * 1000);
-        let pack = Pack::new(&ask);
-        let w = Watching {
+        let watching = Watching {
             heard,
             lost: missed.is_none(),
             missed: missed.unwrap_or_default(),
             at,
             hello: true,
             idle: false,
-            until: Instant::now() + LASTS + spread,
+            until: ends(&ask),
             feed: self.clone(),
-            ask,
+            ask: ask.clone(),
             draw,
-            pack,
         };
-        let answer = Pack::new(&w.ask);
-        answer.answer(Body::from_stream(futures_util::stream::unfold(w, |mut w| async move {
-            let said = w.next().await?;
-            let b = w.pack.pack(said);
-            if w.idle {
-                w.pack.rest()
-            }
-            Some((Ok::<_, Infallible>(b), w))
-        })))
+        stream(&ask, watching)
     }
 }
 
-impl<T: Send + Sync + 'static, F: for<'a> Fn(&'a Ask, &T) -> Option<Patch<'a>>> Watching<T, F> {
+impl<T: Send + Sync + 'static, F: for<'a> Fn(&'a Ask, &T) -> Option<Patch<'a>> + Send + 'static> Speaker for Watching<T, F> {
+    fn rests(&self) -> bool {
+        self.idle
+    }
     async fn next(&mut self) -> Option<String> {
         if std::mem::take(&mut self.hello) {
-            let hello = format!("retry: 1000\nevent: build\ndata: {}\n\n", self.ask.build());
             let missed = std::mem::take(&mut self.missed);
-            return Some(hello + &self.told(&missed));
+            return Some(format!("retry: 1000\n{}{}", hello(&self.ask), self.told(&missed)));
         }
         self.idle = false;
         loop {
@@ -131,7 +116,7 @@ impl<T: Send + Sync + 'static, F: for<'a> Fn(&'a Ask, &T) -> Option<Patch<'a>>> 
             let mut got = match next {
                 Err(_) => {
                     self.idle = true;
-                    return Some(":\n\n".into());
+                    return Some(STILL_HERE.into());
                 }
                 Ok(Err(RecvError::Closed)) => return None,
                 Ok(Err(RecvError::Lagged(_))) => {
@@ -159,6 +144,8 @@ impl<T: Send + Sync + 'static, F: for<'a> Fn(&'a Ask, &T) -> Option<Patch<'a>>> 
             }
         }
     }
+}
+impl<T: Send + Sync + 'static, F: for<'a> Fn(&'a Ask, &T) -> Option<Patch<'a>>> Watching<T, F> {
     fn told(&mut self, got: &[Arc<T>]) -> String {
         self.ask.reader.now = Reader::now();
         let id = self.feed.name(self.at);

@@ -1,4 +1,4 @@
-use crate::models::{Choice, FormView, Input, Kind, Question, Row, Section, Standing};
+use crate::models::{Choice, FormView, Input, Kind, Level, Question, Row, Section, Standing};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use surface::view::{Fault, Pos, near};
@@ -71,13 +71,6 @@ pub struct Block {
     fields: Vec<String>,
     when: Option<When>,
     repeat: Option<Repeat>,
-}
-#[derive(Deserialize, Clone, Copy, PartialEq)]
-#[serde(rename_all = "snake_case")]
-pub enum Level {
-    Info,
-    Warning,
-    Critical,
 }
 #[derive(Deserialize)]
 pub struct Alert {

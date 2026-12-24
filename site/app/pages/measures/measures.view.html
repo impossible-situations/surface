@@ -4,7 +4,7 @@
     <Opening.Text>What each section sends, what the runtime and the kit weigh, and how long a page takes to draw. The bar at the foot of the page has the figures for your own visit.</Opening.Text>
   </Opening>
 
-  <Chapter title="First visit" text="{first}">
+  <Chapter title="First visit" text="The compressed size of the first page of each section, with an empty cache and before any interaction. The bar at the foot of the page is left out.">
     <ul class="legend" aria-label="Colours"><li><i class="key" data-of="page"></i>HTML</li><li><i class="key" data-of="styles"></i>Styles</li><li><i class="key" data-of="scripts"></i>Scripts</li><li><i class="key" data-of="fonts"></i>Typefaces</li></ul>
     <ol class="sites"><li each="s in sites" class="site"><a class="name" href="{s.path}">{s.name}</a><svg class="chart" viewBox="0 0 1000 24" preserveAspectRatio="none" aria-hidden="true"><rect each="b in s.bars" class="bar" data-of="{b.of}" x="{b.from}" y="0" width="{b.wide}" height="24"></rect></svg><span class="sum">{s.total}</span><p class="split">{s.said}</p></li></ol>
   </Chapter>

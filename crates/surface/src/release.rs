@@ -2,7 +2,7 @@ use crate::{
     Config, Page,
     store::{Soon, Store},
 };
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
@@ -19,7 +19,6 @@ pub struct Release {
     pub files: BTreeMap<String, String>,
     pub imports: BTreeMap<String, String>,
     pub forms: Vec<Sends>,
-    #[serde(default)]
     pub face: Option<String>,
 }
 
@@ -39,10 +38,7 @@ impl Release {
         self.files.get(&format!("{name}.js")).map(|f| format!("/assets/{f}"))
     }
     pub fn read(build: &Path) -> Result<Release, String> {
-        let at = build.join("release.json");
-        std::fs::read(&at)
-            .map_err(|e| format!("{}: {e}. Run `build` first", at.display()))
-            .and_then(|b| serde_json::from_slice(&b).map_err(|e| format!("{}: {e}", at.display())))
+        parsed(&build.join("release.json"))
     }
     fn accepts(&self) -> BTreeMap<&str, (BTreeSet<&str>, BTreeSet<&str>)> {
         let mut o: BTreeMap<&str, (BTreeSet<&str>, BTreeSet<&str>)> = BTreeMap::new();
@@ -56,49 +52,40 @@ impl Release {
     }
 }
 
+fn parsed<T: DeserializeOwned>(at: &Path) -> Result<T, String> {
+    let bytes = std::fs::read(at).map_err(|e| format!("{}: {e}. Run `build` first", at.display()))?;
+    serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", at.display()))
+}
+
 const MADE: u32 = 1;
 
 #[derive(Serialize, Deserialize)]
 pub struct Compiled {
-    #[serde(default)]
     made: u32,
     pub config: Config,
     pub plans: Vec<Plan>,
     pub texts: Vec<Plan>,
-    #[serde(default)]
     pub letters: BTreeMap<String, String>,
     types: BTreeMap<String, String>,
 }
 impl Compiled {
     #[cfg(feature = "tools")]
     pub fn write(c: &Config, b: &crate::check::Checked, build: &Path) -> Result<(), String> {
-        #[derive(Serialize)]
-        struct Out<'a> {
-            made: u32,
-            config: &'a Config,
-            plans: &'a [Plan],
-            texts: &'a [Plan],
-            letters: &'a BTreeMap<String, String>,
-            types: &'a BTreeMap<String, String>,
-        }
-        let made = Out { made: MADE, config: c, plans: &b.plans, texts: &b.texts, letters: &b.letters, types: &b.types };
-        std::fs::write(build.join("views.json"), serde_json::to_vec(&made).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        let (plans, texts, letters, types) = (&b.plans, &b.texts, &b.letters, &b.types);
+        let made = serde_json::json!({"made": MADE, "config": c, "plans": plans, "texts": texts, "letters": letters, "types": types});
+        std::fs::write(build.join("views.json"), made.to_string()).map_err(|e| e.to_string())?;
         Compiled::read(build).map(|_| ())
     }
     pub fn read(build: &Path) -> Result<Compiled, String> {
+        #[derive(Deserialize)]
+        struct Mark {
+            made: u32,
+        }
         let at = build.join("views.json");
-        std::fs::read(&at).map_err(|e| format!("{}: {e}. Run `build` first", at.display())).and_then(|b| {
-            #[derive(Deserialize)]
-            struct Mark {
-                #[serde(default)]
-                made: u32,
-            }
-            let mark: Mark = serde_json::from_slice(&b).map_err(|e| format!("{}: {e}", at.display()))?;
-            if mark.made != MADE {
-                return Err(format!("{}: another version of the framework made this build. Run `build` again", at.display()));
-            }
-            serde_json::from_slice(&b).map_err(|e| format!("{}: {e}", at.display()))
-        })
+        if parsed::<Mark>(&at)?.made != MADE {
+            return Err(format!("{}: another version of the framework made this build. Run `build` again", at.display()));
+        }
+        parsed(&at)
     }
     pub fn fits(&self, pages: &[Page]) -> Result<(), String> {
         let bad: Vec<_> = pages.iter().filter(|p| self.types.get(p.name) != Some(&p.mark())).map(|p| p.name).collect();
@@ -170,6 +157,7 @@ pub async fn publish(r: &Release, build: &Path, store: &dyn Store, accepted: &[S
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use surface_view::Ty;
     fn release(forms: &[(&str, &[(&str, bool)])]) -> Release {
         Release {
@@ -207,17 +195,13 @@ mod tests {
     }
 
     struct Asleep {
-        calls: std::sync::atomic::AtomicUsize,
+        calls: AtomicUsize,
         until: usize,
     }
     impl Store for Asleep {
         fn get<'a>(&'a self, _: &'a str) -> Soon<'a, Option<Vec<u8>>> {
             Box::pin(async {
-                if self.calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < self.until {
-                    Err(std::io::Error::other("refused"))
-                } else {
-                    Ok(None)
-                }
+                if self.calls.fetch_add(1, Ordering::Relaxed) < self.until { Err(std::io::Error::other("refused")) } else { Ok(None) }
             })
         }
         fn put<'a>(&'a self, _: &'a str, _: &'a [u8]) -> Soon<'a, ()> {

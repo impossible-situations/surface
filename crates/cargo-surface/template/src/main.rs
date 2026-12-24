@@ -1,6 +1,12 @@
 mod models;
 
-use axum::{Form, Router, extract::{Path, State}, http::StatusCode, response::{IntoResponse, Response}, routing::get};
+use axum::{
+    Form, Router,
+    extract::{Path, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    routing::get,
+};
 use models::{Book, Shelf};
 use serde::Deserialize;
 use std::sync::{Arc, Mutex};
@@ -22,23 +28,57 @@ struct Changed {
 }
 
 fn main() {
-    let books = [("The Waves", "Virginia Woolf"), ("Invisible Cities", "Italo Calvino"), ("Kindred", "Octavia E. Butler")];
-    let books = books.iter().enumerate().map(|(i, (title, author))| Book { id: (i + 1).to_string(), title: title.to_string(), author: author.to_string(), read: i == 0, ..Default::default() });
-    let books: Arc<Mutex<Vec<Book>>> = Arc::new(Mutex::new(books.collect()));
-    let app = App::new(env!("CARGO_MANIFEST_DIR"), 4400, vec![page::<Shelf>("shelf"), page::<Book>("book")], |_| {
-        Router::new().route("/", get(list).post(add)).route("/books/{id}", get(show).post(change)).with_state(books)
+    let books = [
+        ("The Tide Tables", "Ana Ruiz"),
+        ("Salt and Timber", "Jonas Berg"),
+        ("Snow Diaries", "Mira Holt"),
+    ];
+    let books = books.iter().enumerate().map(|(i, (title, author))| Book {
+        id: (i + 1).to_string(),
+        title: title.to_string(),
+        author: author.to_string(),
+        read: i == 0,
+        ..Default::default()
     });
+    let books: Arc<Mutex<Vec<Book>>> = Arc::new(Mutex::new(books.collect()));
+    let app = App::new(
+        env!("CARGO_MANIFEST_DIR"),
+        4400,
+        vec![page::<Shelf>("shelf"), page::<Book>("book")],
+        |_| {
+            Router::new()
+                .route("/", get(list).post(add))
+                .route("/books/{id}", get(show).post(change))
+                .with_state(books)
+        },
+    );
     surface::run(app.library(KIT))
 }
 
 fn titled(title: &str) -> Document {
-    Document { title: title.into(), ..Default::default() }
+    Document {
+        title: title.into(),
+        ..Default::default()
+    }
 }
 
 fn shelf(ask: &Ask, books: &[Book], sent: Added, error: &str) -> Response {
     let left = books.iter().filter(|b| !b.read).count() as u32;
-    let main = ask.view("shelf", &Shelf { books: books.into(), left, title: sent.title, author: sent.author, error: error.into() });
-    if error.is_empty() { ask.page(&[("main", main)], titled("Reading list")) } else { ask.refuse(&[("main", main)], titled("Reading list")) }
+    let main = ask.view(
+        "shelf",
+        &Shelf {
+            books: books.into(),
+            left,
+            title: sent.title,
+            author: sent.author,
+            error: error.into(),
+        },
+    );
+    if error.is_empty() {
+        ask.page(&[("main", main)], titled("Reading list"))
+    } else {
+        ask.refuse(&[("main", main)], titled("Reading list"))
+    }
 }
 
 async fn list(State(books): Books, ask: Ask) -> Response {
@@ -47,11 +87,19 @@ async fn list(State(books): Books, ask: Ask) -> Response {
 
 async fn add(State(books): Books, ask: Ask, Form(sent): Form<Added>) -> Response {
     let mut books = books.lock().unwrap();
-    if books.iter().any(|b| b.title.eq_ignore_ascii_case(sent.title.trim())) {
+    if books
+        .iter()
+        .any(|b| b.title.eq_ignore_ascii_case(sent.title.trim()))
+    {
         return shelf(&ask, &books, sent, "That book is on the list already");
     }
     let id = (books.len() + 1).to_string();
-    books.push(Book { id, title: sent.title.trim().into(), author: sent.author.trim().into(), ..Default::default() });
+    books.push(Book {
+        id,
+        title: sent.title.trim().into(),
+        author: sent.author.trim().into(),
+        ..Default::default()
+    });
     shelf(&ask, &books, Added::default(), "")
 }
 
@@ -66,9 +114,16 @@ async fn show(State(books): Books, Path(id): Path<String>, ask: Ask) -> Response
     }
 }
 
-async fn change(State(books): Books, Path(id): Path<String>, ask: Ask, Form(sent): Form<Changed>) -> Response {
+async fn change(
+    State(books): Books,
+    Path(id): Path<String>,
+    ask: Ask,
+    Form(sent): Form<Changed>,
+) -> Response {
     let mut books = books.lock().unwrap();
-    let Some(book) = books.iter_mut().find(|b| b.id == id) else { return StatusCode::NOT_FOUND.into_response() };
+    let Some(book) = books.iter_mut().find(|b| b.id == id) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
     (book.note, book.read) = (sent.note.trim().into(), sent.read.is_some());
     one(&ask, book)
 }

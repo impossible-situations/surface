@@ -1,5 +1,6 @@
 import { chips } from "@surface/chips";
 import { island } from "@surface/island";
+import { composing } from "@surface/keys";
 import { say } from "@surface/say";
 
 island("tag-in", (host, parts, signal) => {
@@ -10,7 +11,7 @@ island("tag-in", (host, parts, signal) => {
     input.value = "";
   };
   input.addEventListener("keydown", (event) => {
-    if (event.isComposing || event.keyCode === 229 || !input.value.trim() || (event.key !== "Enter" && event.key !== ",")) return;
+    if (composing(event) || !input.value.trim() || (event.key !== "Enter" && event.key !== ",")) return;
     event.preventDefault();
     take(input.value);
   }, { signal });

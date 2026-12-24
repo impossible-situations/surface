@@ -11,19 +11,23 @@ use crate::{
     build::build,
     check::{self, list},
     dev, guide,
-    theme::{Offer, Theme, folder},
+    theme::{Offer, Theme},
 };
-use std::{io, time::Instant};
+use std::{fmt::Display, io, time::Instant};
 #[cfg(feature = "tools")]
 use surface_view::{parts, plan::Set};
 use tokio::net::TcpListener;
 
-pub async fn start(settings: Settings, pages: Vec<Page>) -> Option<Surface> {
-    let act = std::env::args().nth(1).unwrap_or("check".into());
-    go(settings, pages, &act).await.unwrap_or_else(|e| {
+pub(crate) fn or_stop<T>(done: Result<T, impl Display>) -> T {
+    done.unwrap_or_else(|e| {
         eprintln!("{e}");
         std::process::exit(1)
     })
+}
+
+pub async fn start(settings: Settings, pages: Vec<Page>) -> Option<Surface> {
+    let act = std::env::args().nth(1).unwrap_or("check".into());
+    or_stop(go(settings, pages, &act).await)
 }
 
 pub async fn listen(port: u16) -> io::Result<TcpListener> {
@@ -33,7 +37,7 @@ pub async fn listen(port: u16) -> io::Result<TcpListener> {
         TcpListener::bind(&at).await.map_err(|e| io::Error::new(e.kind(), format!("{at} is not free ({e}). Set PORT to use another")))?;
     let at = on.local_addr()?;
     println!("http://{at}");
-    if std::env::var_os("OPEN").is_some() {
+    if std::env::var("OPEN").is_ok_and(|open| open == "1") {
         let _ = std::process::Command::new("open").arg(format!("http://{at}")).spawn();
     }
     Ok(on)
@@ -42,16 +46,10 @@ pub async fn listen(port: u16) -> io::Result<TcpListener> {
 #[tokio::main]
 pub async fn run(app: App) {
     let Some(s) = start(app.settings, app.pages).await else { return };
-    let on = listen(app.port).await.unwrap_or_else(|e| {
-        eprintln!("{e}");
-        std::process::exit(1)
-    });
+    let on = or_stop(listen(app.port).await);
     let pages = (app.routes)(s.clone()).merge(s.health()).merge(app.alone.unwrap_or_default());
     let all = s.around(pages).merge(app.outside.unwrap_or_default());
-    if let Err(e) = serve(&s, on, all).await {
-        eprintln!("{e}");
-        std::process::exit(1)
-    }
+    or_stop(serve(&s, on, all).await)
 }
 
 pub(crate) async fn go(settings: Settings, pages: Vec<Page>, act: &str) -> Result<Option<Surface>, String> {
@@ -92,39 +90,34 @@ fn tools(settings: Settings, pages: Vec<Page>, act: &str, places: Places, t: Ins
     if act == "dev" {
         return dev::run(settings, pages, places).map(Some);
     }
+    let word = |n: usize| std::env::args().nth(n);
+    let page = || word(3).ok_or("name the page the theme draws, after the folder");
     if act == "theme" {
-        let dir = std::env::args().nth(2).ok_or("name the theme's folder")?;
-        let (page, own) = (std::env::args().nth(3).unwrap_or("product".into()), folder(&dir)?);
-        let theme = Theme::read(&offer(&c, &places), own, &page).map_err(|f| {
-            list(&f.into_iter().map(|f| surface_view::Fault { file: format!("{dir}/{}", f.file), ..f }).collect::<Vec<_>>())
-        })?;
+        let theme = Theme::at(&offer(&c, &places), &word(2).ok_or("name the theme's folder")?, &page()?).map_err(|f| list(&f))?;
         println!("theme {} holds, {:.1} ms", theme.id, ms());
         return Ok(None);
     }
     if act == "themes" {
-        let dir = std::env::args().nth(2).ok_or("name the folder that holds the themes")?;
-        let page = std::env::args().nth(3).unwrap_or("product".into());
-        let (held, bad) = Theme::all(&offer(&c, &places), &dir, &page)?;
+        let dir = word(2).ok_or("name the folder that holds the themes")?;
+        let (held, bad) = Theme::all(&offer(&c, &places), &dir, &page()?)?;
         for f in &bad {
             eprintln!("{}", list(f))
         }
         let said = format!("{held} themes hold and {} do not, {:.1} ms", bad.len(), ms());
-        return if bad.is_empty() {
-            println!("{said}");
-            Ok(None)
-        } else {
-            Err(said)
-        };
+        if !bad.is_empty() {
+            return Err(said);
+        }
+        println!("{said}");
+        return Ok(None);
     }
+    let names: Vec<String> = std::env::args().skip(2).collect();
     if act == "add" {
-        let names: Vec<String> = std::env::args().skip(2).collect();
         print!("{}", add::add(&c, &places, &names)?);
         return Ok(None);
     }
     if act == "styles" || act == "parts" {
         let files = check::files(&c, &places).map_err(|f| list(&f))?;
         let set = Set::read(&files, &check::modules(&c)).map_err(|f| list(&files.locate(f)))?;
-        let names: Vec<String> = std::env::args().skip(2).collect();
         if act == "parts" && !names.is_empty() {
             let all = guide::all(&files, &set);
             for n in &names {

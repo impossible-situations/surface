@@ -45,7 +45,7 @@ An `<iframe>` can show another page of the same site, such as a preview. The pag
 
 ## Letters
 
-A view marked as a letter in `views!` is drawn for email: `surface.letter("Your order", &model, &reader, site)` answers with its HTML and its text. The same components, tokens and languages work, with its styles inside it and each token as a plain colour or length. `check` refuses what a mail client would drop, such as a form, an island or an icon.
+A view marked as a letter in `views!` is drawn for email: `surface.letter("Your order", &model, &reader, site)` answers with its HTML and its text. The same components and tokens work, with its styles inside it and each token as a plain colour or length. `check` refuses what a mail client would drop, such as a form, an island or an icon.
 
 ## Drawing for another language
 
@@ -64,3 +64,5 @@ A theme is a folder of views, styles and tokens that no build of the app has see
 - `schema.json` says what a page is given. `plant.schema.json` does so for the page `plant` alone.
 - `tokens.json` sets the kit's tokens. A theme names its own `brand-…`.
 - It cannot bring a script.
+
+`cargo surface theme themes/garden plant` checks how the theme in that folder draws the page `plant`. `cargo surface themes themes plant` checks every theme in a folder.

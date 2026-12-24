@@ -1,4 +1,8 @@
-use crate::{ALWAYS, Config, FRAMEWORK, Library, Places, WANTED};
+use crate::{
+    Config, Library, Places,
+    config::{ALWAYS, WANTED},
+    places::FRAMEWORK,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -8,7 +12,7 @@ use std::{
 use surface_view::digest;
 
 const TARGET: &str = "--target=chrome123,firefox128,safari17.5";
-const COPIED: [&str; 2] = ["island", "toast"];
+const COPIED: &str = "island";
 const BUILT: &str = "built.json";
 
 pub type Code = BTreeMap<String, String>;
@@ -34,6 +38,9 @@ fn core() -> PathBuf {
 pub fn module(name: &str) -> PathBuf {
     core().join(format!("{name}.ts"))
 }
+pub(crate) fn dev() -> [(String, PathBuf); 2] {
+    ["dev", "sheet"].map(|n| (format!("surface.{n}"), Path::new(FRAMEWORK).join(format!("runtime/dev/{n}.ts"))))
+}
 fn of(from: &Path) -> Option<String> {
     std::fs::read(from).ok().map(|b| digest(&b))
 }
@@ -44,12 +51,12 @@ fn read(root: &Path) -> Built {
     std::fs::read(root.join(BUILT)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
-struct Shelf<'a> {
+struct Sources<'a> {
     libraries: &'a [Library],
     own: Option<PathBuf>,
     shared: BTreeSet<&'a str>,
 }
-impl Shelf<'_> {
+impl Sources<'_> {
     fn place(&self, from: &str) -> Option<PathBuf> {
         let (lib, file) = from.split_once(':')?;
         if lib != "surface" {
@@ -69,11 +76,11 @@ impl Shelf<'_> {
 
 pub fn make(c: &Config, p: &Places, want: &Wanted, work: &Path) -> Result<Code, String> {
     let own = c.behaviours.as_ref().map(|b| p.at(b));
-    let shelf = Shelf { libraries: &p.libraries, own: own.clone(), shared: c.modules.wanted.iter().map(String::as_str).collect() };
+    let sources = Sources { libraries: &p.libraries, own: own.clone(), shared: c.modules.wanted.iter().map(String::as_str).collect() };
     let mut code = Code::new();
     let ours = read(&Path::new(FRAMEWORK).join("runtime"));
     let mut take = |name: &str, r: Option<&Ready>, whole: bool| {
-        r.filter(|r| shelf.fresh(r) && (whole || shelf.serves(r))).map(|r| code.insert(name.into(), r.code.clone())).is_some()
+        r.filter(|r| sources.fresh(r) && (whole || sources.serves(r))).map(|r| code.insert(name.into(), r.code.clone())).is_some()
     };
     let mut left = Wanted::default();
     for (n, always) in &want.cores {
@@ -123,7 +130,7 @@ fn app(
 ) -> Result<(Code, Meta), String> {
     let mut args: Vec<String> =
         std::iter::once("core").chain(shared.iter().map(String::as_str)).map(|n| format!("--external:@surface/{n}")).collect();
-    let mut at: BTreeMap<String, PathBuf> = COPIED.iter().map(|n| (n.to_string(), module(n))).collect();
+    let mut at: BTreeMap<String, PathBuf> = BTreeMap::from([(COPIED.to_string(), module(COPIED))]);
     for dir in [Some(Path::new(FRAMEWORK).join("runtime/behaviours")), own.map(Path::to_path_buf)].into_iter().flatten() {
         for f in std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten().map(|f| f.path()) {
             if f.extension().is_some_and(|e| e == "ts")
@@ -275,13 +282,11 @@ fn built(libraries: &[Library], work: &Path) -> Result<Vec<(PathBuf, Built)>, St
     let mut framework_files: BTreeMap<String, PathBuf> = std::fs::read_dir(core())
         .map_err(|e| e.to_string())?
         .flatten()
-        .filter_map(|f| f.path().file_stem().map(|s| s.to_string_lossy().into_owned()))
-        .filter(|n| n != "core" && !COPIED.contains(&n.as_str()))
+        .filter_map(|f| Some(f.file_name().to_str()?.strip_suffix(".ts")?.to_string()))
+        .filter(|n| n != "core" && n != COPIED)
         .map(|n| (n.clone(), module(&n)))
         .collect();
-    for n in ["dev", "sheet"] {
-        framework_files.insert(format!("surface.{n}"), core().join(format!("../dev/{n}.ts")));
-    }
+    framework_files.extend(dev());
     let want = Wanted {
         cores: sets.into_iter().enumerate().map(|(i, s)| (format!("set{i}"), s)).collect(),
         framework: framework_files,

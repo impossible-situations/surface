@@ -1,15 +1,14 @@
-import { openers, served } from "@surface/core";
+import { openers, served, target } from "@surface/core";
 import { isOpen } from "@surface/overlay";
-import { apply, request, fetched } from "@surface/patch";
+import { apply, fetched, request, type Fetched } from "@surface/patch";
 
 const blank = new WeakMap<Element, string>();
-const holds = new WeakMap<Element, unknown>();
+const showing = new WeakMap<Element, unknown>();
 
-type Asked = { answer: Promise<string>; html?: string; ended?: string };
-const ask = (url: string): Asked => {
+const ask = (url: string) => {
   const known = fetched.get(url);
   if (known) return known;
-  const asked: Asked = {
+  const asked: Fetched = {
     answer: request(url).then(async (r) => {
       if (r.status === 401) asked.ended = await r.text();
       if (!r.ok) throw Error(`${url} answered ${r.status}`);
@@ -22,7 +21,7 @@ const ask = (url: string): Asked => {
 };
 
 export const mount = (control: HTMLElement) => {
-  const into = document.getElementById(control.getAttribute("popovertarget") ?? control.getAttribute("commandfor") ?? "")!;
+  const into = target(control)!;
   if (!blank.has(into)) {
     const empty = (served.get(into) ?? into).cloneNode(true) as Element;
     empty.removeAttribute("open");
@@ -31,17 +30,17 @@ export const mount = (control: HTMLElement) => {
   const fill = async () => {
     const url = control.dataset.from!;
     const whole = into.hasAttribute("data-filled");
-    if (whole && holds.get(into) === fetched.get(url)) return;
+    if (whole && showing.get(into) === fetched.get(url)) return;
     const asked = ask(url);
     const { html, answer } = asked;
-    holds.set(into, asked);
+    showing.set(into, asked);
     if (html) return show(html);
     if (whole) apply(blank.get(into)!);
     try {
       const late = await answer;
-      if (holds.get(into) === asked) show(late);
+      if (showing.get(into) === asked) show(late);
     } catch (error) {
-      holds.delete(into);
+      showing.delete(into);
       asked.ended ? apply(asked.ended) : setTimeout(reportError, 500, error);
     }
   };

@@ -1,3 +1,5 @@
+import { composing } from "@surface/keys";
+
 let made = 0;
 
 type Extra = {
@@ -57,7 +59,7 @@ export const listbox = (input: HTMLInputElement, list: HTMLElement, pick: (value
     const mine = asking.signal;
     list.ariaBusy = "true";
     const go = () => ask(typed ? input.value.trim() : "", mine).catch((error) => mine.aborted || reportError(error)).finally(() => mine.aborted || (list.ariaBusy = null));
-    timer = setTimeout(go, typed ? 150 : 0) as unknown as number;
+    timer = setTimeout(go, typed ? 150 : 0);
   };
   const choose = (option: HTMLElement) => {
     early = false;
@@ -93,7 +95,7 @@ export const listbox = (input: HTMLInputElement, list: HTMLElement, pick: (value
     filter();
   }, { signal });
   input.addEventListener("keydown", (event) => {
-    if (event.isComposing || event.keyCode === 229) return;
+    if (composing(event)) return;
     const step = move[event.key];
     if (step) {
       if (input.ariaExpanded !== "true") find();

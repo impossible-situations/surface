@@ -1,15 +1,14 @@
-import { apply, busy, request, edited, failed, fetched, holding, holds, outdated, released, settle, toast } from "@surface/patch";
+import { apply, busy, request, edited, failed, fetched, holding, outdated, settle, unpressed, undelivered, value } from "@surface/patch";
+import { calm, slide, tops } from "./shared/slide.ts";
 
 type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 const waiting = new WeakSet<HTMLFormElement>();
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
-const rows = (form: Element) => new Map([...form.querySelectorAll("[data-key]")].map((el) => [el, el.getBoundingClientRect().top]));
 
 const ask = async (form: HTMLFormElement, by: HTMLElement | null) => {
   waiting.delete(form);
   if (!form.isConnected) return;
   const url = form.dataset.draft!;
-  const sent = [...form.elements].map((el) => [el, holds(el)] as [Field, unknown]);
+  const sent = [...form.elements].map((el) => [el, value(el)] as [Field, unknown]);
   const focus = document.activeElement as HTMLElement | null;
   by?.setAttribute("aria-busy", "true");
   try {
@@ -22,21 +21,16 @@ const ask = async (form: HTMLFormElement, by: HTMLElement | null) => {
       return form.submit();
     }
     const html = await answer.text();
-    await released();
+    await unpressed();
     if (!form.isConnected) return;
     if (answer.status !== 401) for (const [el, was] of sent) settle(el, was);
-    const tops = by && !calm.matches ? rows(form) : undefined;
+    const rows = by && !calm.matches ? tops(form.querySelectorAll("[data-key]")) : [];
     fetched.clear();
     apply(html, asked);
     if (focus?.isConnected && document.activeElement === document.body) focus.focus();
-    for (const [el, top] of tops ?? []) {
-      const moved = el.isConnected ? top - el.getBoundingClientRect().top : 0;
-      const time = getComputedStyle(el).getPropertyValue("--slow");
-      if (moved) el.animate({ translate: [`0 ${moved}px`, "0"] }, { duration: parseFloat(time) * (time.endsWith("ms") ? 1 : 1000), easing: "ease-out" });
-    }
+    for (const [el, top] of rows) if (el.isConnected) slide(el, top);
   } catch (error) {
-    toast("That did not go through. Nothing was lost, so try again.", "bad");
-    reportError(error);
+    undelivered(error);
   } finally {
     by?.removeAttribute("aria-busy");
     form.dispatchEvent(new CustomEvent("settled", { detail: { by } }));

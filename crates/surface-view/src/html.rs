@@ -1,4 +1,4 @@
-use crate::{Pos, plan::Scope};
+use crate::{Pos, ir::VOID, plan::Scope};
 use std::rc::Rc;
 
 #[derive(Clone)]
@@ -31,7 +31,6 @@ impl El {
     }
 }
 
-use crate::ir::VOID;
 const DECLARES: &[&str] = &["param", "let"];
 
 const DEEP: usize = 60;
@@ -81,8 +80,7 @@ const ENTITIES: &[(&str, char)] = &[
 
 impl Src<'_> {
     fn at(&self, i: usize) -> Pos {
-        let b = &self.t[..i];
-        Pos { line: b.matches('\n').count() + 1, col: b.chars().rev().take_while(|c| *c != '\n').count() + 1 }
+        Pos::at(self.t, i)
     }
     fn opens(&self) -> bool {
         self.s[self.i] == b'<' && self.s.get(self.i + 1).is_some_and(|c| c.is_ascii_alphabetic() || *c == b'/' || *c == b'!')

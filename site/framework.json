@@ -14,7 +14,7 @@
     },
     {
       "name": "Draw",
-      "text": "The server fills the plan in microseconds and sends HTML in the reader’s language and time zone."
+      "text": "The server fills the plan in microseconds and sends HTML, with dates in the reader’s time zone."
     },
     {
       "name": "Use",
@@ -83,11 +83,11 @@
   "layers": [
     {
       "name": "Framework",
-      "text": "The language, checker, renderer, server and browser runtime are the surface crate. It has no styles and no components."
+      "text": "The language, checker, renderer, server, browser runtime and behaviours without styles are in the surface crate. It has no styles and no components."
     },
     {
       "name": "Kit",
-      "text": "Behaviours without styles, components built on them, and larger blocks, in the surface-kit crate. cargo surface add copies one into your app, where you can change it."
+      "text": "Components built on those behaviours, and larger blocks, in the surface-kit crate. cargo surface add copies one into your app, where you can change it."
     },
     {
       "name": "App",
@@ -132,7 +132,7 @@
       "      </td>",
       "    </tr>",
       "  </Table>",
-      "  <p if=\"services.empty\">No services yet.</p>",
+      "  <p if=\"services.is_empty()\">No services yet.</p>",
       "</Card>"
     ],
     "model": [
@@ -153,13 +153,13 @@
       "}"
     ],
     "faults": [
-      "services.view.html:15:70 expression Service has no field `nme`",
+      "app/pages/services/services.view.html:5:11 expression",
+      "Service has no field `nme`",
       "  help: did you mean `name`?",
-      "services.view.html:18:92 component `kind` of <button> takes plain,",
-      "primary, quiet, danger, icon, row, bare, and this is `icons`",
-      "  help: did you mean `icon`?",
-      "services.css:7:8 style the length `14px` is off the scale",
-      "  help: name a space, size or radius token"
+      "app/pages/services/services.view.html:10:33 component",
+      "`kind` of <button> takes plain, primary, quiet, danger, icon,",
+      "row, bare, and this is `quite`",
+      "  help: did you mean `quiet`?"
     ],
     "reads": [
       "ask.read(\"services\")",
@@ -266,12 +266,12 @@
     },
     {
       "name": "Fill",
-      "text": "Fetches a menu or dialog when it is first wanted.",
+      "text": "Puts slow parts in place after the page has loaded.",
       "file": "fill.js"
     },
     {
       "name": "Later",
-      "text": "Puts slow parts in place after the page has loaded.",
+      "text": "Fetches a menu or dialog when it is first wanted.",
       "file": "later.js"
     },
     {

@@ -1,16 +1,23 @@
-use crate::{home::weight, words};
+use crate::{
+    home::{named, weight},
+    words,
+};
 use axum::{
     Router,
     body::Bytes,
-    extract::Path,
+    extract::{Path, Query},
     http::{StatusCode, header},
     response::{IntoResponse, Redirect, Response},
     routing::{get, post},
 };
-use serde::{Deserialize, Serialize};
-use std::{path::PathBuf, sync::LazyLock, time::Instant};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::LazyLock,
+    time::{Duration, Instant},
+};
 use surface::{
-    App, Ask, At, Model, Upload,
+    App, Ask, At, Upload,
     guide::{self, Guide},
     http::Document,
     page, take,
@@ -22,7 +29,6 @@ use surface_kit::{
     examples::{Given, SCHEMA},
 };
 
-macro_rules! model { ($($i:item)*) => { $( #[derive(Model, Serialize, Deserialize, Clone, Default)] #[serde(default)] $i )* } }
 model! {
     pub struct Item { pub name: String, pub stem: String, pub when: String, pub here: bool }
     pub struct Group { pub name: String, pub items: Vec<Item> }
@@ -47,7 +53,7 @@ model! {
 }
 
 const GROUPS: [&str; 7] = ["Buttons and menus", "Fields", "Choices", "Over the page", "Lists and records", "Status and messages", "Layout"];
-const SKILL: &str = include_str!("../../crates/cargo-surface/skill/kit/SKILL.md");
+const SKILL: &str = include_str!("../../crates/cargo-surface/skills/surface-kit/SKILL.md");
 const MIXED: &str = include_str!("../kit/app/pages/components/mixed-example.view.html");
 const MOST: usize = 12_000;
 const SHOWN: usize = 4;
@@ -106,15 +112,6 @@ fn tried(ask: &Ask, source: &str) -> Tried {
 
 fn ready(ask: &Ask, name: &str) -> Tried {
     Tried { shown: ask.view(name, &Given::default()), ..Tried::default() }
-}
-
-fn named(title: &str, about: &str) -> Document {
-    Document {
-        title: format!("{title} · Surface"),
-        shared: true,
-        meta: vec![("description", about.into()), ("color-scheme", "light dark".into())],
-        ..Document::default()
-    }
 }
 
 fn answer(ask: &Ask, d: Draft, first: &str) -> Response {
@@ -328,7 +325,7 @@ fn tries() -> Router {
     Router::new()
         .route(
             "/try/people",
-            get(|axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>, ask: Ask| async move {
+            get(|Query(q): Query<HashMap<String, String>>, ask: Ask| async move {
                 or_back(&ask, "/kit/picker", || {
                     let people = people(q.get("q").map_or("", |q| q));
                     ask.answer().region("readers-list", &ask.view("try-people", &People { people })).send()
@@ -354,7 +351,7 @@ fn tries() -> Router {
         .route(
             "/try/totals",
             get(|ask: Ask| async move {
-                tokio::time::sleep(std::time::Duration::from_millis(900)).await;
+                tokio::time::sleep(Duration::from_millis(900)).await;
                 or_back(&ask, "/kit/late", || {
                     ask.answer().region("totals", &ask.view("try-totals", &Totals { loans: 1_284, late: 37 })).send()
                 })

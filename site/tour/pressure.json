@@ -130,12 +130,12 @@
         {
           "title": "Updates",
           "text": "Taking an item names the topic that changed, and the server sends that part to each open page that read it.",
-          "code": "ask.changed([\"stock\"]).await"
+          "code": "ask.changed([\"goods\"]).await"
         },
         {
           "title": "Several servers",
           "text": "With Postgres, the news of a change commits in the same transaction as the change.",
-          "code": "select surface_changed('stock');"
+          "code": "select surface_changed('goods');"
         }
       ]
     }

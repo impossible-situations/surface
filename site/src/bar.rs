@@ -1,48 +1,13 @@
-use crate::tour::{TOURS, site, stop};
+use crate::tour::{Note, TOURS, site, stop};
 use axum::{Router, extract::Query, routing::get};
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use surface::{App, Ask, Frame, Model, Surface, page};
+use surface::{App, Ask, Frame, Surface, page};
 
-#[derive(Model, Serialize, Deserialize, Clone, Default)]
-#[serde(default)]
-pub struct Place {
-    pub name: String,
-    pub about: String,
-    pub href: String,
-}
-#[derive(Model, Serialize, Deserialize, Clone, Default)]
-#[serde(default)]
-pub struct Dock {
-    pub site: String,
-    pub sites: Vec<Place>,
-    pub notes: String,
-    pub own: String,
-}
-#[derive(Model, Serialize, Deserialize, Clone, Default)]
-#[serde(default)]
-pub struct Note {
-    pub title: String,
-    pub text: String,
-    pub code: String,
-}
-#[derive(Model, Serialize, Deserialize, Clone, Default)]
-#[serde(default)]
-pub struct Page {
-    pub name: String,
-    pub href: String,
-    pub here: bool,
-}
-#[derive(Model, Serialize, Deserialize, Clone, Default)]
-#[serde(default)]
-pub struct Notes {
-    pub site: String,
-    pub pages: Vec<Page>,
-    pub unlocks: Vec<String>,
-    pub name: String,
-    pub about: String,
-    pub notes: Vec<Note>,
-    pub from: String,
+model! {
+    pub struct Place { pub name: String, pub about: String, pub href: String }
+    pub struct Dock { pub site: String, pub sites: Vec<Place>, pub notes: String, pub own: String }
+    pub struct Page { pub name: String, pub href: String, pub here: bool }
+    pub struct Notes { pub site: String, pub pages: Vec<Page>, pub unlocks: Vec<String>, pub name: String, pub about: String, pub notes: Vec<Note>, pub from: String }
 }
 
 const NOTES: &str = "/tour/notes";
@@ -65,11 +30,7 @@ pub fn app() -> App {
                         name: s.name.clone(),
                         about: s.about.clone(),
                         from: t.from.clone(),
-                        notes: s
-                            .notes
-                            .iter()
-                            .map(|n| Note { title: n.title.clone(), text: n.text.clone(), code: n.code.clone() })
-                            .collect(),
+                        notes: s.notes.clone(),
                     },
                 );
                 ask.answer().region("dock-notes", &ask.view("notes", &shown)).send()

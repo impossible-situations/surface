@@ -73,7 +73,7 @@ export const menu = (list: HTMLElement, signal: AbortSignal) => {
       const by = event.pointerType === "touch" && event.isPrimary && asked(event.target);
       from = [event.clientX, event.clientY];
       clearTimeout(press);
-      if (by) press = setTimeout(() => show(by, 0, from), 500) as unknown as number;
+      if (by) press = setTimeout(() => show(by, 0, from), 500);
     });
     hear(doc, "pointermove", ({ clientX, clientY }) => Math.hypot(clientX - from[0], clientY - from[1]) > 10 && clearTimeout(press));
     for (const type of ["pointerup", "pointercancel"] as const) hear(doc, type, () => clearTimeout(press));
@@ -86,7 +86,7 @@ export const menu = (list: HTMLElement, signal: AbortSignal) => {
     };
     const later = (run: () => void) => {
       clearTimeout(press);
-      press = setTimeout(run, 100) as unknown as number;
+      press = setTimeout(run, 100);
     };
     const over = (by: HTMLElement) => {
       if (isOpen(list)) return clearTimeout(press);

@@ -1,7 +1,7 @@
 use crate::{
     expr::{Expr, Form, Vars},
     ir::{Ir, Plan},
-    reader::Reader,
+    reader::{Look, Reader},
     render::{Out, Stopped},
 };
 use serde::{Deserialize, Serialize};
@@ -27,36 +27,18 @@ pub struct Kept {
 }
 
 fn paths<'e>(e: &'e Expr, f: &mut dyn FnMut(&'e [String])) {
-    match e {
-        Expr::Path(p) => f(p),
-        Expr::Not(a) | Expr::As(a, _) | Expr::Show(a, _) => paths(a, f),
-        Expr::Bin(_, a, b) => {
-            paths(a, f);
-            paths(b, f)
+    e.walk(&mut |e| {
+        if let Expr::Path(p) = e {
+            f(p)
         }
-        Expr::Cond(a, b, c) => {
-            paths(a, f);
-            paths(b, f);
-            paths(c, f)
-        }
-        Expr::Call(a, _, v) => {
-            paths(a, f);
-            v.iter().for_each(|x| paths(x, f))
-        }
-        Expr::Concat(v) => v.iter().for_each(|x| paths(x, f)),
-        Expr::Str(_) | Expr::Int(_) | Expr::Bool(_) => {}
-    }
+    })
 }
 fn timed(e: &Expr) -> bool {
-    match e {
+    e.any(|e| match e {
         Expr::Show(_, Form::Moment(_)) => true,
-        Expr::Call(a, m, v) => matches!(m.as_str(), "ago" | "date" | "time" | "usual" | "day" | "short") || timed(a) || v.iter().any(timed),
-        Expr::Not(a) | Expr::As(a, _) | Expr::Show(a, _) => timed(a),
-        Expr::Bin(_, a, b) => timed(a) || timed(b),
-        Expr::Cond(a, b, c) => timed(a) || timed(b) || timed(c),
-        Expr::Concat(v) => v.iter().any(timed),
+        Expr::Call(_, m, _) => Look::named(m).is_some(),
         _ => false,
-    }
+    })
 }
 fn walk<'v>(p: &[String], v: &Vars<'v>) -> (Option<&'v Value>, usize) {
     let Some(mut x) = v.names.iter().rev().find(|x| x.0 == p[0]).map(|x| x.1) else { return (None, 0) };

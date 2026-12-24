@@ -4,6 +4,8 @@ use crate::{
 };
 use std::{collections::BTreeMap, rc::Rc};
 
+pub use crate::elements::{TAGS, known, takes};
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Takes {
     Text,
@@ -59,6 +61,12 @@ impl Def {
     }
     pub fn is_tag(&self) -> bool {
         !self.name.starts_with(|c: char| c.is_uppercase())
+    }
+    pub fn is_part(&self) -> bool {
+        self.name.contains('.')
+    }
+    pub fn is_whole(&self) -> bool {
+        !self.is_tag() && !self.is_part()
     }
     pub fn param(&self, n: &str) -> Option<&Param> {
         self.params.iter().find(|p| p.name == n)
@@ -199,12 +207,12 @@ pub fn list(defs: &BTreeMap<String, Rc<Def>>, files: &Files) -> String {
     for d in defs.values() {
         o += &format!(
             "{}<{}>{}{}\n",
-            if d.name.contains('.') { "  " } else { "" },
+            if d.is_part() { "  " } else { "" },
             d.name,
             if d.required { " required" } else { "" },
             if d.about.is_empty() { String::new() } else { format!("  {}", d.about) }
         );
-        if !d.name.contains('.')
+        if !d.is_part()
             && let Some(at) = files.0.get(&d.file).and_then(|f| f.over.as_ref())
         {
             o += &format!("      yours, in place of {}\n", at.display())
@@ -227,212 +235,4 @@ pub fn list(defs: &BTreeMap<String, Rc<Def>>, files: &Files) -> String {
         }
     }
     o
-}
-
-pub const TAGS: &[&str] = &[
-    "div",
-    "span",
-    "p",
-    "a",
-    "form",
-    "input",
-    "select",
-    "option",
-    "optgroup",
-    "textarea",
-    "button",
-    "label",
-    "fieldset",
-    "legend",
-    "ul",
-    "ol",
-    "li",
-    "table",
-    "thead",
-    "tbody",
-    "tfoot",
-    "tr",
-    "th",
-    "td",
-    "section",
-    "header",
-    "footer",
-    "main",
-    "nav",
-    "aside",
-    "h1",
-    "h2",
-    "h3",
-    "h4",
-    "strong",
-    "em",
-    "small",
-    "code",
-    "dl",
-    "dt",
-    "dd",
-    "details",
-    "summary",
-    "dialog",
-    "output",
-    "progress",
-    "meter",
-    "time",
-    "svg",
-    "path",
-    "img",
-    "br",
-    "hr",
-    "template",
-    "article",
-    "pre",
-    "use",
-    "g",
-    "rect",
-    "circle",
-    "line",
-    "polyline",
-    "kbd",
-    "search",
-    "figure",
-    "figcaption",
-    "caption",
-    "menu",
-    "mark",
-    "blockquote",
-    "noscript",
-    "b",
-    "i",
-    "s",
-    "del",
-    "ins",
-    "sub",
-    "sup",
-    "samp",
-    "address",
-    "iframe",
-    "ellipse",
-    "polygon",
-    "text",
-    "tspan",
-    "defs",
-];
-const SVG: &[&str] = &["svg", "path", "use", "g", "rect", "circle", "line", "polyline", "ellipse", "polygon", "text", "tspan", "defs"];
-const EVERY: &[&str] = &[
-    "id",
-    "class",
-    "title",
-    "hidden",
-    "lang",
-    "dir",
-    "tabindex",
-    "role",
-    "popover",
-    "inert",
-    "autofocus",
-    "translate",
-    "spellcheck",
-    "autocapitalize",
-    "enterkeyhint",
-    "inputmode",
-    "draggable",
-    "live",
-    "bind",
-    "if",
-    "each",
-    "from",
-    "stream",
-    "version",
-    "style",
-];
-
-pub fn takes(tag: &str) -> Vec<&'static str> {
-    let own: &[&str] = match tag {
-        "template" => &["into", "at", "move", "gone", "region"],
-        "a" => &["href", "target", "rel", "download", "hreflang", "type"],
-        "form" => &[
-            "action",
-            "method",
-            "enctype",
-            "novalidate",
-            "autocomplete",
-            "target",
-            "name",
-            "native",
-            "unsaved",
-            "filter",
-            "draft",
-            "guess",
-        ],
-        "input" => &[
-            "type",
-            "name",
-            "value",
-            "checked",
-            "disabled",
-            "required",
-            "readonly",
-            "placeholder",
-            "autocomplete",
-            "min",
-            "max",
-            "step",
-            "minlength",
-            "maxlength",
-            "pattern",
-            "multiple",
-            "accept",
-            "list",
-            "form",
-            "size",
-            "inputmode",
-        ],
-        "select" => &["name", "disabled", "required", "multiple", "size", "form", "autocomplete"],
-        "option" | "optgroup" => &["value", "selected", "disabled", "label"],
-        "textarea" => &[
-            "name",
-            "disabled",
-            "required",
-            "readonly",
-            "placeholder",
-            "rows",
-            "cols",
-            "minlength",
-            "maxlength",
-            "wrap",
-            "form",
-            "autocomplete",
-        ],
-        "button" => &[
-            "type",
-            "name",
-            "value",
-            "disabled",
-            "form",
-            "formaction",
-            "formmethod",
-            "formnovalidate",
-            "command",
-            "commandfor",
-            "popovertarget",
-            "popovertargetaction",
-        ],
-        "label" | "output" => &["for", "name", "form"],
-        "fieldset" => &["disabled", "name", "form"],
-        "th" | "td" => &["scope", "colspan", "rowspan", "headers"],
-        "ol" => &["start", "reversed", "type"],
-        "li" => &["value"],
-        "details" => &["open", "name"],
-        "dialog" => &["open", "closedby"],
-        "progress" | "meter" => &["value", "max", "min", "low", "high", "optimum"],
-        "time" => &["datetime"],
-        "img" => &["src", "alt", "width", "height", "srcset", "sizes", "loading", "decoding", "fetchpriority"],
-        "iframe" => &["src", "name", "width", "height", "loading"],
-        "blockquote" | "del" | "ins" => &["cite"],
-        _ => &[],
-    };
-    own.iter().chain(EVERY).copied().collect()
-}
-pub fn known(tag: &str, attr: &str) -> bool {
-    SVG.contains(&tag) || ["data-", "aria-", "on-"].iter().any(|p| attr.starts_with(p)) || attr == "refresh" || takes(tag).contains(&attr)
 }

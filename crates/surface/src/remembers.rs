@@ -1,8 +1,6 @@
-use crate::http::cookie;
+use crate::http::{cookie, seal};
 use axum::http::HeaderMap;
-use base64::Engine;
 use serde::{Deserialize, Serialize};
-use sha2::Digest;
 use std::collections::BTreeMap;
 
 #[derive(Deserialize, Serialize, Clone, Default)]
@@ -39,7 +37,7 @@ impl Remembers {
         let script = format!(
             "for(const[n,v]of Object.entries({all})){{const c=document.cookie.split(\"; \").find(c=>c.startsWith(n+\"=\"))?.slice(n.length+1);v.includes(c)&&document.documentElement.setAttribute(\"data-\"+n,c)}}"
         );
-        let hash = base64::prelude::BASE64_STANDARD.encode(sha2::Sha256::digest(script.as_bytes()));
+        let hash = seal(&script);
         Some((script, hash))
     }
 }

@@ -1,6 +1,6 @@
 import { held } from "@surface/held";
 import { island } from "@surface/island";
-import { chord } from "@surface/keys";
+import { chord, composing } from "@surface/keys";
 import { next, places, read } from "@surface/number";
 import { say } from "@surface/say";
 
@@ -36,7 +36,7 @@ island("step-by", (host, parts, signal) => {
   }, { signal });
   input.addEventListener("keydown", (event) => {
     const by = BY[event.key];
-    if (!by || chord(event) || event.shiftKey || event.isComposing) return;
+    if (!by || chord(event) || event.shiftKey || composing(event)) return;
     event.preventDefault();
     go(by);
   }, { signal });

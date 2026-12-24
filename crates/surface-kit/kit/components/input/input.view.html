@@ -5,7 +5,8 @@
   <param name="wrong" takes="bool" default="{Field.error != ''}">
   <param name="about" default="{Field.about}">
   <input if="kind == 'box' && type != 'hidden'" class="root" type="{type}" id="{id}" aria-describedby="{about}" aria-invalid="{wrong}">
-  <input if="kind == 'bare' || type == 'hidden'" type="{type}" id="{given.id ? id : ''}">
+  <input if="kind == 'bare' && type != 'hidden'" type="{type}" id="{given.id ? id : ''}">
+  <input if="type == 'hidden'" type="hidden" id="{given.id ? id : ''}">
 </part>
 
 <part name="textarea" reads="Field" about="several lines of text; kind=&quot;code&quot; keeps lines as they are, in a fixed-width face">

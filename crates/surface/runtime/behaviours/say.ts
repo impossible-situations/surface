@@ -1,8 +1,7 @@
 const doc = document;
-const notify = (el: any, words: string) => el.ariaNotify?.(words, { priority: "high" });
 
 export const say = (words: string, near: Element) => {
-  if ("ariaNotify" in doc) return notify(doc, words);
+  if ("ariaNotify" in doc) return (doc as any).ariaNotify(words, { priority: "high" });
   const place = near.closest("dialog") ?? doc.body;
   let box = place.querySelector<HTMLElement>(":scope > [data-say]");
   if (!box) {

@@ -29,7 +29,15 @@ jobs:
         with:
           node-version: 26
           cache: npm
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: tests/requirements.txt
       - run: npm ci
+      - run: pip install -r tests/requirements.txt
+      - run: ruff format --check
+      - run: ruff check
       - run: cargo install cargo-deny --locked --version 0.22.3
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
@@ -123,9 +131,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [site, workshop]
+        include:
+          - target: site
+            page: /kit/page
+          - target: workshop
+            page: /jobs
     env:
       TARGET: ${{ matrix.target }}
+      PAGE: ${{ matrix.page }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -135,6 +148,6 @@ jobs:
         run: |
           docker run -d --name try --read-only -e SURFACE_CLOSE_MS=500 -p 127.0.0.1:8080:8080 "surface-$TARGET"
           curl -sSf --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/healthz/ready
-          curl -sSf -o /dev/null http://127.0.0.1:8080/
+          curl -sSf -o /dev/null "http://127.0.0.1:8080$PAGE"
           docker stop --time 30 try
           test "$(docker inspect -f '{{.State.ExitCode}}' try)" = 0

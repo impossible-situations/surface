@@ -1,10 +1,9 @@
-import { edited } from "@surface/patch";
+import { edited, ticks } from "@surface/patch";
 
 type Typed = { name: string; at: number; value: string; on?: boolean };
 type Form = { form: string; fields: Typed[] };
 const KEY = "surface-keep";
 const secret = "[type=password],[type=file],[type=hidden],[autocomplete^=cc-],[autocomplete=one-time-code],[data-private],[data-private] *";
-const ticks = (el: HTMLInputElement) => el.type === "checkbox" || el.type === "radio";
 const called = (form: HTMLFormElement) => form.id || form.getAttribute("action") || "";
 const fields = (form: HTMLFormElement) => ([...form.elements] as HTMLInputElement[]).filter((el) => el.name && !el.matches(secret) && !el.matches("button,fieldset,output"));
 const nth = (all: HTMLInputElement[], el: HTMLInputElement) => all.filter((other) => other.name === el.name).indexOf(el);

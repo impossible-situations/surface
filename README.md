@@ -34,7 +34,7 @@ Surface lets a Rust service draw its own pages, finds what does not match in the
 - An open page follows changes that other people make, and the server draws again only the parts that read what changed.
 - A page shows at once and fills in its slow parts as they arrive.
 - A person sends files with their progress shown, and signs on the screen.
-- Dates, numbers and money print for each reader's language and time zone.
+- Dates print in each reader's time zone, and dates, numbers and money are written as English writes them.
 - The same views draw email, markdown for agents, and pages for programs in other languages.
 - An app takes a theme as data, held to the same rules as its own views.
 - A component from the kit can be used as it is, given an app's own look with tokens, or copied into the app and changed.

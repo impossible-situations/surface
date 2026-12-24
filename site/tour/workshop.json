@@ -43,7 +43,7 @@
         },
         {
           "title": "Files and a signature",
-          "text": "Files are judged by their first bytes, and the signature is sent as an image.",
+          "text": "Files are judged by their first bytes, and the signature is sent as an SVG path.",
           "code": "looks_like(&start)"
         },
         {

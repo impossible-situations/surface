@@ -6,7 +6,7 @@ const doc = document;
 const waiting = new WeakMap<Element, (result: Result) => void>();
 export const isOpen = (el: Element) => el.matches(":popover-open,[open]");
 
-const settle = (el: Element) => {
+const answer = (el: Element) => {
   const value = (el as HTMLDialogElement).returnValue;
   waiting.get(el)?.(value ? { cancelled: false, value } : { cancelled: true });
   waiting.delete(el);
@@ -19,7 +19,7 @@ export const close = (el: HTMLElement, value?: string) => {
 
 export const open = (el: HTMLElement, by?: HTMLElement) => {
   if (isOpen(el)) close(el);
-  settle(el);
+  answer(el);
   if (by) openers.set(el, by);
   else openers.delete(el);
   by?.dispatchEvent(new Event("want"));
@@ -47,7 +47,7 @@ const expand = (el: Element, on: boolean) => {
 doc.addEventListener("beforetoggle", ({ target, newState }) => {
   if (newState === "open") return;
   expand(target as Element, false);
-  if (!(target instanceof HTMLDialogElement)) settle(target as Element);
+  if (!(target instanceof HTMLDialogElement)) answer(target as Element);
 }, true);
 doc.addEventListener("toggle", ({ target, newState }) => {
   if ((target as Element).matches("details")) return;
@@ -56,7 +56,7 @@ doc.addEventListener("toggle", ({ target, newState }) => {
 }, true);
 doc.addEventListener("close", ({ target }) => {
   if (isOpen(target as Element)) return;
-  settle(target as Element);
+  answer(target as Element);
   returnFocus(target as Element);
 }, true);
 for (const el of doc.querySelectorAll(":popover-open")) expand(el, true);

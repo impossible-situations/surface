@@ -1,4 +1,4 @@
-import { hear, refresh, released } from "@surface/patch";
+import { hear, refresh, unpressed } from "@surface/patch";
 
 export const mount = (el: HTMLElement) => {
   let source: EventSource | undefined;
@@ -6,7 +6,7 @@ export const mount = (el: HTMLElement) => {
   let waiting: string[] = [];
 
   const show = async () => {
-    await released();
+    await unpressed();
     const html = waiting.join("");
     waiting = [];
     if (html && el.isConnected) hear(html);
@@ -27,6 +27,7 @@ export const mount = (el: HTMLElement) => {
     };
     source.addEventListener("again", ({ lastEventId }) => {
       last = lastEventId;
+      waiting = [];
       void refresh(true);
     });
     source.addEventListener("build", ({ data }) => {

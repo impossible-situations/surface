@@ -8,8 +8,8 @@ use std::{
 
 const FROM: &str = env!("CARGO_PKG_REPOSITORY");
 const AGAIN: i32 = 75;
-const SKILL: &str = include_str!("../skill/SKILL.md");
-const KIT: &str = include_str!("../skill/kit/SKILL.md");
+const SKILL: &str = include_str!("../skills/surface/SKILL.md");
+const KIT: &str = include_str!("../skills/surface-kit/SKILL.md");
 const FILES: [(&str, &str); 13] = [
     ("Cargo.toml", include_str!("../template/manifest.toml")),
     (".gitignore", include_str!("../template/ignore")),
@@ -75,8 +75,11 @@ fn main() -> ExitCode {
     }
 }
 
+fn program() -> Command {
+    Command::new(std::env::var_os("CARGO").unwrap_or("cargo".into()))
+}
 fn cargo(act: &[&str], package: Option<&str>, rest: &[String], open: bool) -> Result<u8, String> {
-    let mut c = Command::new(std::env::var_os("CARGO").unwrap_or("cargo".into()));
+    let mut c = program();
     c.args(act);
     if let Some(p) = package {
         c.args(["-p", p]);
@@ -122,21 +125,20 @@ fn new(args: &[String]) -> Result<(), String> {
     let (surface, kit) = (from("surface")?, from("surface-kit")?);
     let guide = |skill: &'static str| skill.splitn(3, "---\n").nth(2).unwrap_or(skill).trim_start();
     for (file, text) in FILES.into_iter().chain([("AGENTS.md", guide(SKILL)), ("KIT.md", guide(KIT))]) {
-        let to = at.join(file);
-        std::fs::create_dir_all(to.parent().unwrap())
-            .and_then(|_| std::fs::write(&to, text.replace("{{name}}", called).replace("{{surface}}", &surface).replace("{{kit}}", &kit)))
-            .map_err(|e| format!("{}: {e}", to.display()))?;
+        write(&at.join(file), &text.replace("{{name}}", called).replace("{{surface}}", &surface).replace("{{kit}}", &kit))?
     }
     println!("{name} is ready. Run it with\n\n  cd {name}\n  cargo surface dev");
     Ok(())
 }
 
+fn write(to: &Path, text: &str) -> Result<(), String> {
+    std::fs::create_dir_all(to.parent().unwrap()).and_then(|_| std::fs::write(to, text)).map_err(|e| format!("{}: {e}", to.display()))
+}
+
 fn skill(folder: &str) -> Result<(), String> {
     for (name, text) in [("surface", SKILL), ("surface-kit", KIT)] {
         let to = Path::new(folder).join(name).join("SKILL.md");
-        std::fs::create_dir_all(to.parent().unwrap())
-            .and_then(|_| std::fs::write(&to, text))
-            .map_err(|e| format!("{}: {e}", to.display()))?;
+        write(&to, text)?;
         println!("wrote {}", to.display())
     }
     Ok(())
@@ -168,10 +170,7 @@ fn rust(dirs: &[PathBuf]) -> Times {
     out
 }
 fn mine() -> Vec<PathBuf> {
-    let o = Command::new(std::env::var_os("CARGO").unwrap_or("cargo".into()))
-        .args(["metadata", "--no-deps", "--format-version", "1"])
-        .stderr(Stdio::null())
-        .output();
+    let o = program().args(["metadata", "--no-deps", "--format-version", "1"]).stderr(Stdio::null()).output();
     let text = o.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
     let all: Vec<PathBuf> = text
         .split("\"manifest_path\":\"")
@@ -182,16 +181,16 @@ fn mine() -> Vec<PathBuf> {
 }
 
 fn dev(package: Option<&str>, rest: &[String]) -> Result<u8, String> {
-    let mut first = cfg!(target_os = "macos");
+    let mut open = cfg!(target_os = "macos") && std::env::var_os("OPEN").is_none();
     let act: Vec<String> = std::iter::once("dev".to_string()).chain(rest.iter().cloned()).collect();
     loop {
         let before = rust(&mine());
         if cargo(&["build"], package, &[], false)? == 0 {
-            let code = cargo(&["run", "-q"], package, &act, first)?;
-            if i32::from(code) != AGAIN {
+            let code = cargo(&["run", "-q"], package, &act, open)?;
+            if i32::from(code) != AGAIN && rust(&mine()) == before {
                 return Ok(code);
             }
-            first = false;
+            open = false;
         } else {
             println!("waiting for a .rs file to change");
             while rust(&mine()) == before {

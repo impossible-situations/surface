@@ -1,4 +1,7 @@
-use crate::changes::{Changes, Place, Topic, topic};
+use crate::{
+    changes::{Changes, Place, Topic, topic},
+    shelf::Shelf,
+};
 use std::{
     any::{Any, TypeId},
     cell::RefCell,
@@ -12,6 +15,7 @@ use std::{
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+use surface_view::Moment;
 use tokio::sync::OnceCell;
 
 type Value = Arc<dyn Any + Send + Sync>;
@@ -23,6 +27,7 @@ pub(crate) fn clock() -> u64 {
 pub(crate) struct Used {
     pub topics: BTreeSet<Topic>,
     pub until: Option<u64>,
+    pub heard: bool,
     pub loose: bool,
     pub personal: bool,
     pub names: Vec<String>,
@@ -32,6 +37,7 @@ impl Used {
     pub(crate) fn add(&mut self, u: &Used) {
         self.topics.extend(&u.topics);
         self.until = self.until.into_iter().chain(u.until).min();
+        self.heard |= u.heard;
         self.loose |= u.loose;
         self.personal |= u.personal;
         self.names.extend(u.names.iter().cloned());
@@ -57,25 +63,18 @@ pub(crate) async fn anew<T>(f: impl Future<Output = T>) -> T {
 pub(crate) fn titled(t: &str) {
     let _ = PART.try_with(|p| p.borrow_mut().title = Some(t.into()));
 }
-pub(crate) fn until(when: surface_view::Moment) {
+pub(crate) fn until(when: Moment) {
     note(&Used { until: Some(when.0.max(0) as u64 * 1000), ..Default::default() });
 }
 pub(crate) fn note(u: &Used) -> bool {
     PART.try_with(|p| p.borrow_mut().add(u)).is_ok()
 }
 
-pub(crate) struct Kept {
+struct Record {
     since: Place,
     born: u64,
     used: Used,
     cell: OnceCell<Value>,
-    weight: usize,
-}
-#[derive(Default)]
-struct Shelf {
-    new: HashMap<u128, Arc<Kept>>,
-    old: HashMap<u128, Arc<Kept>>,
-    weight: usize,
 }
 
 #[derive(Default)]
@@ -97,8 +96,7 @@ impl Counts {
 
 pub(crate) struct Reads {
     by: [RandomState; 2],
-    shelf: Mutex<Shelf>,
-    most: usize,
+    shelf: Mutex<Shelf<u128, Arc<Record>>>,
     pub changes: Changes,
     pub counts: Counts,
 }
@@ -111,7 +109,7 @@ pub(crate) struct Mine {
     pub topics: BTreeSet<Topic>,
     pub all: bool,
 }
-const TOPICS: usize = 16;
+const COOKIE_HOLDS: usize = 16;
 impl Mine {
     pub(crate) fn read(text: &str) -> Option<Mine> {
         let mut p = text.split('.');
@@ -132,7 +130,7 @@ impl Mine {
             code(self.order),
             code(self.at),
             code(self.when),
-            if self.all || self.topics.len() > TOPICS {
+            if self.all || self.topics.len() > COOKIE_HOLDS {
                 "all".into()
             } else {
                 self.topics.iter().map(|t| code(*t)).collect::<Vec<_>>().join("-")
@@ -161,7 +159,7 @@ const SKEW: u64 = 2_000;
 
 impl Reads {
     pub(crate) fn new(changes: Changes, most: usize) -> Reads {
-        Reads { by: [RandomState::new(), RandomState::new()], shelf: Mutex::default(), most, changes, counts: Counts::default() }
+        Reads { by: [RandomState::new(), RandomState::new()], shelf: Mutex::new(Shelf::new(most)), changes, counts: Counts::default() }
     }
     pub(crate) fn key(&self, x: impl Hash) -> u128 {
         (self.by[0].hash_one(&x) as u128) << 64 | self.by[1].hash_one(&x) as u128
@@ -171,7 +169,7 @@ impl Reads {
         if used.loose || used.until.is_some_and(|u| u <= clock()) {
             return false;
         }
-        if used.until.is_none() && !used.topics.is_empty() && !self.changes.hears() {
+        if used.heard && !self.changes.hears() {
             return false;
         }
         let topics: Vec<Topic> = used.topics.iter().copied().collect();
@@ -185,35 +183,26 @@ impl Reads {
             }
         })
     }
-    fn find(&self, key: u128) -> Option<Arc<Kept>> {
-        let s = self.shelf.lock().unwrap();
-        s.new.get(&key).or_else(|| s.old.get(&key)).cloned()
+    fn find(&self, key: u128, mine: Option<&Mine>) -> Option<Arc<Record>> {
+        let r = self.shelf.lock().unwrap().find(&key)?;
+        self.stands(&r.used, r.since, Some(r.born), mine).then_some(r)
     }
-    fn keep(&self, key: u128, k: Arc<Kept>) {
-        let mut s = self.shelf.lock().unwrap();
-        s.weight += k.weight;
-        s.new.insert(key, k);
-        if s.weight > self.most / 2 {
-            s.old = std::mem::take(&mut s.new);
-            s.weight = 0
-        }
+    fn keep(&self, key: u128, r: Record, weight: usize) -> Arc<Record> {
+        let r = Arc::new(r);
+        self.shelf.lock().unwrap().keep(key, r.clone(), weight);
+        r
     }
-    fn claim(&self, key: u128, used: &Used, weight: usize, mine: Option<&Mine>) -> Arc<Kept> {
-        if let Some(k) = self.find(key)
-            && self.stands(&k.used, k.since, Some(k.born), mine)
-        {
-            return k;
-        }
-        let k = Arc::new(Kept { since: self.changes.place(), born: clock(), used: used.clone(), cell: OnceCell::new(), weight });
-        self.keep(key, k.clone());
-        k
+    fn claim(&self, key: u128, used: &Used, weight: usize, mine: Option<&Mine>) -> Arc<Record> {
+        self.find(key, mine).unwrap_or_else(|| {
+            self.keep(key, Record { since: self.changes.place(), born: clock(), used: used.clone(), cell: OnceCell::new() }, weight)
+        })
     }
     pub(crate) fn made<T: Send + Sync + 'static>(&self, key: u128, mine: Option<&Mine>) -> Option<(Arc<T>, Used, Place)> {
-        let k = self.find(key).filter(|k| self.stands(&k.used, k.since, Some(k.born), mine))?;
-        Some((k.cell.get()?.clone().downcast().ok()?, k.used.clone(), k.since))
+        let r = self.find(key, mine)?;
+        Some((r.cell.get()?.clone().downcast().ok()?, r.used.clone(), r.since))
     }
     pub(crate) fn store<T: Send + Sync + 'static>(&self, key: u128, value: Arc<T>, used: Used, since: Place, weight: usize) {
-        self.keep(key, Arc::new(Kept { since, born: clock(), used, cell: OnceCell::new_with(Some(value as Value)), weight }));
+        self.keep(key, Record { since, born: clock(), used, cell: OnceCell::new_with(Some(value as Value)) }, weight);
     }
 }
 
@@ -290,6 +279,7 @@ impl<'a> Reading<'a> {
         if self.reads.changes.hears() && !self.used.topics.is_empty() {
             self.used.until = None
         }
+        self.used.heard = self.used.until.is_none() && !self.used.topics.is_empty();
         let known = self.shared || self.who.is_some();
         if !known {
             self.used.loose = true
@@ -321,11 +311,11 @@ impl<'a> Reading<'a> {
                     fresh = true;
                     return made().await;
                 }
-                let k = self.reads.claim(key, &self.used, self.weight, self.mine.as_deref());
-                if k.used.until.is_some() {
-                    self.own.note(&Used { until: k.used.until, ..Default::default() })
+                let r = self.reads.claim(key, &self.used, self.weight, self.mine.as_deref());
+                if r.used.until.is_some() {
+                    self.own.note(&Used { until: r.used.until, ..Default::default() })
                 }
-                k.cell
+                r.cell
                     .get_or_try_init(|| {
                         fresh = true;
                         made()
@@ -343,7 +333,7 @@ impl<'a> Reading<'a> {
     }
 }
 fn unnamed(name: &str) {
-    static SAID: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+    static SAID: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     if SAID.lock().unwrap().insert(name.into()) {
         eprintln!(
             "the read `{name}` names a topic and nobody to keep it for, so nothing follows it: add `.shared()`, or say who is asking with `ask.known_as`"
@@ -411,6 +401,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn time_vouches_for_no_read_but_its_own() {
+        let t = Try::new(Changes::unheard());
+        let (_, used) = noted(async {
+            t.read(Some("a"), None, |r| r.told("x")).await;
+            t.read(Some("a"), None, |r| r.kept(Duration::from_secs(60))).await
+        })
+        .await;
+        assert!(used.until.is_some() && !t.reads.stands(&used, t.reads.changes.place(), None, None));
+    }
+
+    #[tokio::test]
     async fn a_person_never_sees_the_page_from_before_their_own_change() {
         let t = Try::new(Changes::alone());
         t.read(None, None, |r| r.told("x").shared()).await;
@@ -447,15 +448,5 @@ mod tests {
         assert!(u.topics == [topic("x"), topic("y")].into() && !u.loose && u.personal);
         let (_, u) = noted(async { t.read(Some("a"), None, |r| r).await }).await;
         assert!(u.loose);
-    }
-
-    #[test]
-    fn the_shelf_forgets_rather_than_grows() {
-        let r = Reads::new(Changes::alone(), 40_000);
-        for n in 0..1000u32 {
-            r.store(r.key(n), Arc::new(n), Used::default(), r.changes.place(), 1000)
-        }
-        let s = r.shelf.lock().unwrap();
-        assert!(s.new.len() + s.old.len() <= 42 && s.new.len() + s.old.len() > 15);
     }
 }

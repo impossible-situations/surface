@@ -1,8 +1,9 @@
 use serde_json::json;
 use surface_view::{
     Files, Moment, Ty,
+    ir::Plan,
     kept::{self, Kept, LATER},
-    plan::{self, Plan, Set},
+    plan::{self, Set},
     reader::Reader,
     render::{self, Stopped},
 };
@@ -117,6 +118,8 @@ fn a_mistake_in_markup_is_refused() {
     refuses("<p>{nme}</p>", "name");
     refuses("<button><Icon name=\"x\" /></button>", "no name");
     refuses("<input name=\"q\">", "has no name");
+    refuses("<label for=\"p\">Q</label><input id=\"q\" name=\"q\">", "has no name");
+    assert!(plan("<label for=\"q\">Q</label><input id=\"q\" name=\"q\">").is_ok());
     refuses("<a href=\"javascript:go()\">x</a>", "could run a script");
     refuses("<p onclick=\"x()\">x</p>", "inline handler");
     refuses("<p style=\"color:red\">x</p>", "inline style");
@@ -195,6 +198,24 @@ fn money_and_times_compare_only_where_that_means_something() {
     refuses("<p if=\"cost > cost\">x</p>", "a.above(b)");
     refuses("<p if=\"cost.above(n)\">x</p>", "money is needed");
     assert!(!html("<p if=\"cost.above(cost)\">more</p>").contains("more"));
+}
+
+#[test]
+fn a_live_view_does_only_what_a_browser_can() {
+    let live = |src: &str| installed(&format!("<form live=\"at, n, tags, rows\">{src}</form>"), &["live"]);
+    let says = |src: &str| live(src).map(|_| ()).unwrap_err();
+    for src in ["<p>{at.ago()}</p>", "<p>{at}</p>", "<p title=\"{at.date()}\">x</p>", "<p if=\"at.day() == ''\">x</p>"] {
+        assert!(says(src).contains("written for the reader on the server"), "{src}\n{}", says(src))
+    }
+    let press = |act: &str| {
+        format!("<div each=\"r in rows\"><input type=\"hidden\" bind=\"r.id\"><button type=\"button\" on-click=\"{act}\">x</button></div>")
+    };
+    let made = |act: &str| surface_view::script::module(&live(&press(act)).unwrap());
+    assert!(made("rows.move(r, -1)").contains("move(rows,r,-1)"));
+    assert!(made("n = n - -1").contains("n=(n-(-1))"));
+    for act in ["rows.push() rows.push()", "n = 1 2", "n 1 = 2", "add(r) r"] {
+        assert!(says(&press(act)).contains("more after the end"), "{act}\n{}", says(&press(act)))
+    }
 }
 
 #[test]
@@ -309,6 +330,25 @@ fn an_entity_is_the_character_it_stands_for() {
     );
     refuses("<p>&zwnj;</p>", "write the character itself");
     refuses("<p>&#123;name}</p>", "write the character itself");
+}
+#[test]
+fn a_mistake_in_a_stylesheet_is_refused() {
+    let read = |css: &str| {
+        let page = [("page.view.html", "<p class=\"root\">x</p>"), ("page.css", css)];
+        Set::read(&files(&page), &[]).map(|_| ()).map_err(|f| f[0].to_string())
+    };
+    assert_eq!(read(".root { padding: var(--space-1); }"), Ok(()));
+    for (css, says) in [
+        (".root button { margin: 0; }", "reaches into <button>"),
+        ("#root { margin: 0; }", "an id selector outranks"),
+        (".root { margin: 0; } .root { padding: 0; }", "`.root` is written twice"),
+        (".root { padding: var(--space-3); }", "there is no token `--space-3`"),
+        (".root { color: red; }", "a colour is written here"),
+        (".root { padding: 13px; }", "the length `13px` is off the scale"),
+        (".root { margin-inline: 0; margin: 0; }", "`margin` undoes the `margin-inline` above it"),
+    ] {
+        assert!(read(css).is_err_and(|e| e.contains(says)), "{css} said {:?}", read(css))
+    }
 }
 #[test]
 fn a_letter_has_nothing_left_to_look_up() {

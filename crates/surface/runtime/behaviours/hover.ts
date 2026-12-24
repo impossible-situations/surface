@@ -20,7 +20,7 @@ export const hover = (by: HTMLElement, over: HTMLElement, waits: Waits, signal: 
   };
   const soon = (run: () => void, wait: number) => {
     clearTimeout(timer);
-    timer = setTimeout(run, wait) as unknown as number;
+    timer = setTimeout(run, wait);
   };
   const enter = () => soon(show, performance.now() - closed < AGAIN ? 0 : waits.open);
   const leave = () => soon(() => (over.contains(doc.activeElement) ? undefined : hide()), waits.close);

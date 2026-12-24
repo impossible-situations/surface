@@ -1,4 +1,5 @@
 import { island } from "@surface/island";
+import { along, chord } from "@surface/keys";
 
 const DAY = 86_400_000;
 const text = (day: number) => new Date(day * DAY).toISOString().slice(0, 10);
@@ -90,12 +91,13 @@ island("day-pick", (host, parts, signal) => {
   hear("pointerover", (event) => half !== undefined && draw(hit(event)));
   hear("keydown", (event: KeyboardEvent) => {
     const day = hit(event);
-    if (day === undefined || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (day === undefined || chord(event)) return;
     if (event.key === "Escape" && half !== undefined) {
       half = undefined;
       draw();
     } else {
-      const to = { ArrowLeft: day - 1, ArrowRight: day + 1, ArrowUp: day - 7, ArrowDown: day + 7, Home: day - week(day), End: day - week(day) + 6, PageUp: month(day, event.shiftKey ? -12 : -1), PageDown: month(day, event.shiftKey ? 12 : 1) }[event.key];
+      const across = along(host, event.key);
+      const to = { ArrowLeft: day + across, ArrowRight: day + across, ArrowUp: day - 7, ArrowDown: day + 7, Home: day - week(day), End: day - week(day) + 6, PageUp: month(day, event.shiftKey ? -12 : -1), PageDown: month(day, event.shiftKey ? 12 : 1) }[event.key];
       if (to === undefined) return;
       go(to);
     }

@@ -1,25 +1,38 @@
 use crate::{
     Config, Places,
     check::{self, list},
+    places::borrowed,
 };
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
 };
-use surface_view::{FACES, Files, LAYERED, html::Node, plan::Set};
+use surface_view::{
+    FACES, Files, LAYERED,
+    html::{El, Node},
+    plan::Set,
+};
 
-fn tags(nodes: &[Node], out: &mut BTreeSet<String>, icons: &mut BTreeSet<String>) {
+const ICON: &str = "/assets/icons.svg#";
+
+fn elements<'n>(nodes: &'n [Node], see: &mut dyn FnMut(&'n El)) {
     for n in nodes {
         if let Node::El(e) = n {
-            out.insert(e.tag.clone());
-            if e.tag == "Icon"
-                && let Some(i) = e.text("name").filter(|i| !i.contains('{'))
-            {
-                icons.insert(i.into());
-            }
-            tags(&e.kids, out, icons)
+            see(e);
+            elements(&e.kids, see)
         }
     }
+}
+fn icon(e: &El, set: &Set) -> Option<String> {
+    let written = |e: &El, name: &str| e.text(name).filter(|v| !v.contains('{')).map(String::from);
+    if let Some(i) = written(e, "href").and_then(|h| h.strip_prefix(ICON).map(String::from)) {
+        return Some(i);
+    }
+    let mut param = None;
+    elements(&set.defs.get(&e.tag)?.kids, &mut |e| {
+        param = param.or(e.text("href").and_then(|h| h.strip_prefix(ICON)?.strip_prefix('{')?.strip_suffix('}')))
+    });
+    written(e, param?)
 }
 fn declared(css: &str) -> Vec<(&str, &str)> {
     css.split([';', '{', '}'])
@@ -46,7 +59,7 @@ pub fn add(c: &Config, p: &Places, names: &[String]) -> Result<String, String> {
             c.sources
                 .iter()
                 .rev()
-                .find(|s| !kit.contains(&p.at(s)) && !s.starts_with("@") && !s.to_string_lossy().starts_with('@'))
+                .find(|s| !kit.contains(&p.at(s)) && borrowed(s).is_none())
                 .ok_or("surface.json has no source of your own to copy into")?,
         )
         .join("ui");
@@ -77,7 +90,10 @@ pub fn add(c: &Config, p: &Places, names: &[String]) -> Result<String, String> {
         copied.push((at.clone(), into));
         let mut used = BTreeSet::new();
         for d in set.defs.values().filter(|d| d.stem == stem) {
-            tags(&d.kids, &mut used, &mut icons)
+            elements(&d.kids, &mut |e| {
+                used.insert(e.tag.clone());
+                icons.extend(icon(e, &set))
+            })
         }
         for d in set.defs.values().filter(|d| used.contains(&d.name) && d.stem != stem && !have.0.contains_key(&d.file)) {
             next.push(d.stem.clone())

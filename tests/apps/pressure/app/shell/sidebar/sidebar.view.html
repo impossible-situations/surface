@@ -6,7 +6,7 @@
   </Side.Nav>
   <Side.Text>
     <form class="grid gap-3 p-3" method="post" action="/chaos" native>
-      <Field><Field.Label>You can</Field.Label><select name="may"><option each="p in choices" value="{p.id}" selected="{p.id == may}">{p.name}</option></select></Field>
+      <Field><Field.Label>You can</Field.Label><select name="may"><option each="c in choices" value="{c.value}" selected="{c.on}">{c.label}</option></select></Field>
       <Field><Field.Label>Each answer takes, ms</Field.Label><NumberField name="delay" min="0" max="5000" step="50" value="{delay}" /></Field>
       <Field><Field.Label>Refuse one in</Field.Label><NumberField name="refuse" min="0" max="50" value="{refuse}" /><Field.Hint>0 refuses none.</Field.Hint></Field>
       <Field><Field.Label>Changes by others a second</Field.Label><NumberField name="others" min="0" max="500" value="{others}" /></Field>

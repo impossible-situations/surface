@@ -30,11 +30,12 @@ surface/
     surface-derive/        #[derive(Model)]
     surface-kit/           kit/ has the components, blocks/ has page frames made of them
     surface-postgres/      tells every copy of an app what changed, through Postgres
-    cargo-surface/         the `cargo surface` command; template/ is the starter app, skill/ the two shipped skills
+    cargo-surface/         the `cargo surface` command; template/ is the starter app, skills/ the two shipped skills
     prebuild/              compiles the runtime and the kit's scripts, so an app needs no Node
   examples/workshop/       an app with invented content
   site/                    the public site, and the bar over every example
   tests/                   the suites; apps/ has pressure and workbench, two apps made to be tested
+  measures/                scripts that print sizes, speeds and memory
   tools/                   cut-font.py
 ```
 
@@ -46,6 +47,7 @@ From the repo root:
 - `cargo run -p site -- check` reads every view, and `cargo run -p site -- dev` serves the site on port 4400
 - `npm run types`, and `cargo run -p prebuild -- --check`
 - `actionlint`
+- `ruff format --check` and `ruff check`, from `.venv/bin`
 - The browser suites are in `tests/`. `docs/development.md` says which one each change needs.
 
 ## Conventions

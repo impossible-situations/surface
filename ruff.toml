@@ -1,0 +1,5 @@
+line-length = 140
+
+[lint]
+extend-select = ["B", "C4", "I", "PLW1510", "PTH", "RET", "SIM", "UP"]
+isort.known-first-party = ["engine", "harness", "pressure"]
