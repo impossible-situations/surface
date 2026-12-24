@@ -97,7 +97,7 @@ surface::serve(&surface, surface::listen(4400).await?, app).await?;
 | --- | --- |
 | `surface::start` | Runs the command the program was given. `serve` and `dev` hand back a surface to serve, and every other command is done when it returns `None` |
 | `surface.around(pages)` | Adds this release's files, older ones from the store, and live pages. Gives handlers their `Ask`, reads `_format`, sets the security headers, compresses, and refuses a POST from anywhere but this site's own pages |
-| `surface.health()` | Adds `/healthz/alive`, and `/healthz/ready`, which answers 503 once the program has been asked to stop |
+| `surface.health()` | Adds `/healthz/alive`, and `/healthz/ready`, which answers 503 once the program has been asked to stop. Both give the version of Surface the program was built with |
 | `surface::serve` | Serves until SIGTERM or Ctrl-C, then stops as [Stopping](#stopping) says |
 | `surface::listen` | Listens on `HOST` and `PORT`. An app can bind its own listener instead |
 

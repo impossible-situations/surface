@@ -7,6 +7,8 @@ use std::{
 };
 
 const FROM: &str = env!("CARGO_PKG_REPOSITORY");
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+const UNSTAMPED: &str = "0.0.0";
 const AGAIN: i32 = 75;
 const SKILL: &str = include_str!("../skills/surface/SKILL.md");
 const KIT: &str = include_str!("../skills/surface-kit/SKILL.md");
@@ -38,6 +40,7 @@ const HELP: &str = "Starts, runs and checks a Surface app
   cargo surface parts <name>     says when to use a component, what it takes, and shows an example
   cargo surface add <component>  copies one of the kit's components into the app
   cargo surface skill [folder]   writes two skills for coding agents, in .claude/skills unless told
+  cargo surface version          says which version of the command this is
 
   -p <package>                   names the app, in a workspace that has several
 
@@ -59,6 +62,10 @@ fn main() -> ExitCode {
     let done = match act.as_str() {
         "help" | "-h" | "--help" => {
             println!("{HELP}");
+            Ok(0)
+        }
+        "version" | "-V" | "--version" => {
+            println!("cargo-surface {VERSION}");
             Ok(0)
         }
         "new" => new(&args[1..]).map(|()| 0),
@@ -120,7 +127,7 @@ fn new(args: &[String]) -> Result<(), String> {
             let p = p.join("crates").join(krate);
             if p.exists() { Ok(format!("{{ path = {:?} }}", p.display().to_string())) } else { Err(format!("there is no {}", p.display())) }
         }),
-        None => Ok(format!("{{ git = \"{FROM}\", tag = \"v{}\" }}", env!("CARGO_PKG_VERSION"))),
+        None => Ok(released(VERSION)),
     };
     let (surface, kit) = (from("surface")?, from("surface-kit")?);
     let guide = |skill: &'static str| skill.splitn(3, "---\n").nth(2).unwrap_or(skill).trim_start();
@@ -129,6 +136,11 @@ fn new(args: &[String]) -> Result<(), String> {
     }
     println!("{name} is ready. Run it with\n\n  cd {name}\n  cargo surface dev");
     Ok(())
+}
+
+fn released(version: &str) -> String {
+    let tag = if version == UNSTAMPED { String::new() } else { format!(", tag = \"v{version}\"") };
+    format!("{{ git = \"{FROM}\"{tag} }}")
 }
 
 fn write(to: &Path, text: &str) -> Result<(), String> {
@@ -197,5 +209,16 @@ fn dev(package: Option<&str>, rest: &[String]) -> Result<u8, String> {
                 sleep(Duration::from_millis(500))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_app_uses_the_release_its_command_came_from() {
+        assert!(released("26.527.60000").contains(r#"tag = "v26.527.60000""#));
+        assert!(!released(UNSTAMPED).contains("tag"));
     }
 }

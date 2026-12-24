@@ -27,7 +27,7 @@ use crate::{
     store::{Folder, Store},
 };
 use axum::{
-    Router,
+    Json, Router,
     body::{Body, Bytes},
     extract::{Request, State},
     http::{
@@ -40,6 +40,7 @@ use axum::{
 };
 use format::Format;
 use serde::{Serialize, de::DeserializeOwned};
+use serde_json::json;
 use shown::Shown;
 use std::{
     collections::{BTreeMap, HashMap},
@@ -227,8 +228,10 @@ impl Surface {
     }
     pub fn health(&self) -> Router {
         let s = self.clone();
-        let ready = async move || if s.draining() { StatusCode::SERVICE_UNAVAILABLE } else { StatusCode::OK };
-        Router::new().route("/healthz/alive", get(StatusCode::OK)).route("/healthz/ready", get(ready))
+        let said = |status: &str| Json(json!({"status": status, "surface": env!("CARGO_PKG_VERSION")}));
+        let ready =
+            async move || if s.draining() { (StatusCode::SERVICE_UNAVAILABLE, said("draining")) } else { (StatusCode::OK, said("ready")) };
+        Router::new().route("/healthz/alive", get(async move || said("alive"))).route("/healthz/ready", get(ready))
     }
     pub(crate) fn window(&self) -> Window {
         self.0.window

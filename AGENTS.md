@@ -21,7 +21,7 @@ surface/
   package.json             TypeScript and esbuild, for work on the runtime and the kit
   Dockerfile               static musl builds of the site and the example, each on scratch
   .agents/skills/          overview · prose-sweep · pull-request · surface · surface-kit (.claude/skills links here)
-  .github/workflows/       check
+  .github/workflows/       check · release
   docs/                    comments · components · data · development · forms · orchestration ·
                            pages · releases · wire · writing
   crates/
@@ -36,7 +36,7 @@ surface/
   site/                    the public site, and the bar over every example
   tests/                   the suites; apps/ has pressure and workbench, two apps made to be tested
   measures/                scripts that print sizes, speeds and memory
-  tools/                   cut-font.py
+  tools/                   cut-font.py · stamp.py
 ```
 
 ## Commands

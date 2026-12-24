@@ -143,11 +143,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: docker build --target "$TARGET" -t "surface-$TARGET" .
-      - name: Start it, ask it to stop, and read its exit code
+      - run: |
+          version=$(python3 tools/stamp.py)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - run: |
+          docker build --target "$TARGET" -t "surface-$TARGET:$VERSION" \
+            --label "org.opencontainers.image.version=$VERSION" --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+      - name: Start it, read its version, ask it to stop, and read its exit code
         run: |
-          docker run -d --name try --read-only -e SURFACE_CLOSE_MS=500 -p 127.0.0.1:8080:8080 "surface-$TARGET"
+          docker run -d --name try --read-only -e SURFACE_CLOSE_MS=500 -p 127.0.0.1:8080:8080 "surface-$TARGET:$VERSION"
           curl -sSf --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/healthz/ready
+          curl -sSf http://127.0.0.1:8080/healthz/alive | grep -F "\"surface\":\"$VERSION\""
           curl -sSf -o /dev/null "http://127.0.0.1:8080$PAGE"
           docker stop --time 30 try
           test "$(docker inspect -f '{{.State.ExitCode}}' try)" = 0
