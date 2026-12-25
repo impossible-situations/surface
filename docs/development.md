@@ -83,7 +83,7 @@ Four checks fail when something grows:
 
 `cost.py` counts processor time, so other work on the machine changes it little. It takes the lowest of several rounds and measures again before it fails.
 
-The `Cost` workflow runs it on `main` every week, and whenever someone starts it. It compares with the last commit on `main` that passed, so a rise fails every week until it is fixed or accepted. To accept one, start the workflow with `against` set to the commit that brought it. The table is in the run's summary.
+The `Cost` workflow runs it when a pull request is ready for review, and compares it with the branch it merges into. It also runs on `main` every day, and whenever someone starts it. There it compares with the last commit on `main` that passed, so a rise fails every day until it is fixed or accepted. To accept one, start the workflow with `against` set to the commit that brought it. The table is in the run's summary.
 
 ## An example
 

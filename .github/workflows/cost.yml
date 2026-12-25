@@ -1,8 +1,11 @@
 name: Cost
 
 on:
+  pull_request:
+    branches: [main]
+    types: [opened, ready_for_review]
   schedule:
-    - cron: "0 16 * * 0"
+    - cron: "0 16 * * *"
   workflow_dispatch:
     inputs:
       against:
@@ -16,6 +19,7 @@ concurrency:
 
 jobs:
   cost:
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     permissions:
@@ -34,11 +38,11 @@ jobs:
       - run: pip install --upgrade pip && pip install --group dev
       - name: Compare what it costs to run
         env:
-          AGAINST: ${{ inputs.against }}
+          AGAINST: ${{ inputs.against || github.event.pull_request.base.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          before=${AGAINST:-$(gh run list --workflow cost.yml --branch main --status success --limit 1 --json headSha --jq '.[].headSha')}
+          before=${AGAINST:-$(gh run list --workflow cost.yml --branch main --status success --json event,headSha --jq 'map(select(.event != "pull_request"))[0].headSha // empty')}
           if [[ -z "$before" ]]; then
             python scripts/measures/cost.py
             exit
