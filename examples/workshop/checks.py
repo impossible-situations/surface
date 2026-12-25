@@ -3,7 +3,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
 from engine import NAME, faults
-from harness import check, finish, running
+from harness import check, finish, fits, running
 
 
 def typed(q, at, words):
@@ -112,16 +112,7 @@ def run(app):
       n.input_value('[name="treatment.pieces"]') == "5" and n.locator("text=Step 2").count() == 1,
       n.url,
     )
-  broad = []
-  p = person()
-  for w in (320, 390, 820, 1280):
-    p.set_viewport_size({"width": w, "height": 800})
-    for a in ("/jobs", "/jobs/j1", "/jobs/j1?panel=files"):
-      p.goto(a)
-      p.wait_for_timeout(120)
-      over = p.evaluate("document.documentElement.scrollWidth-innerWidth")
-      over > 0 and broad.append((w, a, over))
-  check("no page is wider than its screen", not broad, str(broad))
+  fits(app, ("/jobs", "/jobs/j1", "/jobs/j1?panel=files"), ready=lambda q: q.wait_for_timeout(120))
   errors = faults(app.errors, "422")
   check("no page error", not errors, errors[:3])
 

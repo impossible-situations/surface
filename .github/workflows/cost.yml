@@ -3,7 +3,7 @@ name: Cost
 on:
   pull_request:
     branches: [main]
-    types: [opened, ready_for_review]
+    types: [opened, reopened, ready_for_review]
   schedule:
     - cron: "0 16 * * *"
   workflow_dispatch:
@@ -26,36 +26,37 @@ jobs:
       actions: read
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: check
+        if: github.event_name == 'schedule'
+        name: Check whether main has changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          last=$(gh run list -R "$GITHUB_REPOSITORY" --workflow cost.yml --branch main --commit "$GITHUB_SHA" --status completed --json conclusion,event,url \
+            --jq 'map(select(.event != "pull_request" and (.conclusion | IN("success", "failure"))))[0] // empty | "\(.conclusion) \(.url)"')
+          if [[ -n "$last" ]]; then
+            echo "Nothing has changed since ${last#* }, so this ends as that did." >> "$GITHUB_STEP_SUMMARY"
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            [[ "$last" == success* ]]
+          fi
+      - if: steps.check.outputs.skip != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - run: pip install --upgrade pip && pip install --group dev
-      - name: Compare what it costs to run
+      - if: steps.check.outputs.skip != 'true'
+        name: Compare what it costs to run
         env:
           AGAINST: ${{ inputs.against || github.event.pull_request.base.sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
-            last=$(gh run list --workflow cost.yml --branch main --commit "$GITHUB_SHA" --status completed --json conclusion,event,url \
-              --jq 'map(select(.event != "pull_request" and (.conclusion | IN("success", "failure"))))[0] // empty | "\(.conclusion) \(.url)"')
-            if [[ -n "$last" ]]; then
-              echo "Nothing has changed since ${last#* }, so this ends as that did." >> "$GITHUB_STEP_SUMMARY"
-              [[ "$last" == success* ]]
-              exit
-            fi
-          fi
-          before=${AGAINST:-$(gh run list --workflow cost.yml --branch main --status success --json event,headSha --jq 'map(select(.event != "pull_request"))[0].headSha // empty')}
+          before=${AGAINST:-$(gh run list -R "$GITHUB_REPOSITORY" --workflow cost.yml --branch main --status success --json event,headSha --jq 'map(select(.event != "pull_request"))[0].headSha // empty')}
           if [[ -z "$before" ]]; then
-            python scripts/measures/cost.py
+            python3 scripts/measures/cost.py
             exit
           fi
           git worktree add --detach "$RUNNER_TEMP/before" "$before"
           echo "Compared with $(git -C "$RUNNER_TEMP/before" log -1 --format='%h, %s')." >> "$GITHUB_STEP_SUMMARY"
-          python scripts/measures/cost.py --against "$RUNNER_TEMP/before"
+          python3 scripts/measures/cost.py --against "$RUNNER_TEMP/before"

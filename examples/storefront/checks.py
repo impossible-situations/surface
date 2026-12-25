@@ -4,8 +4,8 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
-from engine import NAME, browser, faults, phone, write
-from harness import App, built, check, finish
+from engine import NAME, browser, faults, write
+from harness import App, built, check, finish, fits
 
 SOLD_OUT = "canal.ink.table"
 
@@ -96,11 +96,15 @@ def changing_mind(app):
   table = q.inner_text("#your-price")
   held = []
   q.route("**/shop/bag?_format=patch", held.append)
-  q.click("text=Add to bag")
+  with q.expect_request("**/shop/bag?_format=patch"):
+    q.click("text=Add to bag")
   q.click("nav[aria-label=Size] >> text=Floor")
   q.wait_for_function("was=>{const now=document.querySelector('#your-price').innerText;return now&&now!==was}", arg=table)
   floor = q.inner_text("#your-price")
+  while not held:
+    q.wait_for_timeout(10)
   held[0].continue_()
+  q.unroute("**/shop/bag?_format=patch")
   q.wait_for_selector("#yours >> text=1")
   q.wait_for_timeout(200)
   check("an answer about one size leaves the price of the next alone", q.inner_text("#your-price") == floor, q.inner_text("#your-price"))
@@ -173,16 +177,7 @@ def no_script(app):
 
 
 def widths(app):
-  broad = []
-  q = app.watched(**phone(viewport={"width": 320, "height": 700}))
-  for w in (320, 390, 820, 1280):
-    q.set_viewport_size({"width": w, "height": 800})
-    for a in ("/shop", "/shop/canal", "/shop/bag", "/shop/account", "/shop/none"):
-      q.goto(a)
-      q.wait_for_selector("#yours >> text=Bag")
-      over = q.evaluate("document.documentElement.scrollWidth-innerWidth")
-      over > 0 and broad.append((w, a, over))
-  check("no page is wider than its screen", not broad, str(broad))
+  fits(app, ("/shop", "/shop/canal", "/shop/bag", "/shop/account", "/shop/none"), ready=lambda q: q.wait_for_selector("#yours >> text=Bag"))
 
 
 if __name__ == "__main__":

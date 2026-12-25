@@ -3,8 +3,8 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
-from engine import NAME, browser, faults, front, phone
-from harness import App, built, check, finish
+from engine import NAME, browser, faults, front
+from harness import App, built, check, finish, fits
 
 SEAT = "#seat-{} button"
 
@@ -26,9 +26,9 @@ def together(app):
   a.wait_for_selector(f"#here >> text={ben}")
   check("each person sees who else is here", a.locator("#here li").count() == b.locator("#here li").count() == 2)
 
-  a.route("**/supper/seats/7*", lambda r: (a.wait_for_timeout(500), r.continue_()))
+  a.route("**/supper/seats/7*", lambda r: (a.wait_for_timeout(1200), r.continue_()))
   a.click(SEAT.format(7))
-  a.wait_for_selector("#seat-7 [data-mine], #seat-7 [name=leave]", timeout=300)
+  a.wait_for_selector("#seat-7 [data-mine], #seat-7 [name=leave]", timeout=800)
   check("a seat is taken on the page before the server answers", b.locator(SEAT.format(7)).count() == 1)
   sat(b, 7, ann)
   b.wait_for_selector("#here >> text=At table 2")
@@ -99,22 +99,20 @@ def crowd(app):
 
 
 def widths(app):
-  broad, small = [], []
-  q = app.watched(**phone(viewport={"width": 320, "height": 700}))
-  for w in (320, 390, 820, 1280):
-    q.set_viewport_size({"width": w, "height": 800})
-    q.goto("/supper")
-    over = q.evaluate("document.documentElement.scrollWidth-innerWidth")
-    over > 0 and broad.append((w, over))
-    small += q.evaluate(
-      """() => {
+  small = []
+
+  def seats(q):
+    small.extend(
+      q.evaluate(
+        """() => {
               const all = [...document.querySelectorAll('[id^=seat-]')].map((s) => s.getBoundingClientRect());
               return all.filter((a, i) => all.some((b, j) => i < j && a.x < b.right && b.x < a.right && a.y < b.bottom && b.y < a.bottom)).length ? [innerWidth] : [];
             }"""
+      )
     )
-  check("no page is wider than its screen", not broad, str(broad))
+
+  fits(app, ("/supper",), ready=seats)
   check("no two seats overlap", not small, str(small))
-  q.context.close()
 
 
 def no_script(app):
@@ -145,5 +143,8 @@ if __name__ == "__main__":
         check("no page error", not errors, errors[:3])
     del program.env["SURFACE_TEST"]
     with program.serve() as server:
-      programs(App(b, server))
+      app = App(b, server)
+      programs(app)
+      errors = faults(app.errors)
+      check("no page error", not errors, errors[:3])
   finish("every seating check passes")

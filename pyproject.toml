@@ -1,7 +1,9 @@
 [dependency-groups]
+lint = ["ruff==0.17.8"]
+test = ["playwright==1.66.1"]
 dev = [
-  "playwright==1.66.1",
-  "ruff==0.17.8",
+  { include-group = "lint" },
+  { include-group = "test" },
 ]
 
 [tool.ruff]

@@ -14,9 +14,13 @@ from urllib.parse import urlencode
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
 from harness import App, built
-from pressure import Crowd
 
 CORES = 4
+FORM = "application/x-www-form-urlencoded"
+
+
+class Unanswered(Exception):
+  pass
 
 
 class Load:
@@ -27,6 +31,11 @@ class Load:
     return subprocess.check_output(["ps", "-o", f"{what}=", "-p", str(self.server.process.pid)], text=True).strip()
 
   def seconds(self):
+    if sys.platform == "linux":
+      try:
+        return time.clock_gettime((~self.server.process.pid << 3) | 2)
+      except OSError:
+        pass
     stat = Path(f"/proc/{self.server.process.pid}/stat")
     if stat.exists():
       fields = stat.read_text().rsplit(")", 1)[1].split()
@@ -38,33 +47,42 @@ class Load:
     return int(self.figure("rss")) / 1000
 
 
+def seconds(server):
+  return Load(server).seconds()
+
+
 class Line:
   @classmethod
-  async def to(cls, port):
+  async def to(cls, port, **defaults):
     self = cls()
     self.port = port
+    self.defaults = defaults
     self.hears, self.says = await asyncio.open_connection("127.0.0.1", port, limit=2**22)
     return self
 
-  async def ask(self, path, **headers):
-    named = "".join(f"{k.replace('_', '-')}: {v}\r\n" for k, v in headers.items() if v)
-    self.says.write(f"GET {path} HTTP/1.1\r\nhost: 127.0.0.1:{self.port}\r\n{named}\r\n".encode())
+  async def ask(self, path, body=None, **headers):
+    told = {"host": f"127.0.0.1:{self.port}"}
+    told |= {k.replace("_", "-"): v for k, v in (self.defaults | headers).items()}
+    if body is not None:
+      told |= {"content-length": str(len(body)), "content-type": FORM}
+    lines = "".join(f"{k}: {v}\r\n" for k, v in told.items() if v)
+    self.says.write(f"{'GET' if body is None else 'POST'} {path} HTTP/1.1\r\n{lines}\r\n".encode() + (body or b""))
     head = await self.hears.readuntil(b"\r\n\r\n")
     if head[9:10] != b"2":
-      sys.exit(f"{path} answered {head[9:12].decode()}")
+      raise Unanswered(f"{path} answered {head[9:12].decode()}")
     return head
 
-  async def read(self, path, **headers):
-    head = await self.ask(path, **headers)
+  async def read(self, path, body=None, **headers):
+    head = await self.ask(path, body, **headers)
     if head[9:12] == b"204":
-      return b""
-    if length := re.search(rb"content-length: (\d+)", head):
-      return await self.hears.readexactly(int(length[1]))
+      return b"", head
+    if length := re.search(rb"content-length:\s*(\d+)", head, re.IGNORECASE):
+      return await self.hears.readexactly(int(length[1])), head
     body = b""
     while size := int(await self.hears.readline(), 16):
       body += (await self.hears.readexactly(size + 2))[:-2]
     await self.hears.readline()
-    return body
+    return body, head
 
 
 def percentile(sorted_times, share):
@@ -81,7 +99,8 @@ async def ask_for(port, path, headers, many, seconds):
     line = await Line.to(port)
     while time.time() < end:
       at = time.perf_counter()
-      size = len(await line.read(path, **headers))
+      body, _ = await line.read(path, **headers)
+      size = len(body)
       took.append(1000 * (time.perf_counter() - at))
     line.says.close()
 
@@ -160,7 +179,8 @@ async def keep_open(port, many, first, until, clock_name):
     async with opening:
       line = await Line.to(port)
       who = f"name=p{first + n}"
-      held = holding(await line.read("/stock", cookie=who))
+      body, _ = await line.read("/stock", cookie=who)
+      held = holding(body)
       live = f"/surface/live?{urlencode({'of': '/stock', 'holds': held})}"
       await line.ask(live, accept_encoding="gzip", sec_fetch_site="same-origin", cookie=who)
     try:
@@ -262,6 +282,8 @@ async def listen(crowd, path, many, others, encoding, seconds=3):
 
 
 def feeds():
+  from pressure import Crowd
+
   with built("pressure", release=True) as program:
     for path in ("/board/live", "/desk/live"):
       for encoding in ("", "gzip"):

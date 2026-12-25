@@ -9,16 +9,16 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
+from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
-from serving import Load
+from serving import Line, Load, Unanswered, seconds
 
 from harness import ROOT, Server, plain_env
 
 ROUNDS = 4
 PEOPLE = 24
 OPEN = 400
-FORM = "application/x-www-form-urlencoded"
 KINDS = {
   "processor": (0.15, 0.01, "ms", 3),
   "memory": (0.15, 2.0, "MB", 1),
@@ -28,63 +28,24 @@ KINDS = {
 }
 
 
-class Unanswered(Exception):
-  pass
-
-
-class Line:
-  @classmethod
-  async def to(cls, port):
-    self = cls()
-    self.port = port
-    self.hears, self.says = await asyncio.open_connection("127.0.0.1", port, limit=2**22)
-    return self
-
-  async def ask(self, path, body=None, **headers):
-    told = {"host": f"127.0.0.1:{self.port}", "accept-encoding": "br", "sec-fetch-site": "same-origin"}
-    told |= {k.replace("_", "-"): v for k, v in headers.items()}
-    if body is not None:
-      told |= {"content-length": str(len(body)), "content-type": FORM}
-    lines = "".join(f"{k}: {v}\r\n" for k, v in told.items())
-    self.says.write(f"{'GET' if body is None else 'POST'} {path} HTTP/1.1\r\n{lines}\r\n".encode() + (body or b""))
-    head = await self.hears.readuntil(b"\r\n\r\n")
-    if head[9:10] != b"2":
-      raise Unanswered(f"{path} answered {head[9:12].decode()}")
-    return head.lower()
-
-  async def read(self, path, body=None, **headers):
-    head = await self.ask(path, body, **headers)
-    if head[9:12] == b"204":
-      return b"", head
-    if length := re.search(rb"content-length: (\d+)", head):
-      return await self.hears.readexactly(int(length[1])), head
-    read = b""
-    while size := int(await self.hears.readline(), 16):
-      read += (await self.hears.readexactly(size + 2))[:-2]
-    await self.hears.readline()
-    return read, head
+async def connect(port):
+  return await Line.to(port, accept_encoding="br", sec_fetch_site="same-origin")
 
 
 async def first(port, path, body=None, **headers):
-  line = await Line.to(port)
+  line = await connect(port)
   said, head = await line.read(path, body, **headers)
   line.says.close()
   return said, head
 
 
 def cookie(head):
-  return re.search(rb"set-cookie: ([^;]+)", head)[1].decode()
-
-
-def seconds(server):
-  if sys.platform == "linux":
-    return time.clock_gettime((~server.process.pid << 3) | 2)
-  return Load(server).seconds()
+  return re.search(rb"set-cookie:\s*([^;\r\n]+)", head, re.IGNORECASE)[1].decode()
 
 
 async def repeated(server, count, path, body=None, **headers):
   async def one():
-    line = await Line.to(server.port)
+    line = await connect(server.port)
     for _ in range(count // 8):
       await line.read(path, body, **headers)
     line.says.close()
@@ -131,7 +92,7 @@ async def one_part(server):
 
 async def pointers(server):
   guests = [cookie((await first(server.port, "/supper"))[1]) for _ in range(PEOPLE)]
-  streams = [await Line.to(server.port) for _ in guests]
+  streams = [await connect(server.port) for _ in guests]
   for line, who in zip(streams, guests, strict=True):
     await line.ask("/supper/live", cookie=who, accept_encoding="gzip")
 
@@ -140,29 +101,35 @@ async def pointers(server):
       pass
 
   listening = [asyncio.create_task(drain(line)) for line in streams]
-  await asyncio.sleep(0.2)
-  before, moves = seconds(server), 4000
-  mover = await Line.to(server.port)
-  for n in range(moves):
-    await mover.read("/supper/at", f"table={n % 6}&x={n % 100}&y=50".encode(), cookie=guests[n % PEOPLE])
-  await asyncio.sleep(0.1)
-  spent = 1000 * (seconds(server) - before) / (moves * (PEOPLE - 1))
-  for line in [*streams, mover]:
-    line.says.close()
-  for task in listening:
-    task.cancel()
-  return 100 * spent
+  mover = None
+  try:
+    await asyncio.sleep(0.2)
+    before, moves = seconds(server), 4000
+    mover = await connect(server.port)
+    for n in range(moves):
+      await mover.read("/supper/at", f"table={n % 6}&x={n % 100}&y=50".encode(), cookie=guests[n % PEOPLE])
+    await asyncio.sleep(0.1)
+    if any(task.done() for task in listening):
+      raise Unanswered("/supper/live closed early")
+    return 100 * 1000 * (seconds(server) - before) / (moves * (PEOPLE - 1))
+  finally:
+    for line in [*streams, *([mover] if mover else [])]:
+      line.says.close()
+    for task in listening:
+      task.cancel()
+    await asyncio.gather(*listening, return_exceptions=True)
 
 
 async def visitors(server):
-  async def one(start):
-    line = await Line.to(server.port)
-    for _ in range(start, start + 500):
+  async def one():
+    line = await connect(server.port)
+    for _ in range(500):
       await line.read("/shop/bag?_format=patch", b"item=stair.brass.table&many=1")
     line.says.close()
 
+  await first(server.port, "/shop/bag?_format=patch", b"item=stair.brass.table&many=1")
   before = Load(server).megabytes()
-  await asyncio.gather(*(one(n * 500) for n in range(8)))
+  await asyncio.gather(*(one() for _ in range(8)))
   return 1000 * (Load(server).megabytes() - before) / 4000
 
 
@@ -171,7 +138,7 @@ async def left_open(server):
   before = Load(server).megabytes()
   lines = []
   for n in range(OPEN):
-    line = await Line.to(server.port)
+    line = await connect(server.port)
     await line.ask(f"/surface/live?of=%2Fstock&holds={holds.replace(',', '%2C')}", cookie=f"name=p{n}", accept_encoding="gzip")
     lines.append(line)
   await asyncio.sleep(0.5)
@@ -215,9 +182,9 @@ class Side:
   def exe(self, app):
     return self.at / "bin" / app
 
-  def env(self, app):
+  def env(self, app, build=None):
     kept = self.at / app
-    return plain_env(SURFACE_BUILD=str(kept / "build"), SURFACE_STORE=str(kept / "store"), SURFACE_TEST="1")
+    return plain_env(SURFACE_BUILD=str(build or kept / "build"), SURFACE_STORE=str(kept / "store"), SURFACE_TEST="1")
 
   def compile(self):
     self.apps = sorted({app for _, app, _, _ in SCENES if self.has(app)})
@@ -233,17 +200,19 @@ class Side:
     for app in self.apps:
       shutil.copy2(target / "release" / app, self.exe(app))
 
-  def build(self, app):
+  def build(self, app, into=None):
     (self.at / app).mkdir(parents=True, exist_ok=True)
+    if into is not None and into.exists():
+      shutil.rmtree(into)
     at = time.perf_counter()
-    made = subprocess.run([self.exe(app), "build"], cwd=self.at / app, env=self.env(app), capture_output=True, text=True, check=False)
+    made = subprocess.run([self.exe(app), "build"], cwd=self.at / app, env=self.env(app, into), capture_output=True, text=True, check=False)
     if made.returncode:
       sys.exit(made.stdout + made.stderr)
     return 1000 * (time.perf_counter() - at)
 
   def serve(self, app):
     at = time.perf_counter()
-    server = Server([self.exe(app), "serve"], self.at / f"{app}.log", self.env(app), self.at / app)
+    server = Server([self.exe(app), "serve"], self.at / f"{app}-{uuid4().hex}.log", self.env(app), self.at / app)
     return server, 1000 * (time.perf_counter() - at)
 
   def run(self, app, scene):
@@ -293,31 +262,37 @@ def main():
       (name, kind, lambda side, app=app, scene=scene: side.run(app, scene) if side.has(app) else None) for name, app, kind, scene in SCENES
     ]
     jobs += [
-      ("Building the workshop's views", "time", lambda side: side.build("workshop")),
+      ("Building the workshop's views", "time", lambda side: side.build("workshop", side.at / "workshop-build")),
       ("Starting the workshop", "time", start),
       ("The workshop's program", "program", lambda side: side.exe("workshop").stat().st_size / 1e6),
     ]
     for side in sides:
       for app in side.apps:
         side.build(app)
+
+    def measure(selected, rounds):
+      for turn in range(rounds):
+        for name, _, job_of in selected:
+          for side in sides if turn % 2 else sides[::-1]:
+            try:
+              figure = job_of(side)
+            except Unanswered:
+              if side is here:
+                raise
+              continue
+            if figure is not None:
+              side.take(name, figure)
+
     try:
-      again = jobs
-      for rounds in (ROUNDS, 2 * ROUNDS):
-        for turn in range(rounds):
-          for name, _, job_of in again:
-            for side in sides if turn % 2 else sides[::-1]:
-              try:
-                figure = job_of(side)
-              except Unanswered:
-                if side is here:
-                  raise
-                continue
-              if figure is not None:
-                side.take(name, figure)
-        if len(sides) == 1:
-          break
+      measure(jobs, ROUNDS)
+      if len(sides) > 1:
         shared = here.ran.keys() & sides[1].ran.keys()
-        again = [job for job in again if job[0] in shared and worse(job[1], sides[1].ran[job[0]], here.ran[job[0]])]
+        again = [job for job in jobs if job[1] != "program" and job[0] in shared and worse(job[1], sides[1].ran[job[0]], here.ran[job[0]])]
+        if again:
+          for name, _, _ in again:
+            for side in sides:
+              side.ran.pop(name, None)
+          measure(again, 2 * ROUNDS)
     finally:
       for side in sides:
         side.stop()

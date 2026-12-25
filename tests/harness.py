@@ -15,8 +15,6 @@ from contextlib import contextmanager
 from pathlib import Path
 from uuid import uuid4
 
-from engine import UNTRIED, browser
-
 ROOT = Path(__file__).resolve().parent.parent
 MANY = int(os.environ.get("MANY") or max(2, (os.cpu_count() or 2) // 2))
 ZONE = "Australia/Sydney"
@@ -29,6 +27,8 @@ failed = []
 
 
 def skipped(name):
+  from engine import UNTRIED
+
   if name in UNTRIED:
     print(f"SKIP {name}", flush=True)
     return True
@@ -181,16 +181,45 @@ class App:
 
 @contextmanager
 def running(app, release=False, **options):
+  from engine import browser
+
   with built(app, release) as program, program.serve() as server, browser(**options) as b:
     yield App(b, server)
 
 
 def on_a_server(section, kind=App):
   def run(program):
+    from engine import browser
+
     with program.serve() as server, browser() as b:
       section(kind(b, server))
 
   return run
+
+
+def fits(app, paths, widths=(320, 390, 820, 1280), ready=None):
+  from engine import phone
+
+  broad = []
+  for narrow in (True, False):
+    group = [w for w in widths if (w < 768) == narrow]
+    if not group:
+      continue
+    size = {"viewport": {"width": group[0], "height": 800}}
+    page = app.watched(**(phone(**size) if narrow else size))
+    try:
+      for w in group:
+        page.set_viewport_size({"width": w, "height": 800})
+        for path in paths:
+          page.goto(path)
+          if ready:
+            ready(page)
+          over = page.evaluate("document.documentElement.scrollWidth-innerWidth")
+          if over > 0:
+            broad.append((w, path, over))
+    finally:
+      page.context.close()
+  check("no page is wider than its screen", not broad, str(broad))
 
 
 def suite(app, sections, said):

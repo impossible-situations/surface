@@ -40,9 +40,9 @@ class Corner:
     self.view = self.app / "app/pages/shelf/shelf.view.html"
     self.bare = {"HOME": os.environ["HOME"], "PATH": "/usr/bin:/bin", "SURFACE_CLOSE_MS": "0"}
 
-  def run(self, *args, env=None, given=None):
+  def run(self, *args, given=None):
     return subprocess.run(
-      [self.exe, *args], cwd=self.app, env=env or self.bare, input=given, capture_output=True, text=True, timeout=90, check=False
+      [self.exe, *args], cwd=self.app, env=self.bare, input=given, capture_output=True, text=True, timeout=90, check=False
     )
 
   def serve(self):
@@ -158,7 +158,7 @@ def a_component_of_its_own(corner):
 def names_nothing(corner):
   kit = corner.framework / "crates/surface-kit"
   parts = {part for view in kit.rglob("*.view.html") for part in re.findall(r'<part name="([A-Z][\w.]*)"', view.read_text())}
-  named = re.compile(rf'surface-kit|surface_kit|blocks/\w+|examples/\w+|"(?:{"|".join(map(re.escape, parts))})"')
+  named = re.compile(rf'surface-kit|surface_kit|apps/\w+|blocks/\w+|examples/\w+|"(?:{"|".join(map(re.escape, parts))})"')
   names = [
     f"{file.name}: {name}"
     for crate in ("surface", "surface-view")

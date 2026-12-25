@@ -628,15 +628,18 @@ def ledger(d):
   slow = []
   q.route("**/ledger/totals*", slow.append)
   at = time.time()
-  q.goto("/ledger")
+  with q.expect_request("**/ledger/totals*"):
+    q.goto("/ledger")
+    ready = (time.time() - at) * 1000
   y = q.locator("#entries").bounding_box()["y"]
-  ready = (time.time() - at) * 1000
   check(
     "the page is there before the slow part of it",
     n() == 100 and q.locator("#totals .late_coming").is_visible() and not q.evaluate(got),
     ready,
   )
   print(f"   page in {ready:.0f} ms, its totals take 700 or more")
+  while not slow:
+    q.wait_for_timeout(10)
   slow[0].continue_()
   q.unroute("**/ledger/totals*")
   q.wait_for_function(got)
