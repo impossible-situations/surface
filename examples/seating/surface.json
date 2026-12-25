@@ -1,0 +1,11 @@
+{
+  "sources": ["@kit", "app"],
+  "modules": {
+    "always": ["links", "forms", "commands"],
+    "wanted": ["patch", "keep", "guess", "stream"]
+  },
+  "remembers": { "scheme": ["light", "dark"] },
+  "reader": { "language": "en-AU", "zone": "Australia/Sydney", "follow": false },
+  "layout": { "pages": ["/supper"], "widths": [320, 390, 820, 1280] },
+  "budgets": { "core.js": 1800, "app.css": 5000, "view_css": 700 }
+}

@@ -1,0 +1,6 @@
+<main id="main" class="root" data-key="shelf">
+  <h1 class="title">Lamps</h1>
+  <ul class="cards">
+    <li class="card" each="l in lamps" data-key="{l.href}"><a class="link" href="{l.href}"><Lamp shape="{l.shape}" finish="{l.finish}" /><strong>{l.name}</strong> <span class="from">from {l.from}</span></a></li>
+  </ul>
+</main>

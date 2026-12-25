@@ -1,0 +1,19 @@
+.root {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  inline-size: var(--size-seat);
+  block-size: var(--size-seat);
+  translate: -50% -50%;
+}
+.root[data-place="0"] { inset-block-start: 14%; }
+.root[data-place="1"] { inset: 32% auto auto 81.2%; }
+.root[data-place="2"] { inset: 68% auto auto 81.2%; }
+.root[data-place="3"] { inset-block-start: 86%; }
+.root[data-place="4"] { inset: 68% auto auto 18.8%; }
+.root[data-place="5"] { inset: 32% auto auto 18.8%; }
+.taken, .mine { animation: arrive var(--slow) var(--ease); }
+.mine, .free { display: grid; place-items: center; inline-size: 100%; aspect-ratio: 1; border-radius: 50%; cursor: pointer; }
+.mine { box-shadow: 0 0 0 var(--bar) var(--ink); }
+.free { border: 1px dashed var(--quiet); color: var(--quiet); transition: background var(--fast), color var(--fast); }
+.free:hover { background: var(--wash); color: var(--ink); }
+@keyframes arrive { from { scale: 0.7; } }

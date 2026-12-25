@@ -1,0 +1,20 @@
+<section id="{id}" class="root" aria-label="In your bag">
+  <Alert if="refusal != ''">{refusal}</Alert>
+  <Empty if="lines.is_empty()">There is nothing in your bag.</Empty>
+  <form if="!lines.is_empty()" class="lines" method="post" action="/shop/bag/lines" draft="/shop/bag/lines">
+    <div class="line" each="l in lines" data-key="{l.key}">
+      <span class="small"><Lamp shape="{l.shape}" finish="{l.finish}" /></span>
+      <span><a class="name" href="{l.href}">{l.name}</a><br><small>{l.detail}</small></span>
+      <strong>{l.sum}</strong>
+      <div class="many"><NumberField id="{id}-{l.key}" name="{l.key}" value="{l.many}" min="0" max="99" label="How many: {l.name}, {l.detail}" /></div>
+      <button type="submit" kind="icon" name="remove" value="{l.key}" formaction="/shop/bag/lines" aria-label="Remove {l.name}, {l.detail}"><Icon name="trash-2" /></button>
+    </div>
+    <noscript><button type="submit">Update</button></noscript>
+  </form>
+  <footer if="!lines.is_empty()" class="end">
+    <p if="trade" class="off">Trade prices save you {off}.</p>
+    <p class="total"><span>Total</span> <strong>{total}</strong></p>
+    <form class="grid" method="post" action="/shop/order"><button type="submit" kind="primary">Place the order</button></form>
+    <small>Nothing is charged or sent.</small>
+  </footer>
+</section>

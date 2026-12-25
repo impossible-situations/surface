@@ -1,0 +1,6 @@
+.root { display: grid; align-content: start; gap: var(--space-3); }
+.faces { display: grid; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.row { display: flex; align-items: center; gap: var(--space-2); transition: opacity var(--slow); }
+.row[data-away="true"] { opacity: 0.5; }
+.words { display: grid; flex: 1; line-height: 1.25; }
+.face { inline-size: var(--size-face); }

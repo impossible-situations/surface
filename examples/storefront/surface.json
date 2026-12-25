@@ -1,0 +1,14 @@
+{
+  "sources": ["@kit", "app"],
+  "modules": {
+    "always": ["links", "forms", "commands", "ahead"],
+    "wanted": ["patch", "keep", "overlay", "fill", "draft"]
+  },
+  "remembers": { "scheme": ["light", "dark"] },
+  "reader": { "language": "en-AU", "zone": "Australia/Sydney", "follow": false },
+  "layout": {
+    "pages": ["/shop", "/shop/canal", "/shop/stair?finish=moss&size=floor", "/shop/bag", "/shop/account"],
+    "widths": [320, 390, 820, 1280]
+  },
+  "budgets": { "core.js": 1800, "app.css": 5500, "view_css": 700 }
+}

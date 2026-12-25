@@ -1,0 +1,4 @@
+<nav id="yours" class="root" aria-label="Yours">
+  <Dialog.Trigger for="account-drawer" kind="quiet"><Icon name="user-round" /> <span class="who">{who == '' ? 'Sign in' : who}</span></Dialog.Trigger>
+  <Dialog.Trigger for="bag-drawer" kind="quiet" aria-label="{count == 0 ? 'Bag, empty' : 'Bag, ' + count.count('lamp', 'lamps')}"><Icon name="shopping-bag" /> Bag <span class="count" if="count > 0">{count}</span></Dialog.Trigger>
+</nav>

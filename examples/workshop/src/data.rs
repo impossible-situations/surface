@@ -32,7 +32,7 @@ pub fn definitions() -> &'static [Definition] {
 
 pub struct Here;
 const CONSERVATORS: [(&str, &str, &str); 3] =
-    [("odile", "Odile R.", "North window"), ("bram", "Bram T.", "Fume hood"), ("noor", "Noor A.", "Long table")];
+    [("heather", "Heather R.", "North window"), ("stuart", "Stuart T.", "Fume hood"), ("kylie", "Kylie A.", "Long table")];
 impl World for Here {
     fn options(&self, source: &str) -> Vec<(String, String)> {
         if source == "conservators" { CONSERVATORS.iter().map(|p| (p.0.into(), p.1.into())).collect() } else { vec![] }
@@ -118,7 +118,7 @@ pub fn jobs() -> Vec<Job> {
         notes: vec![Note {
             id: "n1".into(),
             words: "Lift it from below. The handle has been glued before.".into(),
-            by: "Odile R.".into(),
+            by: "Heather R.".into(),
             at: ago(12),
         }],
         past: past
@@ -145,7 +145,7 @@ pub fn jobs() -> Vec<Job> {
             "The Quayside Trust",
             "",
             "",
-            &[("Key replaced", 402, "Bram T."), ("Paint fixed along the hull", 1170, "Odile R."), ("Dusted", 3630, "Noor A.")],
+            &[("Key replaced", 402, "Stuart T."), ("Paint fixed along the hull", 1170, "Heather R."), ("Dusted", 3630, "Kylie A.")],
         ),
         one(
             "j2",
@@ -154,7 +154,7 @@ pub fn jobs() -> Vec<Job> {
             "Wren family",
             "1931.42",
             "Store 2, drawer 14",
-            &[("Backing removed", 210, "Noor A.")],
+            &[("Backing removed", 210, "Kylie A.")],
         ),
         one("j3", "Paper theatre", "Printed in 1880", "Little Playhouse Museum", "1974.7", "", &[]),
     ]

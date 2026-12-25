@@ -10,8 +10,9 @@ publish = false
 [dependencies]
 surface = { workspace = true, features = ["tools"] }
 surface-kit = { workspace = true, features = ["examples"] }
+seating = { path = "../../examples/seating" }
+storefront = { path = "../../examples/storefront" }
 workshop = { path = "../../examples/workshop" }
-pressure = { path = "../pressure" }
 axum.workspace = true
 serde.workspace = true
 serde_json.workspace = true

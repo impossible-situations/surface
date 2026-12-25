@@ -1,0 +1,14 @@
+.root, .people { display: grid; align-content: start; gap: var(--space-3); }
+.person {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  text-align: start;
+  cursor: pointer;
+  transition: background var(--fast);
+}
+.person:hover { background: var(--hover); }
+.orders { display: grid; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.order { display: flex; justify-content: space-between; gap: var(--space-3); }

@@ -1,0 +1,10 @@
+<section id="here" class="root" aria-labelledby="here-title">
+  <h2 id="here-title">{count.count('guest', 'guests')} here, {free.count('seat', 'seats')} free</h2>
+  <ul class="faces">
+    <li class="row" each="f in faces" data-key="{f.id}" data-away="{f.away}">
+      <span class="face" aria-hidden="true"><Face tint="{f.tint}">{f.short}</Face></span>
+      <span class="words">{f.name}<small>{f.doing}</small></span>
+      <Chip if="f.program">Program</Chip>
+    </li>
+  </ul>
+</section>

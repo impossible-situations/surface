@@ -1,0 +1,23 @@
+[package]
+name = "storefront"
+description = "A lamp shop: a product page kept for everyone, with a sign-in and a bag for each person"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+default = ["tools"]
+tools = ["surface/tools"]
+
+[dependencies]
+surface.workspace = true
+surface-kit.workspace = true
+axum.workspace = true
+form_urlencoded.workspace = true
+getrandom = "0.4"
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true
