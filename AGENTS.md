@@ -20,7 +20,7 @@ surface/
   AGENTS.md · CLAUDE.md (symlink to AGENTS.md) · README.md · LICENSE
   Cargo.toml · Cargo.lock  one workspace; rust-toolchain.toml, deny.toml and .cargo/ apply to every crate
   pyproject.toml           Python dev dependencies and ruff rules
-  package.json             TypeScript, for typechecking the runtime and the kit
+  package.json             TypeScript, oxlint and oxfmt for the runtime, kit and apps
   Dockerfile               static musl builds of the site and the example, each on scratch
   .agents/skills/          overview · prose-sweep · pull-request · surface · surface-kit (.claude/skills links here)
   .github/workflows/       check · release
@@ -51,7 +51,7 @@ From the repo root:
 
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo test --workspace`, `cargo deny check`
 - `cargo run -p site -- check` reads every view, and `cargo run -p site -- dev` serves the site on port 4400
-- `npm run types`, and `cargo xtask prebuild --check`
+- `npm run format:check`, `npm run lint`, `npm run types`, and `cargo xtask prebuild --check`
 - `actionlint`
 - `ruff format --check` and `ruff check`, from `.venv/bin`
 - The browser suites are in `tests/`. `docs/development.md` says which one each change needs.

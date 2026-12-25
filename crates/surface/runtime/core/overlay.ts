@@ -58,7 +58,7 @@ const returnFocus = (el: Element) => {
   if (isOpen(el)) return;
   const from = openers.get(el);
   let by = from;
-  for (let over; (over = by?.closest("[popover],dialog")) && !isOpen(over); ) by = openers.get(over);
+  for (let over; (over = by?.closest("[popover],dialog")) && !isOpen(over);) by = openers.get(over);
   by ??= from;
   const at = doc.activeElement ?? doc.body;
   if (by?.isConnected && (at.contains(by) || el.contains(at))) (by as HTMLElement).focus();
@@ -68,28 +68,40 @@ const expand = (el: Element, on: boolean) => {
   if (by?.ariaExpanded) by.ariaExpanded = String(on);
 };
 
-doc.addEventListener("beforetoggle", ({ target, newState }) => {
-  if (newState === "open") return;
-  expand(target as Element, false);
-  if (!anchored && target instanceof HTMLElement && target.dataset.at === "point") {
-    delete target.dataset.at;
-    target.style.left = target.style.top = target.style.margin = target.style.minInlineSize = "";
-  }
-  if (!(target instanceof HTMLDialogElement)) answer(target as Element);
-}, true);
-doc.addEventListener("toggle", ({ target, newState }) => {
-  if ((target as Element).matches("details")) return;
-  if (newState === "open") {
-    expand(target as Element, true);
-    if (!anchored && target instanceof HTMLElement && target.matches("[popover]:not([role=menu])") && target.dataset.at !== "point") {
-      const by = openers.get(target);
-      if (by) anchor(target, by, target.dataset.side === "start" ? "below" : "end");
+doc.addEventListener(
+  "beforetoggle",
+  ({ target, newState }) => {
+    if (newState === "open") return;
+    expand(target as Element, false);
+    if (!anchored && target instanceof HTMLElement && target.dataset.at === "point") {
+      delete target.dataset.at;
+      target.style.left = target.style.top = target.style.margin = target.style.minInlineSize = "";
     }
-  } else returnFocus(target as Element);
-}, true);
-doc.addEventListener("close", ({ target }) => {
-  if (isOpen(target as Element)) return;
-  answer(target as Element);
-  returnFocus(target as Element);
-}, true);
+    if (!(target instanceof HTMLDialogElement)) answer(target as Element);
+  },
+  true,
+);
+doc.addEventListener(
+  "toggle",
+  ({ target, newState }) => {
+    if ((target as Element).matches("details")) return;
+    if (newState === "open") {
+      expand(target as Element, true);
+      if (!anchored && target instanceof HTMLElement && target.matches("[popover]:not([role=menu])") && target.dataset.at !== "point") {
+        const by = openers.get(target);
+        if (by) anchor(target, by, target.dataset.side === "start" ? "below" : "end");
+      }
+    } else returnFocus(target as Element);
+  },
+  true,
+);
+doc.addEventListener(
+  "close",
+  ({ target }) => {
+    if (isOpen(target as Element)) return;
+    answer(target as Element);
+    returnFocus(target as Element);
+  },
+  true,
+);
 for (const el of doc.querySelectorAll(":popover-open")) expand(el, true);

@@ -1,6 +1,6 @@
 use surface::{
-    model,
-    view::{Moment, Money, View},
+  model,
+  view::{Moment, Money, View},
 };
 
 surface::view::names! { pub enum Icon { Columns3 = "columns-3", MessageSquare = "message-square", LineChart = "line-chart", Rows3 = "rows-3", Cup = "cup", ScrollText = "scroll-text" } }

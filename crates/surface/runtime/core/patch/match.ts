@@ -8,8 +8,7 @@ const attributes = (from: Element, to: Element) => {
   for (const { name, value } of to.attributes)
     if (from.getAttribute(name) !== value && !(folds && name === "open")) from.setAttribute(name, value);
   for (const { name } of [...from.attributes])
-    if (!to.hasAttribute(name) && !(name === "open" || name === "data-own" || name === "data-state"))
-      from.removeAttribute(name);
+    if (!to.hasAttribute(name) && !(name === "open" || name === "data-own" || name === "data-state")) from.removeAttribute(name);
 };
 
 export const takeOut = (el: ChildNode) => el.parentNode?.removeChild(el);
@@ -17,9 +16,13 @@ const keyOf = (node: Node) => (node as Element).getAttribute?.("id") || (node as
 const own = (node: Node) => (node as HTMLElement).dataset?.own;
 const runs = (node: Node) => (node as HTMLElement).dataset?.island;
 const same = (a: Node, b: Node) =>
-  a.nodeName === b.nodeName && keyOf(a) === keyOf(b) && (runs(a) === runs(b) || (b as HTMLElement).dataset.same !== undefined) && !(own(a) && (b as HTMLElement).dataset.from && own(a) !== (b as HTMLElement).dataset.from);
+  a.nodeName === b.nodeName &&
+  keyOf(a) === keyOf(b) &&
+  (runs(a) === runs(b) || (b as HTMLElement).dataset.same !== undefined) &&
+  !(own(a) && (b as HTMLElement).dataset.from && own(a) !== (b as HTMLElement).dataset.from);
 export const match = { whole: false, lost: false };
-export const older = (a: Element, b: Element) => !match.whole && +(a as HTMLElement).dataset.version! < +(b as HTMLElement).dataset.version!;
+export const older = (a: Element, b: Element) =>
+  !match.whole && +(a as HTMLElement).dataset.version! < +(b as HTMLElement).dataset.version!;
 
 const fillGaps = (was: Element, to: Element) => {
   for (const gap of to.querySelectorAll("[data-same]")) {
@@ -34,8 +37,7 @@ const merge = (from: Element, was: Element, to: Element) => {
     drawn.set(from, starts(to));
     redraw(from);
   }
-  for (const { name, value } of to.attributes)
-    if (was.getAttribute(name) !== value) from.setAttribute(name, value);
+  for (const { name, value } of to.attributes) if (was.getAttribute(name) !== value) from.setAttribute(name, value);
   for (const { name } of was.attributes) if (!to.hasAttribute(name)) from.removeAttribute(name);
   const [now, old, next] = [from, was, to].map((el) => [...el.childNodes]) as [ChildNode[], ChildNode[], ChildNode[]];
   const alike = (a: ChildNode[], b: ChildNode[]) => a.length === b.length && a.every((n, i) => n.nodeName === b[i]!.nodeName);
@@ -60,9 +62,9 @@ export const place = (list: Element, el: Element, at = "end") => {
 };
 
 export const morph = (from: Element, to: Element): boolean => {
-  if ((to as HTMLElement).dataset.same !== undefined) return unsent(from), true;
+  if ((to as HTMLElement).dataset.same !== undefined) return (unsent(from), true);
   drawn.delete(from);
-  if ((from as HTMLElement).dataset.held !== undefined) return (from as HTMLElement).dataset.held = "missed", false;
+  if ((from as HTMLElement).dataset.held !== undefined) return (((from as HTMLElement).dataset.held = "missed"), false);
   if (older(to, from) || (own(from) && own(from) === (to as HTMLElement).dataset.from)) return false;
   const was = served.get(from);
   if (was) {
@@ -72,7 +74,7 @@ export const morph = (from: Element, to: Element): boolean => {
     return true;
   }
   const give = views.get(from);
-  if (give) return give(to.querySelector("script")!.textContent!), true;
+  if (give) return (give(to.querySelector("script")!.textContent!), true);
   if (from.isEqualNode(to) && !from.querySelector(fields)) return true;
   const field = from as HTMLInputElement;
   const mine = edited(field);

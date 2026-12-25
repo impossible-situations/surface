@@ -61,10 +61,15 @@ island("ui-signature", (_, parts, signal) => {
   pad.addEventListener("pointerup", finish, { signal });
   pad.addEventListener("lostpointercapture", finish, { signal });
   pad.addEventListener("pointercancel", abort, { signal });
-  value.form?.addEventListener("reset", () => setTimeout(() => {
-    value.value = initial;
-    draw(initial);
-  }), { signal });
+  value.form?.addEventListener(
+    "reset",
+    () =>
+      setTimeout(() => {
+        value.value = initial;
+        draw(initial);
+      }),
+    { signal },
+  );
   return {
     clear() {
       if (value.value) say("");

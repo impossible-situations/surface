@@ -1,5 +1,9 @@
 export const fields = "input,textarea,select";
-export const first = (el: HTMLSelectElement) => Math.max([...el.options].findIndex((o) => o.defaultSelected), 0);
+export const first = (el: HTMLSelectElement) =>
+  Math.max(
+    [...el.options].findIndex((o) => o.defaultSelected),
+    0,
+  );
 export const ticks = (el: any) => el.type === "checkbox" || el.type === "radio";
 const isFile = (el: any) => el.localName === "input" && el.type === "file";
 export const edited = (el: any): boolean =>

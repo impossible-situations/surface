@@ -4,7 +4,11 @@ type Module = { mount?: (el: any) => void };
 export const served = new WeakMap<Element, Element>();
 export const views = new WeakMap<Element, (state: string) => void>();
 export const openers = new WeakMap<Element, Element>();
-export const page = { leaving: false, guard: (_event: any) => false, guess: undefined as undefined | ((form: HTMLFormElement, by: HTMLElement | null) => Promise<void>) };
+export const page = {
+  leaving: false,
+  guard: (_event: any) => false,
+  guess: undefined as undefined | ((form: HTMLFormElement, by: HTMLElement | null) => Promise<void>),
+};
 
 const waking = new WeakMap<Element, Promise<unknown>>();
 const awake = new WeakSet<Element>();
@@ -40,7 +44,8 @@ on(
     if (type === "click" && over && !over.contains(by)) openers.set(over, by);
     const controls = [by, ...(area?.querySelectorAll(opens) ?? [])];
     const near = [...within(area), ...controls.flatMap((control) => (control ? within(target(control)) : []))];
-    for (let el: Element | null | undefined = at.closest("[data-island]"); el; el = el.parentElement?.closest("[data-island]")) if (asleep(el)) near.push(el);
+    for (let el: Element | null | undefined = at.closest("[data-island]"); el; el = el.parentElement?.closest("[data-island]"))
+      if (asleep(el)) near.push(el);
     for (const el of new Set(near)) void wake(el);
   },
   { passive: true },
@@ -63,7 +68,9 @@ on(
   "keydown",
   (event) => {
     const at = event.target as HTMLElement;
-    const keys = at.closest<HTMLElement>("[data-keys]")?.dataset.keys || (at.role === "combobox" ? "ArrowUp|ArrowDown|Enter" : at.role === "tab" || at.ariaHasPopup === "menu" ? "Arrow|Home|End" : "^$");
+    const keys =
+      at.closest<HTMLElement>("[data-keys]")?.dataset.keys ||
+      (at.role === "combobox" ? "ArrowUp|ArrowDown|Enter" : at.role === "tab" || at.ariaHasPopup === "menu" ? "Arrow|Home|End" : "^$");
     if (!RegExp(keys).test(event.key)) return;
     const el = at.ariaHasPopup === "menu" ? target(at) : at.closest("[data-island]");
     if (!asleep(el) || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;

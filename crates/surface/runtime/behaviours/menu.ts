@@ -14,7 +14,10 @@ export const menu = (list: HTMLElement, signal: AbortSignal) => {
     (openers.get(list) as HTMLElement | undefined)?.focus();
     close(list);
   };
-  const items = () => [...list.querySelectorAll<HTMLButtonElement>(role)].filter((item) => !item.disabled && item.ariaDisabled !== "true" && owner(item) === list);
+  const items = () =>
+    [...list.querySelectorAll<HTMLButtonElement>(role)].filter(
+      (item) => !item.disabled && item.ariaDisabled !== "true" && owner(item) === list,
+    );
   const above = list.parentElement!.closest<HTMLElement>("[role=menu]");
   const search = typeahead();
   let start: number | undefined = 0;
@@ -39,8 +42,12 @@ export const menu = (list: HTMLElement, signal: AbortSignal) => {
     point = at;
     void open(list, by);
   };
-  const hear = <K extends keyof HTMLElementEventMap>(on: Document | HTMLElement, type: K, fn: (event: HTMLElementEventMap[K]) => void, capture = false) =>
-    on.addEventListener(type, fn as EventListener, { signal, capture });
+  const hear = <K extends keyof HTMLElementEventMap>(
+    on: Document | HTMLElement,
+    type: K,
+    fn: (event: HTMLElementEventMap[K]) => void,
+    capture = false,
+  ) => on.addEventListener(type, fn as EventListener, { signal, capture });
 
   hear(doc, "keydown", (event) => {
     if (event.key === "Escape" && list.popover === "manual" && isOpen(list)) {
@@ -92,31 +99,41 @@ export const menu = (list: HTMLElement, signal: AbortSignal) => {
         show(by);
       });
     };
-    hear(above, "pointermove", (event) => {
-      const { target, clientX, clientY, pointerType } = event;
-      if (pointerType === "touch") return;
-      if (list.contains(target as Node)) return clearTimeout(press);
-      const by = (target as Element).closest<HTMLElement>(mine);
-      if (by) {
-        if (!isOpen(list) && from[0] === clientX && from[1] === clientY) return;
-        from = [clientX, clientY];
-        return over(by);
-      }
-      if (!isOpen(list)) return clearTimeout(press);
-      if (!nearing(clientX, clientY)) return close(list);
-      event.stopPropagation();
-      later(() => {
-        close(list);
-        (target as Element).closest<HTMLElement>(role)?.focus();
-      });
-    }, true);
-    hear(above, "click", (event) => {
-      if (!hovered || !(event.target as Element).closest(mine)) return;
-      event.preventDefault();
-      hovered = false;
-      start = 0;
-      enter();
-    }, true);
+    hear(
+      above,
+      "pointermove",
+      (event) => {
+        const { target, clientX, clientY, pointerType } = event;
+        if (pointerType === "touch") return;
+        if (list.contains(target as Node)) return clearTimeout(press);
+        const by = (target as Element).closest<HTMLElement>(mine);
+        if (by) {
+          if (!isOpen(list) && from[0] === clientX && from[1] === clientY) return;
+          from = [clientX, clientY];
+          return over(by);
+        }
+        if (!isOpen(list)) return clearTimeout(press);
+        if (!nearing(clientX, clientY)) return close(list);
+        event.stopPropagation();
+        later(() => {
+          close(list);
+          (target as Element).closest<HTMLElement>(role)?.focus();
+        });
+      },
+      true,
+    );
+    hear(
+      above,
+      "click",
+      (event) => {
+        if (!hovered || !(event.target as Element).closest(mine)) return;
+        event.preventDefault();
+        hovered = false;
+        start = 0;
+        enter();
+      },
+      true,
+    );
     hear(list, "toggle", (event) => (event as ToggleEvent).newState === "closed" && (hovered = false));
     const by = above.querySelector<HTMLElement>(mine);
     if (by?.matches(":hover")) over(by);
@@ -148,11 +165,15 @@ export const menu = (list: HTMLElement, signal: AbortSignal) => {
       return leave();
     }
     const next =
-      event.key === "ArrowDown" ? all[(at + 1) % all.length]
-      : event.key === "ArrowUp" ? all.at(at < 1 ? -1 : at - 1)
-      : event.key === "Home" ? all[0]
-      : event.key === "End" ? all.at(-1)
-      : search(event, all, at);
+      event.key === "ArrowDown"
+        ? all[(at + 1) % all.length]
+        : event.key === "ArrowUp"
+          ? all.at(at < 1 ? -1 : at - 1)
+          : event.key === "Home"
+            ? all[0]
+            : event.key === "End"
+              ? all.at(-1)
+              : search(event, all, at);
     if (!next) return;
     event.preventDefault();
     next.focus();

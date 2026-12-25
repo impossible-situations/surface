@@ -21,7 +21,11 @@ export const request = (url: string, init: RequestInit = {}, by: (to: URL, init:
   return by(to, init).finally(() => setTimeout(() => asking.delete(token), 6000));
 };
 const doc = document;
-const listed = (holds = "") => holds.split(",").filter(Boolean).map((one) => one.split("=") as [string, string]);
+const listed = (holds = "") =>
+  holds
+    .split(",")
+    .filter(Boolean)
+    .map((one) => one.split("=") as [string, string]);
 const held = new Map(listed(doc.documentElement.dataset.holds));
 export const holding = (): Record<string, string> => (held.size ? { "surface-holds": [...held].map((one) => one.join("=")).join() } : {});
 const touched = (el: Element) => {
@@ -68,7 +72,9 @@ export const hear = (html: string, stream?: string) => {
 export const apply = (html: string, asked = Infinity) => {
   early.clear();
   tag = null;
-  const open = html.includes("data-stream=") ? html : [...doc.querySelectorAll<HTMLElement>("[data-stream]")].map((el) => streams(el.dataset.stream!)).join();
+  const open = html.includes("data-stream=")
+    ? html
+    : [...doc.querySelectorAll<HTMLElement>("[data-stream]")].map((el) => streams(el.dataset.stream!)).join();
   const mine = (of: string) => of === location.href || open.includes(of);
   const box = parseTemplates(html + heard.flatMap(([at, of, late]) => (at > asked && mine(of) ? late : [])).join(""));
   guesses.off(html);
@@ -76,7 +82,22 @@ export const apply = (html: string, asked = Infinity) => {
   let to: string | undefined;
   let shown: string | undefined;
   for (const part of box.content.children as HTMLCollectionOf<HTMLTemplateElement>) {
-    const { region, words: text, into, at, move, gone, toast: tone, location: path, title, open, follow, is, was, holds: inside } = part.dataset;
+    const {
+      region,
+      words: text,
+      into,
+      at,
+      move,
+      gone,
+      toast: tone,
+      location: path,
+      title,
+      open,
+      follow,
+      is,
+      was,
+      holds: inside,
+    } = part.dataset;
     const words = part.content.textContent!;
     for (const el of part.content.querySelectorAll("[style]")) el.removeAttribute("style");
     if (region) {
@@ -238,7 +259,8 @@ export const visit = async (url: string, signal: AbortSignal, quiet: boolean, ov
   const asked = known?.at ?? performance.now();
   const answer = await (known?.answer ?? get(url, holding(), signal));
   if (signal.aborted) return 0;
-  if (outdated(answer) || answer.status === 401 || (answer.headers.get("surface-kind") ?? "") !== (doc.documentElement.dataset.kind ?? "")) return leave(url);
+  if (outdated(answer) || answer.status === 401 || (answer.headers.get("surface-kind") ?? "") !== (doc.documentElement.dataset.kind ?? ""))
+    return leave(url);
   const status = await show(answer, !quiet, asked, false, signal);
   if (status) tag = answer.headers.get("etag");
   return status;
@@ -251,7 +273,10 @@ export const refresh = async (whole = false) => {
     if (location.href !== here) return 0;
     if (answer.status >= 500 && failed(answer)) return 0;
     if (outdated(answer)) {
-      await import("@surface/keep").then((m) => m.stash(), () => {});
+      await import("@surface/keep").then(
+        (m) => m.stash(),
+        () => {},
+      );
       return leave(here);
     }
     const status = await show(answer, false, asked, whole);
@@ -273,13 +298,15 @@ const dropPointers = (id?: number) => {
   }
 };
 doc.addEventListener("pointerdown", (e) => pointers.add(e.pointerId), { capture: true, passive: true });
-for (const type of ["pointerup", "pointercancel"]) doc.addEventListener(type, (e) => dropPointers((e as PointerEvent).pointerId), { capture: true, passive: true });
+for (const type of ["pointerup", "pointercancel"])
+  doc.addEventListener(type, (e) => dropPointers((e as PointerEvent).pointerId), { capture: true, passive: true });
 addEventListener("blur", () => dropPointers(), { passive: true });
 for (const type of ["contextmenu", "dragstart"]) addEventListener(type, () => dropPointers(), { capture: true, passive: true });
 doc.addEventListener("visibilitychange", () => dropPointers());
 export const unpressed = () => (pointers.size ? (release ??= Promise.withResolvers<void>()).promise : Promise.resolve());
 
-export const address = (form: HTMLFormElement, by: HTMLElement | null) => (by?.hasAttribute("formaction") ? (by as HTMLButtonElement).formAction : new URL(form.getAttribute("action") ?? "", location.href).href);
+export const address = (form: HTMLFormElement, by: HTMLElement | null) =>
+  by?.hasAttribute("formaction") ? (by as HTMLButtonElement).formAction : new URL(form.getAttribute("action") ?? "", location.href).href;
 export const undelivered = (error: unknown) => {
   toast("That did not go through. Nothing was lost, so try again.", "bad");
   reportError(error);
@@ -289,7 +316,9 @@ const attempts = new WeakMap<HTMLFormElement, [string, string]>();
 export const send = async (form: HTMLFormElement, by: HTMLElement | null) => {
   if (form.dataset.state === "pending") return;
   form.dataset.state = "pending";
-  const files = form.enctype.startsWith("multipart") ? await import("@surface/upload").catch((e) => (delete form.dataset.state, Promise.reject(e))) : undefined;
+  const files = form.enctype.startsWith("multipart")
+    ? await import("@surface/upload").catch((e) => (delete form.dataset.state, Promise.reject(e)))
+    : undefined;
   if (files && !files.fits(form)) return void delete form.dataset.state;
   await busy.get(form);
   const data = new FormData(form, by);
@@ -307,7 +336,11 @@ export const send = async (form: HTMLFormElement, by: HTMLElement | null) => {
   let refused = false;
   try {
     const asked = performance.now();
-    const answer = await request(address(form, by), { method: "POST", body: files ? data : new URLSearchParams(sent), headers: { ...holding(), "idempotency-key": key } }, files?.post(form));
+    const answer = await request(
+      address(form, by),
+      { method: "POST", body: files ? data : new URLSearchParams(sent), headers: { ...holding(), "idempotency-key": key } },
+      files?.post(form),
+    );
     if (failed(answer)) throw Error(`${answer.status}`);
     if (outdated(answer)) {
       if (answer.ok) {

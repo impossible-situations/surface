@@ -12,7 +12,8 @@ export const read = (text: string, parts: number) => {
     .replace(/[٠-٩۰-۹]/g, (digit) => String(digit.charCodeAt(0) & 15))
     .replace(/^[−–]/, "-");
   if (!plain) return "";
-  const [, sign, whole, by, point, part] = /^(-?)([1-9]\d{0,2}(?:([ .,'’])(?:\d\d\3)*\d{3}(?:\3\d{3})*)|\d*)(?:([.,])(\d+))?$/.exec(plain) ?? [];
+  const [, sign, whole, by, point, part] =
+    /^(-?)([1-9]\d{0,2}(?:([ .,'’])(?:\d\d\3)*\d{3}(?:\3\d{3})*)|\d*)(?:([.,])(\d+))?$/.exec(plain) ?? [];
   if (whole === undefined || !(whole || part) || (by && by === point)) return;
   const pieces = by ? whole.split(by) : [whole];
   const either = parts && !point && pieces.length === 2 && /[.,]/.test(by!);

@@ -13,7 +13,7 @@
     "from": {
       "blocks:finder/ui-finder.ts": "622f5d8ff5c6",
       "surface:runtime/behaviours/keys.ts": "f124205e3997",
-      "surface:runtime/behaviours/listbox.ts": "7430d039b404",
+      "surface:runtime/behaviours/listbox.ts": "2d5a1f610a82",
       "surface:runtime/core/island.ts": "235d90ed05fb"
     },
     "needs": [

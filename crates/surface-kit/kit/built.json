@@ -1,8 +1,8 @@
 {
   "ui-check-all": {
     "from": {
-      "kit:components/check/ui-check-all.ts": "1ddab991f7e4",
-      "surface:runtime/behaviours/every.ts": "88a6e0943766",
+      "kit:components/check/ui-check-all.ts": "e7b3078c08ee",
+      "surface:runtime/behaviours/every.ts": "5b2e706f0bbe",
       "surface:runtime/core/island.ts": "235d90ed05fb"
     },
     "needs": [],
@@ -10,7 +10,7 @@
   },
   "ui-code": {
     "from": {
-      "kit:components/code/ui-code.ts": "ebe0f8687c89",
+      "kit:components/code/ui-code.ts": "047785ccf550",
       "surface:runtime/core/island.ts": "235d90ed05fb"
     },
     "needs": [],
@@ -20,7 +20,7 @@
     "from": {
       "kit:components/combobox/ui-combobox.ts": "079c90c29837",
       "surface:runtime/behaviours/keys.ts": "f124205e3997",
-      "surface:runtime/behaviours/listbox.ts": "7430d039b404",
+      "surface:runtime/behaviours/listbox.ts": "2d5a1f610a82",
       "surface:runtime/core/island.ts": "235d90ed05fb"
     },
     "needs": [
@@ -30,7 +30,7 @@
   },
   "ui-date-range": {
     "from": {
-      "kit:components/date-range/ui-date-range.ts": "b5d6a3198b45",
+      "kit:components/date-range/ui-date-range.ts": "d1ab4f91cb4a",
       "surface:runtime/behaviours/keys.ts": "f124205e3997",
       "surface:runtime/core/island.ts": "235d90ed05fb"
     },
@@ -41,7 +41,7 @@
     "from": {
       "kit:components/hover-card/ui-hover-card.ts": "0a8431694f05",
       "surface:runtime/behaviours/ask.ts": "524ff4163ea3",
-      "surface:runtime/behaviours/hover.ts": "d5accb7db4e8",
+      "surface:runtime/behaviours/hover.ts": "6b54f53c753b",
       "surface:runtime/core/island.ts": "235d90ed05fb"
     },
     "needs": [
@@ -54,7 +54,7 @@
     "from": {
       "kit:components/menu/ui-menu.ts": "aa56f3b04649",
       "surface:runtime/behaviours/keys.ts": "f124205e3997",
-      "surface:runtime/behaviours/menu.ts": "c618ea8b4231",
+      "surface:runtime/behaviours/menu.ts": "b75902635c40",
       "surface:runtime/behaviours/typeahead.ts": "d35667520d77",
       "surface:runtime/core/island.ts": "235d90ed05fb"
     },
@@ -65,11 +65,11 @@
   },
   "ui-number-field": {
     "from": {
-      "kit:components/number-field/ui-number-field.ts": "b9f1e11b82a3",
-      "surface:runtime/behaviours/held.ts": "63bc3c053628",
+      "kit:components/number-field/ui-number-field.ts": "ed079648f574",
+      "surface:runtime/behaviours/held.ts": "85ff55b67b81",
       "surface:runtime/behaviours/keys.ts": "f124205e3997",
-      "surface:runtime/behaviours/number.ts": "90cdbe9c2241",
-      "surface:runtime/behaviours/say.ts": "03086d983859",
+      "surface:runtime/behaviours/number.ts": "1fbfb38c63a8",
+      "surface:runtime/behaviours/say.ts": "2c4a1ac6d084",
       "surface:runtime/core/island.ts": "235d90ed05fb"
     },
     "needs": [],
@@ -85,12 +85,12 @@
   },
   "ui-picker": {
     "from": {
-      "kit:components/picker/ui-picker.ts": "8938552bdc0a",
+      "kit:components/picker/ui-picker.ts": "d93ab5bbbc9a",
       "surface:runtime/behaviours/ask.ts": "524ff4163ea3",
-      "surface:runtime/behaviours/chips.ts": "23c52e175f18",
+      "surface:runtime/behaviours/chips.ts": "409851cb8343",
       "surface:runtime/behaviours/keys.ts": "f124205e3997",
-      "surface:runtime/behaviours/listbox.ts": "7430d039b404",
-      "surface:runtime/behaviours/say.ts": "03086d983859",
+      "surface:runtime/behaviours/listbox.ts": "2d5a1f610a82",
+      "surface:runtime/behaviours/say.ts": "2c4a1ac6d084",
       "surface:runtime/core/island.ts": "235d90ed05fb"
     },
     "needs": [
@@ -101,10 +101,10 @@
   },
   "ui-reorder": {
     "from": {
-      "kit:components/reorder/ui-reorder.ts": "79b397f09755",
+      "kit:components/reorder/ui-reorder.ts": "4a8d5cfa2ae8",
       "surface:runtime/behaviours/keys.ts": "f124205e3997",
-      "surface:runtime/behaviours/reorder.ts": "41fb8ce8f5c5",
-      "surface:runtime/behaviours/say.ts": "03086d983859",
+      "surface:runtime/behaviours/reorder.ts": "2fb7b9dd771c",
+      "surface:runtime/behaviours/say.ts": "2c4a1ac6d084",
       "surface:runtime/core/island.ts": "235d90ed05fb"
     },
     "needs": [],
@@ -112,7 +112,7 @@
   },
   "ui-signature": {
     "from": {
-      "kit:components/signature/ui-signature.ts": "3720d7e310f0",
+      "kit:components/signature/ui-signature.ts": "0ba379211fcb",
       "surface:runtime/core/island.ts": "235d90ed05fb"
     },
     "needs": [],
@@ -120,8 +120,8 @@
   },
   "ui-slider": {
     "from": {
-      "kit:components/slider/ui-slider.ts": "80f74fb9369a",
-      "surface:runtime/behaviours/ends.ts": "f9632586da02",
+      "kit:components/slider/ui-slider.ts": "18cd0a85858a",
+      "surface:runtime/behaviours/ends.ts": "916da7cf0ee9",
       "surface:runtime/behaviours/keys.ts": "f124205e3997",
       "surface:runtime/core/island.ts": "235d90ed05fb"
     },
@@ -132,7 +132,7 @@
     "from": {
       "kit:components/split/ui-split.ts": "90ad99fecdda",
       "surface:runtime/behaviours/keys.ts": "f124205e3997",
-      "surface:runtime/behaviours/splitter.ts": "e3c14ab8dd61",
+      "surface:runtime/behaviours/splitter.ts": "88c330519b1c",
       "surface:runtime/core/island.ts": "235d90ed05fb"
     },
     "needs": [],
@@ -142,7 +142,7 @@
     "from": {
       "kit:components/tabs/ui-tabs.ts": "25e66876bec3",
       "surface:runtime/behaviours/keys.ts": "f124205e3997",
-      "surface:runtime/behaviours/roving.ts": "1baddb6432d9",
+      "surface:runtime/behaviours/roving.ts": "8bbb045e6283",
       "surface:runtime/core/island.ts": "235d90ed05fb"
     },
     "needs": [],
@@ -150,10 +150,10 @@
   },
   "ui-tags": {
     "from": {
-      "kit:components/tags/ui-tags.ts": "cf9edd6a116e",
-      "surface:runtime/behaviours/chips.ts": "23c52e175f18",
+      "kit:components/tags/ui-tags.ts": "5205845b8850",
+      "surface:runtime/behaviours/chips.ts": "409851cb8343",
       "surface:runtime/behaviours/keys.ts": "f124205e3997",
-      "surface:runtime/behaviours/say.ts": "03086d983859",
+      "surface:runtime/behaviours/say.ts": "2c4a1ac6d084",
       "surface:runtime/core/island.ts": "235d90ed05fb"
     },
     "needs": [],
@@ -162,7 +162,7 @@
   "ui-tip": {
     "from": {
       "kit:components/tip/ui-tip.ts": "4fc7243a4516",
-      "surface:runtime/behaviours/hover.ts": "d5accb7db4e8",
+      "surface:runtime/behaviours/hover.ts": "6b54f53c753b",
       "surface:runtime/core/island.ts": "235d90ed05fb"
     },
     "needs": [
@@ -172,9 +172,9 @@
   },
   "ui-toolbar": {
     "from": {
-      "kit:components/toolbar/ui-toolbar.ts": "fd9ca5b01a27",
+      "kit:components/toolbar/ui-toolbar.ts": "9cd53361f662",
       "surface:runtime/behaviours/keys.ts": "f124205e3997",
-      "surface:runtime/behaviours/roving.ts": "1baddb6432d9",
+      "surface:runtime/behaviours/roving.ts": "8bbb045e6283",
       "surface:runtime/core/island.ts": "235d90ed05fb"
     },
     "needs": [],
@@ -184,7 +184,7 @@
     "from": {
       "kit:components/tree/ui-tree.ts": "f93794d594f7",
       "surface:runtime/behaviours/keys.ts": "f124205e3997",
-      "surface:runtime/behaviours/tree.ts": "6237ffc23ee9",
+      "surface:runtime/behaviours/tree.ts": "173f09d72266",
       "surface:runtime/behaviours/typeahead.ts": "d35667520d77",
       "surface:runtime/core/island.ts": "235d90ed05fb"
     },

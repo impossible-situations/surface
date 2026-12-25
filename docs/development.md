@@ -41,7 +41,7 @@ Each is a script that takes about a minute or less. `tests/harness.py` compiles 
 | `.github/` | `actionlint` |
 | `serve.rs` or `release.rs` | `tests/release.py` |
 | Any Python | `ruff format --check` and `ruff check` |
-| Any TypeScript | `npm run types` and `cargo xtask prebuild --check` |
+| Any TypeScript | `npm run format:check`, `npm run lint`, `npm run types` and `cargo xtask prebuild --check` |
 | `runtime/core/`, `feed.rs`, `stream.rs` or `http/` | `tests/pressure.py` |
 | `held.rs`, `patch.ts`, `patch/` or `draft.ts` | `tests/answers.py` |
 | `changes.rs`, `reads.rs`, `shelf.rs`, `show.rs`, `live.rs`, `follow.ts` or `surface-changes` | `tests/reads.py` and `cargo test -p surface-changes --all-features`, with Postgres and Valkey to use. A line that says `STALE` is a page that was wrong |

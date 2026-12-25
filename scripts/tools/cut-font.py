@@ -11,68 +11,68 @@ KEEP = ["kern", "mark", "mkmk", "ccmp", "locl", "tnum"]
 
 
 def points(text):
-    return [n for part in text.split(",") for a, _, b in [part[2:].partition("-")] for n in range(int(a, 16), int(b or a, 16) + 1)]
+  return [n for part in text.split(",") for a, _, b in [part[2:].partition("-")] for n in range(int(a, 16), int(b or a, 16) + 1)]
 
 
 def cut(source, limits, wanted, to):
-    font = TTFont(source)
-    font = instancer.instantiateVariableFont(font, limits) if limits else font
-    options = subset.Options()
-    options.layout_features = KEEP
-    options.hinting = False
-    options.flavor = "woff2"
-    options.name_IDs = [0, 1, 2, 13, 14]
-    s = subset.Subsetter(options)
-    s.populate(unicodes=points(wanted))
-    s.subset(font)
-    font.flavor = "woff2"
-    font.save(to)
-    return font
+  font = TTFont(source)
+  font = instancer.instantiateVariableFont(font, limits) if limits else font
+  options = subset.Options()
+  options.layout_features = KEEP
+  options.hinting = False
+  options.flavor = "woff2"
+  options.name_IDs = [0, 1, 2, 13, 14]
+  s = subset.Subsetter(options)
+  s.populate(unicodes=points(wanted))
+  s.subset(font)
+  font.flavor = "woff2"
+  font.save(to)
+  return font
 
 
 COMMON = " etaoinshrdlucmfwypvbgkETAOINS0123456789"
 
 
 def width(font):
-    m, c = font["hmtx"], font.getBestCmap()
-    return sum(m[c[ord(x)]][0] for x in COMMON) / len(COMMON) / font["head"].unitsPerEm
+  m, c = font["hmtx"], font.getBestCmap()
+  return sum(m[c[ord(x)]][0] for x in COMMON) / len(COMMON) / font["head"].unitsPerEm
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 4:
-        sys.exit("usage: cut-font.py <font> <name> <folder> [axis=value ...]")
-    source, name, folder = sys.argv[1:4]
-    limits = {k: (tuple(float(x) for x in v.split(":")) if ":" in v else float(v)) for k, _, v in (a.partition("=") for a in sys.argv[4:])}
-    out = Path(folder)
-    out.mkdir(parents=True, exist_ok=True)
-    css = ""
-    weight = limits.get("wght", 400)
-    weight = " ".join(f"{x:g}" for x in weight) if isinstance(weight, tuple) else f"{weight:g}"
-    family = TTFont(source)["name"].getDebugName(16) or TTFont(source)["name"].getDebugName(1)
-    family = family.replace(" Variable", "")
-    for part, wanted in (("", FIRST), ("-more", MORE)):
-        to = out / f"{name}{part}.woff2"
-        font = cut(source, limits, wanted, to)
-        have = font.getBestCmap()
-        print(f"{to}: {to.stat().st_size} bytes, {len(have)} characters", file=sys.stderr)
-        css += f'@font-face {{\n  font-family: "{family}";\n  src: url("/assets/{to.name}") format("woff2");\n  font-weight: {weight};\n  font-display: swap;\n  unicode-range: {wanted.replace(",", ", ")};\n}}\n'
-        if not part:
-            first = font
-    arial = next(
-        (
-            p
-            for p in ("/System/Library/Fonts/Supplemental/Arial.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf")
-            if Path(p).exists()
-        ),
-        None,
-    )
-    if arial:
-        scale = width(first) / width(TTFont(arial))
-        em = first["head"].unitsPerEm
-        h = first["hhea"]
+  if len(sys.argv) < 4:
+    sys.exit("usage: cut-font.py <font> <name> <folder> [axis=value ...]")
+  source, name, folder = sys.argv[1:4]
+  limits = {k: (tuple(float(x) for x in v.split(":")) if ":" in v else float(v)) for k, _, v in (a.partition("=") for a in sys.argv[4:])}
+  out = Path(folder)
+  out.mkdir(parents=True, exist_ok=True)
+  css = ""
+  weight = limits.get("wght", 400)
+  weight = " ".join(f"{x:g}" for x in weight) if isinstance(weight, tuple) else f"{weight:g}"
+  family = TTFont(source)["name"].getDebugName(16) or TTFont(source)["name"].getDebugName(1)
+  family = family.replace(" Variable", "")
+  for part, wanted in (("", FIRST), ("-more", MORE)):
+    to = out / f"{name}{part}.woff2"
+    font = cut(source, limits, wanted, to)
+    have = font.getBestCmap()
+    print(f"{to}: {to.stat().st_size} bytes, {len(have)} characters", file=sys.stderr)
+    css += f'@font-face {{\n  font-family: "{family}";\n  src: url("/assets/{to.name}") format("woff2");\n  font-weight: {weight};\n  font-display: swap;\n  unicode-range: {wanted.replace(",", ", ")};\n}}\n'
+    if not part:
+      first = font
+  arial = next(
+    (
+      p
+      for p in ("/System/Library/Fonts/Supplemental/Arial.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf")
+      if Path(p).exists()
+    ),
+    None,
+  )
+  if arial:
+    scale = width(first) / width(TTFont(arial))
+    em = first["head"].unitsPerEm
+    h = first["hhea"]
 
-        def pc(n):
-            return f"{100 * n / em / scale:.1f}%"
+    def pc(n):
+      return f"{100 * n / em / scale:.1f}%"
 
-        css += f'@font-face {{\n  font-family: "{family} Fallback";\n  src: local("Arial"), local("Liberation Sans");\n  size-adjust: {100 * scale:.1f}%;\n  ascent-override: {pc(h.ascent)};\n  descent-override: {pc(-h.descent)};\n  line-gap-override: {pc(h.lineGap)};\n}}\n'
-    print(css)
+    css += f'@font-face {{\n  font-family: "{family} Fallback";\n  src: local("Arial"), local("Liberation Sans");\n  size-adjust: {100 * scale:.1f}%;\n  ascent-override: {pc(h.ascent)};\n  descent-override: {pc(-h.descent)};\n  line-gap-override: {pc(h.lineGap)};\n}}\n'
+  print(css)

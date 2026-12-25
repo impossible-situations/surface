@@ -1,7 +1,7 @@
 {
   "ahead": {
     "from": {
-      "surface:runtime/core/ahead.ts": "c8856e61ea1f",
+      "surface:runtime/core/ahead.ts": "00a10786fcb1",
       "surface:runtime/core/shared/dom.ts": "374def44cb6f"
     },
     "needs": [
@@ -26,7 +26,7 @@
   },
   "core ": {
     "from": {
-      "surface:runtime/core/core.ts": "a7cd42fd9265",
+      "surface:runtime/core/core.ts": "a94dfa3ce961",
       "surface:runtime/core/shared/dom.ts": "374def44cb6f"
     },
     "needs": [],
@@ -34,15 +34,15 @@
   },
   "core ahead commands forms links shortcuts zone": {
     "from": {
-      "surface:runtime/core/ahead.ts": "c8856e61ea1f",
+      "surface:runtime/core/ahead.ts": "00a10786fcb1",
       "surface:runtime/core/commands.ts": "bc5944cd5b98",
-      "surface:runtime/core/core.ts": "a7cd42fd9265",
-      "surface:runtime/core/forms.ts": "e6eebdcb97bd",
-      "surface:runtime/core/links.ts": "1125f69cb4a7",
+      "surface:runtime/core/core.ts": "a94dfa3ce961",
+      "surface:runtime/core/forms.ts": "7bc72088bae0",
+      "surface:runtime/core/links.ts": "aa870ef67f99",
       "surface:runtime/core/shared/dom.ts": "374def44cb6f",
       "surface:runtime/core/shared/load.ts": "4e73adab0bab",
-      "surface:runtime/core/shortcuts.ts": "af84ff7158be",
-      "surface:runtime/core/zone.ts": "949b93cb54a3"
+      "surface:runtime/core/shortcuts.ts": "350901b524d6",
+      "surface:runtime/core/zone.ts": "b746c829a1cb"
     },
     "needs": [
       "draft",
@@ -54,7 +54,7 @@
   "core back": {
     "from": {
       "surface:runtime/core/back.ts": "cbbd70aac4ea",
-      "surface:runtime/core/core.ts": "a7cd42fd9265",
+      "surface:runtime/core/core.ts": "a94dfa3ce961",
       "surface:runtime/core/shared/dom.ts": "374def44cb6f"
     },
     "needs": [],
@@ -62,9 +62,9 @@
   },
   "core forms links": {
     "from": {
-      "surface:runtime/core/core.ts": "a7cd42fd9265",
-      "surface:runtime/core/forms.ts": "e6eebdcb97bd",
-      "surface:runtime/core/links.ts": "1125f69cb4a7",
+      "surface:runtime/core/core.ts": "a94dfa3ce961",
+      "surface:runtime/core/forms.ts": "7bc72088bae0",
+      "surface:runtime/core/links.ts": "aa870ef67f99",
       "surface:runtime/core/shared/dom.ts": "374def44cb6f",
       "surface:runtime/core/shared/load.ts": "4e73adab0bab"
     },
@@ -77,8 +77,8 @@
   },
   "draft": {
     "from": {
-      "surface:runtime/core/draft.ts": "f79fc108baf5",
-      "surface:runtime/core/shared/form.ts": "4893e9e8de8e",
+      "surface:runtime/core/draft.ts": "2cb13c4109cb",
+      "surface:runtime/core/shared/form.ts": "bb1abee6abbb",
       "surface:runtime/core/shared/load.ts": "4e73adab0bab",
       "surface:runtime/core/shared/slide.ts": "ec9aa1cbfba8"
     },
@@ -99,7 +99,7 @@
   "filter": {
     "from": {
       "surface:runtime/core/filter.ts": "eb06d14e50ae",
-      "surface:runtime/core/shared/form.ts": "4893e9e8de8e"
+      "surface:runtime/core/shared/form.ts": "bb1abee6abbb"
     },
     "needs": [],
     "code": "const e=e=>new URLSearchParams([...e].flatMap(([e,t])=>typeof t==`string`?[[e,t]]:[])),t=self.navigation,n=n=>{let r=0;n.addEventListener(`input`,()=>{clearTimeout(r),r=setTimeout(()=>{if(!n.isConnected)return;let r=new URL(n.getAttribute(`action`)??``,location.href);r.search=e(new FormData(n)).toString(),r.hash=``,t?t.navigate(r.href,{info:`quiet`,history:`replace`}):n.requestSubmit()},120)})};export{n as mount};"
@@ -116,7 +116,7 @@
   },
   "forms": {
     "from": {
-      "surface:runtime/core/forms.ts": "e6eebdcb97bd",
+      "surface:runtime/core/forms.ts": "7bc72088bae0",
       "surface:runtime/core/shared/dom.ts": "374def44cb6f",
       "surface:runtime/core/shared/load.ts": "4e73adab0bab"
     },
@@ -129,8 +129,8 @@
   },
   "guess": {
     "from": {
-      "surface:runtime/core/guess.ts": "b1f22a20506f",
-      "surface:runtime/core/shared/form.ts": "4893e9e8de8e"
+      "surface:runtime/core/guess.ts": "802d0fd33bc5",
+      "surface:runtime/core/shared/form.ts": "bb1abee6abbb"
     },
     "needs": [
       "patch"
@@ -139,7 +139,7 @@
   },
   "keep": {
     "from": {
-      "surface:runtime/core/keep.ts": "9e72f6637a58"
+      "surface:runtime/core/keep.ts": "7fde0c250d25"
     },
     "needs": [
       "patch"
@@ -158,7 +158,7 @@
   },
   "links": {
     "from": {
-      "surface:runtime/core/links.ts": "1125f69cb4a7",
+      "surface:runtime/core/links.ts": "aa870ef67f99",
       "surface:runtime/core/shared/dom.ts": "374def44cb6f"
     },
     "needs": [
@@ -169,7 +169,7 @@
   },
   "live": {
     "from": {
-      "surface:runtime/core/live.ts": "0a77320c5ffc",
+      "surface:runtime/core/live.ts": "e195d6d16ab0",
       "surface:runtime/core/shared/slide.ts": "ec9aa1cbfba8"
     },
     "needs": [],
@@ -177,18 +177,18 @@
   },
   "overlay": {
     "from": {
-      "surface:runtime/core/overlay.ts": "504c3ab88a31"
+      "surface:runtime/core/overlay.ts": "d44428e0f6d1"
     },
     "needs": [],
     "code": "import{openers as e}from\"@surface/core\";const t=document,n=CSS.supports(`position-area: block-end`),r=/* @__PURE__ */ new WeakMap,i=e=>e.matches(`:popover-open,[open]`),a=(e,t,n)=>{e.dataset.at=`point`,e.style.margin=`0`,e.style.left=`${Math.max(8,Math.min(t,innerWidth-e.offsetWidth-8))}px`,e.style.top=`${Math.max(8,Math.min(n,innerHeight-e.offsetHeight-8))}px`},o=(e,t,r=`below`,i=!1)=>{if(n||!t)return;let{left:o,right:s,top:c,bottom:l,width:u}=t.getBoundingClientRect();if(i&&(e.style.minInlineSize=`${u}px`),r===`right`)a(e,s+e.offsetWidth>innerWidth?o-e.offsetWidth:s,c);else if(r===`end`)a(e,s-e.offsetWidth,l+4);else if(r===`above`){let t=c-e.offsetHeight-4>=8||l+4+e.offsetHeight>innerHeight;a(e,o+(u-e.offsetWidth)/2,t?c-e.offsetHeight-4:l+4)}else{let t=l+4+e.offsetHeight<=innerHeight||c-4-e.offsetHeight<8;a(e,o,t?l+4:c-e.offsetHeight-4)}},s=e=>{let t=e instanceof HTMLDialogElement?e.returnValue:``;r.get(e)?.(t?{cancelled:!1,value:t}:{cancelled:!0}),r.delete(e)},c=(e,t)=>{e instanceof HTMLDialogElement?e.close(t):e.hidePopover()},l=(t,n)=>{i(t)&&c(t),s(t),n?e.set(t,n):e.delete(t),n?.dispatchEvent(new Event(`surface:want`));let a=new Promise(e=>r.set(t,e));return t instanceof HTMLDialogElement?(t.returnValue=``,t.showModal()):t.showPopover({source:n}),a},u=n=>{if(i(n))return;let r=e.get(n),a=r;for(let t;(t=a?.closest(`[popover],dialog`))&&!i(t);)a=e.get(t);a??=r;let o=t.activeElement??t.body;a?.isConnected&&(o.contains(a)||n.contains(o))&&a.focus()},d=(t,n)=>{let r=e.get(t);r?.ariaExpanded&&(r.ariaExpanded=String(n))};t.addEventListener(`beforetoggle`,({target:e,newState:t})=>{t!==`open`&&(d(e,!1),!n&&e instanceof HTMLElement&&e.dataset.at===`point`&&(delete e.dataset.at,e.style.left=e.style.top=e.style.margin=e.style.minInlineSize=``),e instanceof HTMLDialogElement||s(e))},!0),t.addEventListener(`toggle`,({target:t,newState:r})=>{if(!t.matches(`details`)){if(r===`open`){if(d(t,!0),!n&&t instanceof HTMLElement&&t.matches(`[popover]:not([role=menu])`)&&t.dataset.at!==`point`){let n=e.get(t);n&&o(t,n,t.dataset.side===`start`?`below`:`end`)}}else u(t)}},!0),t.addEventListener(`close`,({target:e})=>{i(e)||(s(e),u(e))},!0);for(let e of t.querySelectorAll(`:popover-open`))d(e,!0);export{o as anchor,c as close,i as isOpen,l as open,a as place};"
   },
   "patch": {
     "from": {
-      "surface:runtime/core/patch.ts": "ceb141884c11",
-      "surface:runtime/core/patch/fields.ts": "784d4c452e99",
-      "surface:runtime/core/patch/match.ts": "f080ff8e34b8",
+      "surface:runtime/core/patch.ts": "94a6331c499b",
+      "surface:runtime/core/patch/fields.ts": "bbfad1215e3a",
+      "surface:runtime/core/patch/match.ts": "19f36cde1b7d",
       "surface:runtime/core/patch/toast.ts": "5c1c79fdc411",
-      "surface:runtime/core/shared/form.ts": "4893e9e8de8e",
+      "surface:runtime/core/shared/form.ts": "bb1abee6abbb",
       "surface:runtime/core/shared/load.ts": "4e73adab0bab",
       "surface:runtime/core/shared/slide.ts": "ec9aa1cbfba8"
     },
@@ -211,7 +211,7 @@
   "shortcuts": {
     "from": {
       "surface:runtime/core/shared/dom.ts": "374def44cb6f",
-      "surface:runtime/core/shortcuts.ts": "af84ff7158be"
+      "surface:runtime/core/shortcuts.ts": "350901b524d6"
     },
     "needs": [],
     "code": "import{target as e}from\"@surface/core\";const t=document;matchMedia(`(hover: none)`).matches,((e,n,r)=>{for(let i of e.split(` `))t.addEventListener(i,n,r)})(`keydown`,n=>{let{key:r,target:i}=n,a=n.metaKey||n.ctrlKey;if(n.isComposing||n.shiftKey||n.altKey||!/^\\w$/.test(r)||!a&&(i.isContentEditable||i.matches(`input,select,textarea,[role=menuitem]`)||t.querySelector(`dialog:modal`)))return;let o=t.querySelector(`[aria-keyshortcuts~=\"${a?`Control+`:``}${r.toUpperCase()}\"]`);if(!o||o.closest(`:disabled,[inert]`))return;n.preventDefault();let s=e(o);s?.open?s.close():o.click()});"
@@ -229,22 +229,22 @@
   "surface.dev": {
     "from": {
       "surface:runtime/dev/dev.ts": "f870f065f9c4",
-      "surface:runtime/dev/layout.ts": "553d04c2c747"
+      "surface:runtime/dev/layout.ts": "b5201a232cce"
     },
     "needs": [],
     "code": "const e=e=>{let t=(e.getAttribute(`aria-label`)??e.textContent??``).trim().replace(/\\s+/g,` `).slice(0,32);return`<${e.localName}${e.classList[0]?` class=\"${e.classList[0]}\"`:``}>${t?` \"${t}\"`:``}`},t=e=>e.checkVisibility({opacityProperty:!0,visibilityProperty:!0})&&e.getBoundingClientRect().width>0,n=(e,t)=>{for(let n=t.parentElement;n;n=n.parentElement){let r=n===e.document.documentElement;if(!r&&!/auto|scroll/.test(e.getComputedStyle(n).overflowY))continue;let{top:i,height:a}=t.getBoundingClientRect(),o=r?{top:0,height:e.innerHeight}:n.getBoundingClientRect();n.scrollTop+=i+a/2-o.top-o.height/2}},r=(e,t)=>{let{left:n,right:r,top:i,bottom:a}=t.getBoundingClientRect(),o=!1;for(let s=t;s&&!s.matches(`:popover-open,dialog[open]`)&&e.getComputedStyle(s).position!==`fixed`&&(s=s.parentElement)&&s!==e.document.body&&s!==e.document.documentElement;){let{overflowX:t,overflowY:c}=e.getComputedStyle(s);if(t===`visible`&&c===`visible`)continue;let l=s.getBoundingClientRect();(r<=l.left||n>=l.right||a<=l.top||i>=l.bottom)&&(/auto|scroll/.test(t)||/auto|scroll/.test(c))&&(o=!0),t!==`visible`&&([n,r]=[Math.max(n,l.left),Math.min(r,l.right)]),c!==`visible`&&([i,a]=[Math.max(i,l.top),Math.min(a,l.bottom)])}return{left:n,right:r,top:i,bottom:a,scrolls:o}},i=(i,a=i.document,o=!1)=>{let s=i.document,c=[],l=(t,n,r)=>c.push({rule:t,what:e(n),why:r}),u=[...a.querySelectorAll(`a[href],button,input:not([type=\"hidden\"]),select,textarea,summary,[tabindex=\"0\"]`)].filter(e=>t(e)&&!e.closest(`[inert]`)),d=new Map(u.map(e=>[e,(e.closest(`label`)??e).getBoundingClientRect()])),f=(e,{left:t,right:n,top:r,bottom:i})=>{let[a,o]=[(t+n)/2,(r+i)/2];return[...d].some(([t,n])=>t!==e&&!e.contains(t)&&!t.contains(e)&&Math.hypot(Math.max(n.left-a,0,a-n.right),Math.max(n.top-o,0,o-n.bottom))<12)},p=e=>e.matches(`input[type=range]`)&&i.getComputedStyle(e).pointerEvents===`none`;for(let t of u){o&&n(i,t);let a=r(i,t),[c,u]=[(a.left+a.right)/2,(a.top+a.bottom)/2];if(!a.scrolls){if(a.right-a.left<1||a.bottom-a.top<1)l(`cut`,t,`nothing of it shows`);else if(c<0||c>i.innerWidth)l(`outside`,t,`it is past the edge of the page, at ${Math.round(c)} of ${i.innerWidth}`);else if(u>=0&&u<=i.innerHeight&&!p(t)){let n=s.elementFromPoint(c,u);n&&!t.contains(n)&&!n.contains(t)&&!n.closest(`label`)?.control?.isSameNode(t)&&l(`covered`,t,`${e(n)} is on top of it`)}}let{display:m,textOverflow:h}=i.getComputedStyle(t),g=d.get(t);m!==`inline`&&Math.min(g.width,g.height)<23.5&&f(t,g)&&l(`small`,t,`it is ${Math.round(g.width)} by ${Math.round(g.height)}, and a finger needs 24`),/^(a|button|summary)$/.test(t.localName)&&m!==`inline`&&h!==`ellipsis`&&t.scrollWidth>t.clientWidth+1&&l(`cut`,t,`its words are wider than it is`)}for(let e of a.querySelectorAll(`h1,h2,h3,th,label`))t(e)&&i.getComputedStyle(e).textOverflow!==`ellipsis`&&e.clientWidth>1&&e.scrollWidth>e.clientWidth+1&&l(`cut`,e,`its words are wider than it is`);return a===s&&s.documentElement.scrollWidth>i.innerWidth+1&&l(`wide`,[...s.body.querySelectorAll(`*`)].filter(e=>t(e)&&!r(i,e).scrolls&&r(i,e).right>i.innerWidth+1).at(-1)??s.body,`the page scrolls sideways, to ${s.documentElement.scrollWidth} of ${i.innerWidth}`),o&&u[0]&&n(i,u[0]),c},a=async e=>{await new Promise(e=>setTimeout(e,120)),await Promise.allSettled(e.document.getAnimations().filter(e=>e.effect?.getComputedTiming().iterations!==1/0).map(e=>e.finished))},o=async e=>{await e.document.fonts.ready,await a(e)},s=+document.documentElement.dataset.dev;let c=s,l=!1;addEventListener(`beforeunload`,e=>l&&e.stopImmediatePropagation(),!0);const u=new CSSStyleSheet;u.replaceSync(`surface-faults{position:fixed;inset:auto 0 0;z-index:9;max-height:60vh;overflow:auto;padding:1rem;background:#1b1b1f;color:#ffd9d4;font:13px/1.6 ui-monospace,monospace;white-space:pre-wrap}surface-faults:empty{display:none}`),document.adoptedStyleSheets.push(u);const d=document.createElement(`surface-faults`);d.role=`status`,document.body.append(d);const f=async()=>{for(;;)try{let e=await(await fetch(`${document.documentElement.dataset.from}/dev/next?seen=${c}`)).json();if(d.textContent=e.faults,e.full>s)return l=!0,location.reload();let t=document.querySelector(`link[data-sheet]`);if(e.at!==c&&!t&&!e.faults)return l=!0,location.reload();e.at!==c&&t&&(t.href=`/assets/${e.css}`),c=e.at}catch{await new Promise(e=>setTimeout(e,400))}},p=async()=>{await o(window);for(let{what:e,rule:t,why:n}of i(window))console.warn(`${e} is ${t} at ${innerWidth} wide. ${n}`)};if(self===top){f();let e=0,t=()=>{clearTimeout(e),e=setTimeout(p,600)};addEventListener(`resize`,t),t()}"
   },
   "surface.sheet": {
     "from": {
-      "surface:runtime/dev/layout.ts": "553d04c2c747",
-      "surface:runtime/dev/sheet.ts": "3100755b4271"
+      "surface:runtime/dev/layout.ts": "b5201a232cce",
+      "surface:runtime/dev/sheet.ts": "fbaa69f8e503"
     },
     "needs": [],
     "code": "const e=`:popover-open,dialog[open]`,t=e=>{let t=(e.getAttribute(`aria-label`)??e.textContent??``).trim().replace(/\\s+/g,` `).slice(0,32);return`<${e.localName}${e.classList[0]?` class=\"${e.classList[0]}\"`:``}>${t?` \"${t}\"`:``}`},n=e=>e.checkVisibility({opacityProperty:!0,visibilityProperty:!0})&&e.getBoundingClientRect().width>0,r=(e,t)=>{for(let n=t.parentElement;n;n=n.parentElement){let r=n===e.document.documentElement;if(!r&&!/auto|scroll/.test(e.getComputedStyle(n).overflowY))continue;let{top:i,height:a}=t.getBoundingClientRect(),o=r?{top:0,height:e.innerHeight}:n.getBoundingClientRect();n.scrollTop+=i+a/2-o.top-o.height/2}},i=(t,n)=>{let{left:r,right:i,top:a,bottom:o}=n.getBoundingClientRect(),s=!1;for(let c=n;c&&!c.matches(e)&&t.getComputedStyle(c).position!==`fixed`&&(c=c.parentElement)&&c!==t.document.body&&c!==t.document.documentElement;){let{overflowX:e,overflowY:n}=t.getComputedStyle(c);if(e===`visible`&&n===`visible`)continue;let l=c.getBoundingClientRect();(i<=l.left||r>=l.right||o<=l.top||a>=l.bottom)&&(/auto|scroll/.test(e)||/auto|scroll/.test(n))&&(s=!0),e!==`visible`&&([r,i]=[Math.max(r,l.left),Math.min(i,l.right)]),n!==`visible`&&([a,o]=[Math.max(a,l.top),Math.min(o,l.bottom)])}return{left:r,right:i,top:a,bottom:o,scrolls:s}},a=(e,a=e.document,o=!1)=>{let s=e.document,c=[],l=(e,n,r)=>c.push({rule:e,what:t(n),why:r}),u=[...a.querySelectorAll(`a[href],button,input:not([type=\"hidden\"]),select,textarea,summary,[tabindex=\"0\"]`)].filter(e=>n(e)&&!e.closest(`[inert]`)),d=new Map(u.map(e=>[e,(e.closest(`label`)??e).getBoundingClientRect()])),f=(e,{left:t,right:n,top:r,bottom:i})=>{let[a,o]=[(t+n)/2,(r+i)/2];return[...d].some(([t,n])=>t!==e&&!e.contains(t)&&!t.contains(e)&&Math.hypot(Math.max(n.left-a,0,a-n.right),Math.max(n.top-o,0,o-n.bottom))<12)},p=t=>t.matches(`input[type=range]`)&&e.getComputedStyle(t).pointerEvents===`none`;for(let n of u){o&&r(e,n);let a=i(e,n),[c,u]=[(a.left+a.right)/2,(a.top+a.bottom)/2];if(!a.scrolls){if(a.right-a.left<1||a.bottom-a.top<1)l(`cut`,n,`nothing of it shows`);else if(c<0||c>e.innerWidth)l(`outside`,n,`it is past the edge of the page, at ${Math.round(c)} of ${e.innerWidth}`);else if(u>=0&&u<=e.innerHeight&&!p(n)){let e=s.elementFromPoint(c,u);e&&!n.contains(e)&&!e.contains(n)&&!e.closest(`label`)?.control?.isSameNode(n)&&l(`covered`,n,`${t(e)} is on top of it`)}}let{display:m,textOverflow:h}=e.getComputedStyle(n),g=d.get(n);m!==`inline`&&Math.min(g.width,g.height)<23.5&&f(n,g)&&l(`small`,n,`it is ${Math.round(g.width)} by ${Math.round(g.height)}, and a finger needs 24`),/^(a|button|summary)$/.test(n.localName)&&m!==`inline`&&h!==`ellipsis`&&n.scrollWidth>n.clientWidth+1&&l(`cut`,n,`its words are wider than it is`)}for(let t of a.querySelectorAll(`h1,h2,h3,th,label`))n(t)&&e.getComputedStyle(t).textOverflow!==`ellipsis`&&t.clientWidth>1&&t.scrollWidth>t.clientWidth+1&&l(`cut`,t,`its words are wider than it is`);return a===s&&s.documentElement.scrollWidth>e.innerWidth+1&&l(`wide`,[...s.body.querySelectorAll(`*`)].filter(t=>n(t)&&!i(e,t).scrolls&&i(e,t).right>e.innerWidth+1).at(-1)??s.body,`the page scrolls sideways, to ${s.documentElement.scrollWidth} of ${e.innerWidth}`),o&&u[0]&&r(e,u[0]),c},o=async e=>{await new Promise(e=>setTimeout(e,120)),await Promise.allSettled(e.document.getAnimations().filter(e=>e.effect?.getComputedTiming().iterations!==1/0).map(e=>e.finished))},s=async i=>{let s=i.document,c=[],l=/* @__PURE__ */ new Set;for(let u of s.querySelectorAll(`[popovertarget],[command=\"show-modal\"]`)){let d=s.getElementById(u.getAttribute(`popovertarget`)??u.getAttribute(`commandfor`)??``);if(!d||l.has(d)||d.contains(u)||!n(u)||u.closest(`[inert]`))continue;if(l.add(d),r(i,u),u.click(),await o(i),!d.matches(e)){c.push({rule:`covered`,what:t(u),why:`pressing it opened nothing`});continue}let{left:f,right:p,top:m,bottom:h}=d.getBoundingClientRect();(f<-1||m<-1||p>i.innerWidth+1||h>i.innerHeight+1)&&c.push({rule:`outside`,what:t(d),why:`opened, it spans ${[f,p].map(Math.round).join(` to `)} across and ${[m,h].map(Math.round).join(` to `)} down, on a page of ${i.innerWidth} by ${i.innerHeight}`}),c.push(...a(i,d)),d.localName===`dialog`?d.close():d.hidePopover(),await o(i)}return c},c=async e=>{await e.document.fonts.ready,await o(e)},l=new URLSearchParams(location.search).getAll(`page`),{pages:u,widths:d}=JSON.parse(document.body.dataset.layout),f=l.length?l:u,p=.3,m=new CSSStyleSheet;m.replaceSync(`body{margin:2rem;font:14px/1.5 system-ui;color-scheme:light dark}h1,h2{font-size:1rem;margin:1.5rem 0 .5rem}.row{display:flex;gap:1rem;align-items:start;overflow:auto}figure{margin:0}figcaption{opacity:.7}figure[data-bad] figcaption{color:light-dark(#b3261e,#ffb4ab);opacity:1;font-weight:600}.frame{overflow:clip;border:1px solid #8886}iframe{border:0;transform-origin:0 0;scale:${p}}li{margin:.25rem 0}`),document.adoptedStyleSheets.push(m);const h=(e,t=``,n=document.body)=>{let r=document.createElement(e);return r.textContent=t,n.append(r),r},g=h(`h1`,`Checking`);g.role=`status`;const _=h(`ol`),v=[],y=async(e,t,n)=>{let r=h(`figure`,``,e),i=h(`figcaption`,`${n}`,r),o=h(`div`,``,r);o.className=`frame`,o.style.cssText=`inline-size:${n*p}px;block-size:${800*p}px`;let l=document.createElement(`iframe`);l.title=`${t} at ${n}`,l.style.cssText=`inline-size:${n}px;block-size:800px`,l.src=t;let u=new Promise((e,n)=>{let r=setTimeout(()=>n(Error(`timed out loading ${t}`)),15e3),i=e=>()=>{clearTimeout(r),e()};l.addEventListener(`load`,i(e),{once:!0}),l.addEventListener(`error`,i(()=>n(Error(`failed loading ${t}`))),{once:!0})}),d;o.append(l);try{await u;let e=l.contentWindow;await c(e),d=[...a(e,e.document,!0),...await s(e)]}catch(e){d=[{what:t,rule:`broken`,why:e instanceof Error?e.message:String(e)}]}if(d.length){r.dataset.bad=``,i.textContent=`${n}: ${d.length} to fix`;for(let e of d)v.push({...e,page:t,width:n}),h(`li`,`${t} at ${n}: ${e.what} is ${e.rule}. ${e.why}`,_)}},b=f.flatMap(e=>{h(`h2`,e);let t=h(`div`);return t.className=`row`,d.map(n=>()=>y(t,e,n))}),x=b.length,S=async()=>{let e=b.shift();if(e)return await e(),g.textContent=`Checking, ${x-b.length} of ${x}`,S()};await Promise.all(Array.from({length:8},S)),g.textContent=v.length?`${v.length} to fix`:`${f.length} pages hold at ${d.length} widths`,document.body.dataset.flaws=JSON.stringify(v);"
   },
   "unsaved": {
     "from": {
-      "surface:runtime/core/shared/form.ts": "4893e9e8de8e",
+      "surface:runtime/core/shared/form.ts": "bb1abee6abbb",
       "surface:runtime/core/unsaved.ts": "2c5da2c70054"
     },
     "needs": [
@@ -255,7 +255,7 @@
   },
   "upload": {
     "from": {
-      "surface:runtime/core/upload.ts": "59e5f07c5d37"
+      "surface:runtime/core/upload.ts": "de5d5316f63a"
     },
     "needs": [],
     "code": "const e=e=>e<1e6?`${Math.ceil(e/1e3)} kB`:`${(e/1e6).toFixed(1).replace(/\\.0$/,``)} MB`,t=t=>{for(let n of t.querySelectorAll(`input[type=\"file\"][data-most]`)){let t=Number(n.dataset.most),r=[...n.files].find(e=>e.size>t);n.setCustomValidity(r?`${r.name} is ${e(r.size)}. The most a file can be is ${e(t)}.`:``),n.addEventListener(`change`,()=>n.setCustomValidity(``),{once:!0})}return t.reportValidity()},n=e=>(t,{body:n,headers:r})=>new Promise((i,a)=>{let o=[...e.querySelectorAll(`progress[data-sent]`)],s=new XMLHttpRequest;s.open(`POST`,t);for(let[e,t]of Object.entries(r??{}))s.setRequestHeader(e,t);s.upload.onprogress=({loaded:e,total:t})=>{for(let n of o)e<t?n.value=e/t:n.removeAttribute(`value`)},s.onload=()=>{let e=[];for(let t of s.getAllResponseHeaders().split(`\\r\n`)){let n=t.indexOf(`:`);n>0&&e.push([t.slice(0,n).trim(),t.slice(n+1).trim()])}let t=s.status===204||s.status===205||s.status===304;i(new Response(t?null:s.responseText,{status:s.status,headers:e}))},s.onerror=s.onabort=()=>a(TypeError(`the upload was cut off`)),s.onloadend=()=>o.forEach(e=>e.value=0),s.send(n)});export{t as fits,n as post};"
@@ -263,7 +263,7 @@
   "zone": {
     "from": {
       "surface:runtime/core/shared/dom.ts": "374def44cb6f",
-      "surface:runtime/core/zone.ts": "949b93cb54a3"
+      "surface:runtime/core/zone.ts": "b746c829a1cb"
     },
     "needs": [],
     "code": "const e=document;matchMedia(`(hover: none)`).matches;const{timeZone:t}=Intl.DateTimeFormat().resolvedOptions();t&&!` ${e.cookie};`.includes(` surface-zone=${t};`)&&(e.cookie=`surface-zone=${t}; path=/; max-age=31536000; samesite=lax`);"

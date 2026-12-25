@@ -1,6 +1,6 @@
 use surface::{
-    choice, model,
-    view::{Moment, Money, View},
+  choice, model,
+  view::{Moment, Money, View},
 };
 
 surface::view::names! { pub enum Shape { Canal = "lamp-canal", Stair = "lamp-stair", Reading = "lamp-reading" } }

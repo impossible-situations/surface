@@ -9,24 +9,39 @@ island("ui-code", (host, parts, signal) => {
   const whole = () => input.value.length === input.maxLength;
   let sent = "";
   clean();
-  input.addEventListener("beforeinput", (event) => {
-    if (event.data && event.inputType === "insertText" && /\D/.test(event.data)) event.preventDefault();
-  }, { signal });
-  input.addEventListener("paste", (event) => {
-    event.preventDefault();
-    const digits = event.clipboardData!.getData("text").replace(/\D/g, "").slice(0, input.maxLength > 0 ? input.maxLength : undefined);
-    if (!digits) return;
-    input.value = digits;
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  }, { signal });
-  input.addEventListener("input", () => {
-    clean();
-    if (!whole()) {
-      sent = "";
-      return;
-    }
-    if (host.dataset.send !== "true" || sent === input.value) return;
-    sent = input.value;
-    input.form?.requestSubmit();
-  }, { signal });
+  input.addEventListener(
+    "beforeinput",
+    (event) => {
+      if (event.data && event.inputType === "insertText" && /\D/.test(event.data)) event.preventDefault();
+    },
+    { signal },
+  );
+  input.addEventListener(
+    "paste",
+    (event) => {
+      event.preventDefault();
+      const digits = event
+        .clipboardData!.getData("text")
+        .replace(/\D/g, "")
+        .slice(0, input.maxLength > 0 ? input.maxLength : undefined);
+      if (!digits) return;
+      input.value = digits;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    },
+    { signal },
+  );
+  input.addEventListener(
+    "input",
+    () => {
+      clean();
+      if (!whole()) {
+        sent = "";
+        return;
+      }
+      if (host.dataset.send !== "true" || sent === input.value) return;
+      sent = input.value;
+      input.form?.requestSubmit();
+    },
+    { signal },
+  );
 });

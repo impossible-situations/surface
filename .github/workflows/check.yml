@@ -48,6 +48,8 @@ jobs:
       - run: cargo run -p xtask --locked -- prebuild --check
       - run: cargo run -p xtask --locked -- sizes
       - run: cargo run -p site --locked -- check
+      - run: npm run format:check
+      - run: npm run lint
       - run: npm run types
 
   oldest-rust:

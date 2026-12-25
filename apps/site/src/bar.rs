@@ -13,47 +13,43 @@ model! {
 const NOTES: &str = "/tour/notes";
 
 pub fn app() -> App {
-    App::new(concat!(env!("CARGO_MANIFEST_DIR"), "/bar"), 0, vec![page::<Dock>("dock").shared(), page::<Notes>("notes").shared()], |_| {
-        Router::new().route(
-            NOTES,
-            get(|Query(q): Query<HashMap<String, String>>, ask: Ask| async move {
-                let shown = stop(q.get("of").map_or("", |p| p)).map_or_else(
-                    || Notes { name: "This page".into(), about: "Nothing is written about it yet.".into(), ..Default::default() },
-                    |(t, s)| Notes {
-                        site: t.name.clone(),
-                        unlocks: t.unlocks.clone(),
-                        pages: t
-                            .stops
-                            .iter()
-                            .map(|x| Page { name: x.name.clone(), href: x.opens().into(), here: x.path == s.path })
-                            .collect(),
-                        name: s.name.clone(),
-                        about: s.about.clone(),
-                        from: t.from.clone(),
-                        notes: s.notes.clone(),
-                    },
-                );
-                ask.answer().region("dock-notes", &ask.view("notes", &shown)).send()
-            }),
-        )
-    })
+  App::new(concat!(env!("CARGO_MANIFEST_DIR"), "/bar"), 0, vec![page::<Dock>("dock").shared(), page::<Notes>("notes").shared()], |_| {
+    Router::new().route(
+      NOTES,
+      get(|Query(q): Query<HashMap<String, String>>, ask: Ask| async move {
+        let shown = stop(q.get("of").map_or("", |p| p)).map_or_else(
+          || Notes { name: "This page".into(), about: "Nothing is written about it yet.".into(), ..Default::default() },
+          |(t, s)| Notes {
+            site: t.name.clone(),
+            unlocks: t.unlocks.clone(),
+            pages: t.stops.iter().map(|x| Page { name: x.name.clone(), href: x.opens().into(), here: x.path == s.path }).collect(),
+            name: s.name.clone(),
+            about: s.about.clone(),
+            from: t.from.clone(),
+            notes: s.notes.clone(),
+          },
+        );
+        ask.answer().region("dock-notes", &ask.view("notes", &shown)).send()
+      }),
+    )
+  })
 }
 
 pub fn frame(all: &[(&'static str, Surface)]) -> impl Fn(&Ask) -> Chrome + Send + Sync + use<> {
-    let bar = all.iter().find(|s| s.0 == "bar").expect("main adds the bar").1.clone();
-    let names: Vec<_> = all.iter().map(|(n, s)| (*n, s.clone())).collect();
-    move |ask| {
-        let name = names.iter().find(|(_, s)| s.is(&ask.surface)).map_or("", |n| n.0);
-        let files = bar.files();
-        let dock = Dock {
-            site: site(name).map_or(String::new(), |t| t.name.clone()),
-            notes: NOTES.into(),
-            own: files.iter().filter(|(n, _)| *n != "patch.js").map(|(_, f)| f.clone()).collect::<Vec<_>>().join(" "),
-            sites: TOURS.iter().map(|t| Place { name: t.name.clone(), about: t.about.clone(), href: t.href.clone() }).collect(),
-        };
-        Chrome {
-            head: format!("<link rel=\"stylesheet\" href=\"/assets/{}\">", files["app.css"]),
-            body: bar.view("dock", &dock, &bar.anyone()).to_string(),
-        }
+  let bar = all.iter().find(|s| s.0 == "bar").expect("main adds the bar").1.clone();
+  let names: Vec<_> = all.iter().map(|(n, s)| (*n, s.clone())).collect();
+  move |ask| {
+    let name = names.iter().find(|(_, s)| s.is(&ask.surface)).map_or("", |n| n.0);
+    let files = bar.files();
+    let dock = Dock {
+      site: site(name).map_or(String::new(), |t| t.name.clone()),
+      notes: NOTES.into(),
+      own: files.iter().filter(|(n, _)| *n != "patch.js").map(|(_, f)| f.clone()).collect::<Vec<_>>().join(" "),
+      sites: TOURS.iter().map(|t| Place { name: t.name.clone(), about: t.about.clone(), href: t.href.clone() }).collect(),
+    };
+    Chrome {
+      head: format!("<link rel=\"stylesheet\" href=\"/assets/{}\">", files["app.css"]),
+      body: bar.view("dock", &dock, &bar.anyone()).to_string(),
     }
+  }
 }

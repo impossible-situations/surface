@@ -1,6 +1,6 @@
 use surface::{
-    choice, model,
-    view::{Moment, Money},
+  choice, model,
+  view::{Moment, Money},
 };
 
 surface::view::names! { pub enum Icon { Layers = "layers", Rocket = "rocket", Activity = "activity", ShieldAlert = "shield-alert", KeyRound = "key-round", Blocks = "blocks", Box = "box" } }
