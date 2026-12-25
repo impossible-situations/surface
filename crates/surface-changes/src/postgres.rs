@@ -162,7 +162,7 @@ impl<T: MakeTlsConnect<Socket, Stream: Send, TlsConnect: Send + TlsConnect<Socke
           self.after(&l, order, at).await
         })
         .await?;
-      if b.order != order || !b.topics.is_empty() || Instant::now() >= until {
+      if b.order != order || !b.topics.is_empty() || b.from > at || Instant::now() >= until {
         return Ok(b);
       }
       let next = if self.held.load(Relaxed) { until.min(Instant::now() + SOON) } else { until };

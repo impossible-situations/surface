@@ -11,7 +11,7 @@ use tokio::{
   io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader},
   net::TcpStream,
   sync::Mutex,
-  time::timeout,
+  time::{Instant, timeout},
 };
 
 pub trait AsyncStream: AsyncRead + AsyncWrite + Unpin + Send + 'static {}
@@ -43,6 +43,7 @@ pub struct ValkeyConfig {
   pub username: Option<String>,
   pub password: Option<String>,
   pub db: u8,
+  pub tls: bool,
   pub prefix: String,
   pub max_entries: usize,
   pub connect_timeout: Duration,
@@ -50,12 +51,13 @@ pub struct ValkeyConfig {
 
 impl ValkeyConfig {
   pub fn parse(url: &str) -> Result<ValkeyConfig, String> {
-    let rest = url
-      .strip_prefix("valkey://")
-      .or_else(|| url.strip_prefix("valkeys://"))
-      .or_else(|| url.strip_prefix("redis://"))
-      .or_else(|| url.strip_prefix("rediss://"))
-      .ok_or_else(|| format!("invalid valkey url `{url}`: expected valkey:// or redis://"))?;
+    let (tls, rest) = if let Some(rest) = url.strip_prefix("valkeys://").or_else(|| url.strip_prefix("rediss://")) {
+      (true, rest)
+    } else if let Some(rest) = url.strip_prefix("valkey://").or_else(|| url.strip_prefix("redis://")) {
+      (false, rest)
+    } else {
+      return Err(format!("invalid valkey url `{url}`: expected valkey://, valkeys://, redis://, or rediss://"));
+    };
     let (authority, path) = rest.split_once('/').map_or((rest, ""), |(a, p)| (a, p));
     let (auth, hostport) = authority.rsplit_once('@').map_or((None, authority), |(a, h)| (Some(a), h));
     let (username, password) = match auth {
@@ -93,6 +95,7 @@ impl ValkeyConfig {
       username,
       password,
       db,
+      tls,
       prefix: "surface".into(),
       max_entries: 50_000,
       connect_timeout: Duration::from_secs(5),
@@ -351,14 +354,17 @@ impl<T: MakeTls> Valkey<T> {
       .map_err(|e| e.to_string())?;
     let mut conn = Conn::new(stream);
     if let Some(pass) = &self.config.password {
-      match &self.config.username {
-        Some(user) => conn.cmd(&[b"AUTH", user.as_bytes(), pass.as_bytes()]).await?,
-        None => conn.cmd(&[b"AUTH", pass.as_bytes()]).await?,
+      let auth = match &self.config.username {
+        Some(user) => timeout(self.config.connect_timeout, conn.cmd(&[b"AUTH", user.as_bytes(), pass.as_bytes()])).await,
+        None => timeout(self.config.connect_timeout, conn.cmd(&[b"AUTH", pass.as_bytes()])).await,
       };
+      auth.map_err(|_| "valkey AUTH timed out".to_string())??;
     }
     if self.config.db != 0 {
       let db = self.config.db.to_string();
-      conn.cmd(&[b"SELECT", db.as_bytes()]).await?;
+      timeout(self.config.connect_timeout, conn.cmd(&[b"SELECT", db.as_bytes()]))
+        .await
+        .map_err(|_| "valkey SELECT timed out".to_string())??;
     }
     Ok(conn)
   }
@@ -378,7 +384,6 @@ impl<T: MakeTls> Valkey<T> {
     if topics.is_empty() {
       return Ok(());
     }
-    let mut conn = self.take(&self.writer).await?;
     let epoch = fresh_epoch();
     let max = self.config.max_entries.to_string();
     let mut args: Vec<&[u8]> = Vec::with_capacity(9 + topics.len());
@@ -397,11 +402,16 @@ impl<T: MakeTls> Valkey<T> {
       args.push(t.as_bytes());
     }
     let limit = self.config.connect_timeout;
+    let mut guard = self.writer.lock().await;
+    let mut conn = match guard.take() {
+      Some(c) => c,
+      None => self.connect().await?,
+    };
     if !matches!(timeout(limit, conn.cmd(&args)).await, Ok(Ok(_))) {
       conn = self.connect().await?;
       timeout(limit, conn.cmd(&args)).await.map_err(|_| "valkey did not answer".to_string())??;
     }
-    Self::put(&self.writer, conn).await;
+    *guard = Some(conn);
     Ok(())
   }
 
@@ -451,25 +461,44 @@ impl<T: MakeTls> Valkey<T> {
     Ok(Batch { order: epoch, upto, head: upto, from, topics: latest.into_iter().collect() })
   }
 
-  async fn wait(&self, order: u64, at: u64, wait: Duration) -> Result<Batch, String> {
-    let mut conn = self.take(&self.reader).await?;
-    let first = self.read_batch(&mut conn, order, at).await?;
+  async fn wait_once(&self, conn: &mut Conn<T::Stream>, order: u64, at: u64, wait: Duration) -> Result<Batch, String> {
+    let first = self.read_batch(conn, order, at).await?;
     if first.order != order || !first.topics.is_empty() || first.from > at || wait.is_zero() {
-      Self::put(&self.reader, conn).await;
       return Ok(first);
     }
     let ms = (wait.as_millis().clamp(1, 30_000) as u64).to_string();
     let after = format!("{}-0", first.upto.saturating_sub(1));
-    let _ = conn.cmd(&[b"XREAD", b"BLOCK", ms.as_bytes(), b"COUNT", b"1", b"STREAMS", self.keys[3].as_bytes(), after.as_bytes()]).await?;
-    let next = self.read_batch(&mut conn, order, at).await?;
+    let resp =
+      conn.cmd(&[b"XREAD", b"BLOCK", ms.as_bytes(), b"COUNT", b"1", b"STREAMS", self.keys[3].as_bytes(), after.as_bytes()]).await?;
+    if matches!(resp, Resp::Null) {
+      return Ok(first);
+    }
+    self.read_batch(conn, order, at).await
+  }
+
+  async fn wait(&self, order: u64, at: u64, wait: Duration) -> Result<Batch, String> {
+    let deadline = Instant::now() + wait;
+    let mut conn = self.take(&self.reader).await?;
+    let batch = match self.wait_once(&mut conn, order, at, wait).await {
+      Ok(batch) => batch,
+      Err(_) => {
+        conn = self.connect().await?;
+        let left = deadline.saturating_duration_since(Instant::now());
+        self.wait_once(&mut conn, order, at, left).await?
+      }
+    };
     Self::put(&self.reader, conn).await;
-    Ok(next)
+    Ok(batch)
   }
 }
 
 impl Valkey<NoTls> {
   pub fn connect_no_tls(url: &str) -> Result<Valkey<NoTls>, String> {
-    Valkey::new(url, NoTls)
+    let config = ValkeyConfig::parse(url)?;
+    if config.tls {
+      return Err("valkeys:// and rediss:// require TLS; use Valkey::new with a MakeTls connector".into());
+    }
+    Ok(Valkey::from_config(config, NoTls))
   }
 }
 
@@ -485,18 +514,129 @@ impl<T: MakeTls> Source for Valkey<T> {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering::Relaxed},
+  };
+  use tokio::net::TcpListener;
+
+  async fn read_cmd(conn: &mut Conn<TcpStream>) -> Option<Vec<String>> {
+    let Resp::Array(items) = conn.read_value(0).await.ok()? else { return None };
+    Some(items.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+  }
 
   #[test]
   fn parses_valkey_urls() {
     let c = ValkeyConfig::parse("valkey://127.0.0.1:6380/2").unwrap();
-    assert_eq!((c.host.as_str(), c.port, c.db, c.username, c.password), ("127.0.0.1", 6380, 2, None, None));
+    assert_eq!((c.host.as_str(), c.port, c.db, c.tls, c.username, c.password), ("127.0.0.1", 6380, 2, false, None, None));
 
     let c = ValkeyConfig::parse("redis://alice:s%40cret@[::1]:6379").unwrap();
     assert_eq!(c.host, "::1");
     assert_eq!(c.port, 6379);
+    assert!(!c.tls);
     assert_eq!(c.username.as_deref(), Some("alice"));
     assert_eq!(c.password.as_deref(), Some("s@cret"));
 
+    assert!(ValkeyConfig::parse("valkeys://127.0.0.1:6379").unwrap().tls);
+    assert!(ValkeyConfig::parse("rediss://127.0.0.1:6379").unwrap().tls);
     assert!(ValkeyConfig::parse("http://127.0.0.1:6379").is_err());
+  }
+
+  #[test]
+  fn connect_no_tls_rejects_tls_schemes() {
+    assert!(Valkey::connect_no_tls("valkeys://127.0.0.1:6379").is_err());
+    assert!(Valkey::connect_no_tls("rediss://127.0.0.1:6379").is_err());
+    assert!(Valkey::connect_no_tls("valkey://127.0.0.1:6379").is_ok());
+    assert!(Valkey::connect_no_tls("redis://127.0.0.1:6379").is_ok());
+  }
+
+  #[tokio::test]
+  async fn tell_reuses_one_connection_under_concurrent_writes() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let accepted = Arc::new(AtomicUsize::new(0));
+    let seen = accepted.clone();
+    let server = tokio::spawn(async move {
+      loop {
+        let Ok((stream, _)) = listener.accept().await else { break };
+        seen.fetch_add(1, Relaxed);
+        tokio::spawn(async move {
+          let mut conn = Conn::new(stream);
+          while read_cmd(&mut conn).await.is_some() {
+            let _ = conn.io.get_mut().write_all(b"*2\r\n:7\r\n:1\r\n").await;
+          }
+        });
+      }
+    });
+
+    let v = Arc::new(Valkey::connect_no_tls(&format!("valkey://{addr}")).unwrap());
+    let mut joins = Vec::new();
+    for i in 0..8 {
+      let v = v.clone();
+      joins.push(tokio::spawn(async move { v.tell(&[format!("t{i}")]).await }));
+    }
+    for j in joins {
+      j.await.unwrap().unwrap();
+    }
+    assert_eq!(accepted.load(Relaxed), 1);
+    server.abort();
+  }
+
+  #[tokio::test]
+  async fn wait_reconnects_closed_reader_and_skips_second_read_on_xread_timeout() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let evals = Arc::new(AtomicUsize::new(0));
+    let eval_count = evals.clone();
+    let server = tokio::spawn(async move {
+      let (stream1, _) = listener.accept().await.unwrap();
+      let mut c1 = Conn::new(stream1);
+      let first = read_cmd(&mut c1).await.unwrap();
+      assert_eq!(first[0], "EVAL");
+      eval_count.fetch_add(1, Relaxed);
+      c1.io.get_mut().write_all(b"*4\r\n:7\r\n:1\r\n:1\r\n*0\r\n").await.unwrap();
+      drop(c1);
+
+      let (stream2, _) = listener.accept().await.unwrap();
+      let mut c2 = Conn::new(stream2);
+      while let Some(cmd) = read_cmd(&mut c2).await {
+        match cmd[0].as_str() {
+          "EVAL" => {
+            eval_count.fetch_add(1, Relaxed);
+            c2.io.get_mut().write_all(b"*4\r\n:7\r\n:1\r\n:1\r\n*0\r\n").await.unwrap();
+          }
+          "XREAD" => {
+            c2.io.get_mut().write_all(b"*-1\r\n").await.unwrap();
+          }
+          other => panic!("unexpected command {other}"),
+        }
+      }
+    });
+
+    let v = Valkey::connect_no_tls(&format!("valkey://{addr}")).unwrap();
+    let b1 = v.next(0, 0, Duration::ZERO).await.unwrap();
+    assert_eq!((b1.order, b1.upto, b1.from), (7, 1, 1));
+    tokio::time::sleep(Duration::from_millis(20)).await;
+
+    let b2 = v.next(7, 1, Duration::from_millis(50)).await.unwrap();
+    assert_eq!((b2.order, b2.upto, b2.from), (7, 1, 1));
+    assert_eq!(evals.load(Relaxed), 2);
+    server.abort();
+  }
+
+  #[tokio::test]
+  async fn connect_times_out_stalled_auth() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+      let (_stream, _) = listener.accept().await.unwrap();
+      tokio::time::sleep(Duration::from_secs(5)).await;
+    });
+
+    let cfg = ValkeyConfig::parse(&format!("valkey://:secret@{addr}")).unwrap().connect_timeout(Duration::from_millis(50));
+    let v = Valkey::from_config(cfg, NoTls);
+    let err = timeout(Duration::from_secs(1), v.tell(&["a".into()])).await.unwrap().unwrap_err();
+    assert!(err.contains("AUTH"), "unexpected error: {err}");
+    server.abort();
   }
 }
