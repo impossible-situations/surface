@@ -77,11 +77,13 @@ Four checks fail when something grows:
 | Check | What it holds |
 | --- | --- |
 | `cargo xtask sizes` | Each kit component, block and runtime module stays inside its step in `sizes.json`, compressed. A new one has to be given a step. Move one up a step only when what it gained is worth the bytes |
-| `scripts/measures/cost.py --against <checkout>` | This branch costs no more than another checkout. On a pull request CI compares it with the branch it merges into and shows the table in the job's summary. The label `costs-more` lets a slower one through |
+| `scripts/measures/cost.py --against <checkout>` | This checkout costs no more than another one |
 | `scripts/measures/weight.py --check` | The measures page is within 5% of what the site sends |
 | `tests/leaks.py` | Elements, listeners and memory stay level while someone moves between pages, uses live views and menus, and follows streams |
 
 `cost.py` counts processor time, so other work on the machine changes it little. It takes the lowest of several rounds and measures again before it fails.
+
+The `Cost` workflow runs it on `main` every week, and whenever someone starts it. It compares with the last commit on `main` that passed, so a rise fails every week until it is fixed or accepted. To accept one, start the workflow with `against` set to the commit that brought it. The table is in the run's summary.
 
 ## An example
 

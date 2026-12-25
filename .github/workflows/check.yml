@@ -146,36 +146,6 @@ jobs:
           fi
           if ((${#failed[@]})); then echo "::error::failed: ${failed[*]}"; exit 1; fi
 
-  cost:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      pull-requests: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ github.event.pull_request.base.sha }}
-          path: before
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - run: pip install --upgrade pip && pip install --group dev
-      - name: Compare what it costs to run with the branch it merges into
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          python scripts/measures/cost.py --against before ||
-            gh pr view "$PR" --json labels --jq '.labels[].name' | grep -qx costs-more
-
   image:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
