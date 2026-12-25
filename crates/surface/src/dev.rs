@@ -4,6 +4,7 @@ use crate::{
   check::{self, list},
   http::{News, Now, Surface},
   places::FRAMEWORK,
+  reads::clock,
   serve::Window,
 };
 use std::{
@@ -13,10 +14,6 @@ use std::{
   time::{Duration, Instant, SystemTime},
 };
 use tokio::sync::watch;
-
-fn now() -> u64 {
-  SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_millis() as u64
-}
 
 type Times = BTreeMap<PathBuf, SystemTime>;
 fn times(dirs: &[PathBuf], ends: &[&str]) -> Times {
@@ -97,7 +94,7 @@ pub(crate) fn run(settings: Settings, pages: Vec<Page>, mut p: Places) -> Result
     }
     seen = views();
   };
-  let start = now();
+  let start = clock();
   let (tell, news) = watch::channel(News { at: start, full: start, css: first.release.files["app.css"].clone(), faults: String::new() });
   let forms = settings.forms;
   let s = Surface::new(p.config()?, &p, settings, first, Some(news), Window::DEV);
@@ -124,7 +121,7 @@ pub(crate) fn run(settings: Settings, pages: Vec<Page>, mut p: Places) -> Result
           let css = next.release.files["app.css"].clone();
           live.swap(next);
           tell.send_modify(|n| {
-            let at = now().max(n.at + 1);
+            let at = clock().max(n.at + 1);
             *n = News { at, full: n.full, css, faults: String::new() };
             if !style || broken {
               n.full = at
@@ -134,7 +131,7 @@ pub(crate) fn run(settings: Settings, pages: Vec<Page>, mut p: Places) -> Result
         Err(e) => {
           eprintln!("{e}");
           tell.send_modify(|n| {
-            n.at = now().max(n.at + 1);
+            n.at = clock().max(n.at + 1);
             n.faults = e
           })
         }

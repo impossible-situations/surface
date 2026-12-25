@@ -52,7 +52,7 @@ fn the_framework_names_no_app_and_no_part_of_the_kit() {
       }
       let text = fs::read_to_string(&file).unwrap();
       let code = text.split("#[cfg(test)]").next().unwrap_or(&text);
-      for bad in ["surface-kit", "surface_kit", "blocks/", "examples/"] {
+      for bad in ["surface-kit", "surface_kit", "blocks/", "examples/", "apps/"] {
         if code.contains(bad) {
           hits.push(format!("{}: {bad}", file.display()));
         }

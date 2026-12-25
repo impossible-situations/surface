@@ -178,16 +178,28 @@ impl Upload {
     };
     let head = String::from_utf8_lossy(&self.held[..end]).into_owned();
     self.held.drain(..end + 4);
-    self.place = State::Inside;
-    let says = head.lines().find(|l| l.to_ascii_lowercase().starts_with("content-disposition:")).ok_or(UploadError::Broken)?;
+    let broken = |place: &mut State| {
+      *place = State::Failed(UploadError::Broken);
+      UploadError::Broken
+    };
+    let says = head.lines().find(|l| l.to_ascii_lowercase().starts_with("content-disposition:")).ok_or_else(|| broken(&mut self.place))?;
     let value = |n: &str| {
-      let mut rest = says.split_once(':')?.1;
-      while let Some((_, after)) = rest.split_once(';') {
-        rest = after.trim_start();
-        let Some((k, v)) = rest.split_once('=') else { continue };
+      let mut rest = says.split_once(':')?.1.split_once(';')?.1;
+      while !rest.is_empty() {
+        rest = rest.trim_start();
+        if rest.is_empty() {
+          break;
+        }
+        let Some((k, v)) = rest.split_once('=') else { break };
+        if let Some((before, _)) = k.split_once(';') {
+          rest = &rest[before.len() + 1..];
+          continue;
+        }
         let v = v.trim_start();
         let (val, tail) = if let Some(quoted) = v.strip_prefix('"') {
-          quoted.split_once('"')?
+          let (val, after) = quoted.split_once('"')?;
+          let tail = after.split_once(';').map_or("", |(_, tail)| tail);
+          (val, tail)
         } else {
           match v.split_once(';') {
             Some((val, tail)) => (val.trim_end(), tail),
@@ -201,7 +213,10 @@ impl Upload {
       }
       None
     };
-    Ok(Some(Field { name: value("name").ok_or(UploadError::Broken)?, file: value("filename") }))
+    let name = value("name").ok_or_else(|| broken(&mut self.place))?;
+    let file = value("filename");
+    self.place = State::Inside;
+    Ok(Some(Field { name, file }))
   }
 
   pub async fn chunk(&mut self) -> Result<Option<Bytes>, UploadError> {
@@ -318,5 +333,25 @@ mod tests {
       [detect_mime(b"%PDF-1.7"), detect_mime(b"\0\0\0\x18ftypheic"), detect_mime(b"<script>")],
       [Some("application/pdf"), Some("image/heic"), None]
     );
+  }
+  #[tokio::test]
+  async fn unquoted_parameters_do_not_skip_later_ones() {
+    let body = b"--XyZ\r\nContent-Disposition: form-data; name=file; filename=\"a.pdf\"\r\n\r\n%PDF-\r\n--XyZ--\r\n";
+    let mut u = form(body, 7).await;
+    assert_eq!(u.next().await, Ok(Some(Field { name: "file".into(), file: Some("a.pdf".into()) })));
+    assert_eq!(u.text().await.as_deref(), Ok("%PDF-"));
+    assert_eq!(u.next().await, Ok(None));
+  }
+  #[tokio::test]
+  async fn malformed_part_headers_leave_the_upload_failed() {
+    for body in [
+      &b"--XyZ\r\nContent-Type: text/plain\r\n\r\nhi\r\n--XyZ--\r\n"[..],
+      &b"--XyZ\r\nContent-Disposition: form-data; filename=\"a.pdf\"\r\n\r\nhi\r\n--XyZ--\r\n"[..],
+    ] {
+      let mut u = form(body, 16).await;
+      assert_eq!(u.next().await, Err(UploadError::Broken));
+      assert_eq!(u.chunk().await, Err(UploadError::Broken));
+      assert_eq!(u.next().await, Err(UploadError::Broken));
+    }
   }
 }

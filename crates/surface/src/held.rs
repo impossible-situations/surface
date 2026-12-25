@@ -180,7 +180,7 @@ impl Held {
         self.close(done, &mut open, &mut marks, &mut short, had);
         continue;
       }
-      let tag = &all[1..1 + all[1..].find([' ', '>', '/'])?];
+      let tag = &all[1..1 + all[1..].find(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/')?];
       roots += (open.len() == 1) as usize;
       let on = open.last_mut()?;
       let key = self.id.of(all).or_else(|| self.key.of(all)).filter(|k| !k.is_empty());
@@ -306,5 +306,11 @@ mod tests {
   fn two_rows_with_one_key_are_never_left_out() {
     let two = |v| page(&[("a", "1"), ("a", v)], "");
     assert!(!turn(&held(), &two("2"), &two("3")).contains("data-same"));
+  }
+  #[test]
+  fn multiline_opening_tags_still_outline() {
+    let a = page(&[("a", "1")], "<div\n  class=\"note\">hi</div>");
+    let b = page(&[("a", "1")], "<div\n  class=\"note\">hi</div>");
+    assert_eq!(turn(&held(), &a, &b), "<main id=\"main\" data-same></main>");
   }
 }

@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, path::PathBuf};
 use surface_view::{
-  Fault, Files, Pos, Ty, View, digest,
+  FACES, Fault, Files, LAYERED, Pos, Ty, View, digest,
   ir::Plan,
   kept::{self, Kept},
   plan::{self, Set},
@@ -37,6 +37,13 @@ impl Theme {
       [".ts", ".js", ".mjs", ".cjs", ".mts", ".cts"].iter().any(|ext| low.ends_with(ext))
     }) {
       return Err(refuse(n, "a theme cannot bring a script".into(), "use the parts it is given for behaviour"));
+    }
+    if let Some((n, _)) = own.iter().find(|(n, _)| {
+      let low = n.to_ascii_lowercase();
+      let leaf = low.rsplit([':', '/', '\\']).next().unwrap_or(&low);
+      LAYERED.contains(&leaf) || leaf == FACES
+    }) {
+      return Err(refuse(n, "a theme cannot bring layered styles".into(), "set tokens in tokens.json and style your views"));
     }
     let schema = own
       .iter()
@@ -114,7 +121,7 @@ impl Theme {
     if !bad.is_empty() {
       return Err(bad);
     }
-    let css = set.css.bundle(&html.comps.iter().cloned().collect(), &html.utils.iter().cloned().collect(), assets);
+    let css = set.css.bundle(&html.comps.iter().cloned().collect(), &html.utils.iter().cloned().collect(), &set.assets);
     let html = html.placed(&|n| assets.get(&format!("{n}.js")).map(|f| format!("/assets/{f}")));
     Ok(Theme { html, text, css, id, ty })
   }
@@ -208,6 +215,9 @@ mod tests {
   #[test]
   fn a_theme_cannot_do_what_only_code_may() {
     refuses(("x.ts", "alert(1)"), "cannot bring a script");
+    for name in ["reset.css", "tokens.css", "base.css", "faces.css", "001:tokens.css"] {
+      refuses((name, ":root { --x: red; }"), "layered");
+    }
     refuses(("home.view.html", "<h1>{secret}</h1>"), "`secret` is not a field");
     refuses(("home.view.md", "# {title}"), "has a case for `stock` being `out`");
   }

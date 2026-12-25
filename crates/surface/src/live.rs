@@ -115,7 +115,13 @@ impl Live {
         }
       }
     }
-    if same || b.is_empty() { Drew::Same } else { Drew::Html(b) }
+    if self.closing && b.is_empty() {
+      Drew::Over
+    } else if same || b.is_empty() {
+      Drew::Same
+    } else {
+      Drew::Html(b)
+    }
   }
 }
 impl Speaker for Live {
@@ -186,6 +192,7 @@ mod tests {
   struct Goods {
     drawn: AtomicU32,
     fails: AtomicBool,
+    gone: AtomicBool,
     personal: AtomicBool,
   }
   fn goods() -> (crate::Surface, Arc<Goods>, Router) {
@@ -194,6 +201,9 @@ mod tests {
     let page = async move |ask: Ask| -> Response {
       if had.fails.swap(false, Relaxed) {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+      }
+      if had.gone.load(Relaxed) {
+        return StatusCode::NOT_FOUND.into_response();
       }
       let (ask, had) = (&ask, &had);
       let part = async || {
@@ -251,5 +261,16 @@ mod tests {
     s.changed(["goods"]).await;
     assert!(page.next().await.unwrap().contains("</p>"));
     assert!(began.elapsed() < Duration::from_secs(4), "{:?}", began.elapsed());
+  }
+  #[tokio::test(start_paused = true)]
+  async fn an_empty_not_found_closes_the_stream_at_once() {
+    let (s, g, app) = goods();
+    let mut page = follow(&app).await;
+    g.gone.store(true, Relaxed);
+    let began = Instant::now();
+    s.changed(["goods"]).await;
+    assert_eq!(page.next().await.as_deref(), Some("event: over\ndata:\n\n"));
+    assert!(page.next().await.is_none());
+    assert!(began.elapsed() < Duration::from_secs(1), "{:?}", began.elapsed());
   }
 }

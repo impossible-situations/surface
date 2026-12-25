@@ -67,7 +67,7 @@ fn of(from: &Path) -> Option<String> {
 }
 fn named(always: &[String]) -> String {
   let unique: BTreeSet<&str> = always.iter().map(String::as_str).collect();
-  if unique.is_empty() { "core ".into() } else { format!("core {}", unique.into_iter().collect::<Vec<_>>().join(" ")) }
+  if unique.is_empty() { "core".into() } else { format!("core {}", unique.into_iter().collect::<Vec<_>>().join(" ")) }
 }
 fn read(root: &Path) -> Built {
   let at = root.join(BUILT);
@@ -131,14 +131,21 @@ pub fn make(c: &Config, p: &Places, want: &Wanted, work: &Path) -> Result<Code, 
       left.app.insert(n.clone(), at.clone());
     }
   }
-  code.extend(framework(&left, work)?.0);
-  code.extend(app(&left.app, &c.modules.wanted, own.as_deref(), work)?.0);
+  if !left.cores.is_empty() || !left.framework.is_empty() || !left.app.is_empty() {
+    let (fw, ap) = run_async(async {
+      let fw = framework(&left, work).await?;
+      let ap = app(&left.app, &c.modules.wanted, own.as_deref(), work).await?;
+      Ok::<_, String>((fw.0, ap.0))
+    })?;
+    code.extend(fw);
+    code.extend(ap);
+  }
   Ok(code)
 }
 
-fn framework(want: &Wanted, work: &Path) -> Result<Bundle, String> {
+async fn framework(want: &Wanted, work: &Path) -> Result<Bundle, String> {
   let any_surface: External = Arc::new(|s: &str| s.starts_with("@surface/"));
-  let (mut code, mut meta) = bundle(&want.framework, any_surface, Vec::new(), work)?;
+  let (mut code, mut meta) = bundle(&want.framework, any_surface, Vec::new(), work).await?;
   if !want.cores.is_empty() {
     let mut entries = BTreeMap::new();
     for (n, always) in &want.cores {
@@ -160,14 +167,14 @@ fn framework(want: &Wanted, work: &Path) -> Result<Bundle, String> {
       }
     }
     let ext: External = Arc::new(move |s: &str| s.strip_prefix("@surface/").is_some_and(|n| others.contains(n)));
-    let (c, m) = bundle(&entries, ext, alias, work)?;
+    let (c, m) = bundle(&entries, ext, alias, work).await?;
     code.extend(c);
     meta.extend(m);
   }
   Ok((code, meta))
 }
 
-fn app(entries: &BTreeMap<String, PathBuf>, shared: &[String], own: Option<&Path>, work: &Path) -> Result<Bundle, String> {
+async fn app(entries: &BTreeMap<String, PathBuf>, shared: &[String], own: Option<&Path>, work: &Path) -> Result<Bundle, String> {
   let allowed: BTreeSet<String> = std::iter::once("core".to_string()).chain(shared.iter().cloned()).collect();
   let mut at: BTreeMap<String, PathBuf> = BTreeMap::from([(COPIED.to_string(), module(COPIED))]);
   for dir in [Some(Path::new(FRAMEWORK).join("runtime/behaviours")), own.map(Path::to_path_buf)].into_iter().flatten() {
@@ -185,7 +192,7 @@ fn app(entries: &BTreeMap<String, PathBuf>, shared: &[String], own: Option<&Path
     .map(|(n, f)| (format!("@surface/{n}$"), vec![Some(f.display().to_string())]))
     .collect();
   let ext: External = Arc::new(move |s: &str| s.strip_prefix("@surface/").is_some_and(|n| allowed.contains(n)));
-  bundle(entries, ext, alias, work)
+  bundle(entries, ext, alias, work).await
 }
 
 fn run_async<F, T>(future: F) -> T
@@ -205,18 +212,19 @@ where
   })
 }
 
-fn bundle(entries: &BTreeMap<String, PathBuf>, external: External, alias: Alias, work: &Path) -> Result<Bundle, String> {
+async fn bundle(entries: &BTreeMap<String, PathBuf>, external: External, alias: Alias, work: &Path) -> Result<Bundle, String> {
   if entries.is_empty() {
     return Ok(Default::default());
   }
   let work = work.to_path_buf();
   let tasks: Vec<(String, PathBuf)> = entries.iter().map(|(n, p)| (n.clone(), p.clone())).collect();
-  let built = run_async(try_join_all(tasks.into_iter().map(|(name, entry)| {
+  let built = try_join_all(tasks.into_iter().map(|(name, entry)| {
     let external = Arc::clone(&external);
     let alias = alias.clone();
     let work = work.clone();
     async move { bundle_one(name, entry, external, alias, work).await }
-  })))?;
+  }))
+  .await?;
   let mut code = Code::new();
   let mut meta = BTreeMap::new();
   for (name, text, chunk) in built {
@@ -304,7 +312,7 @@ pub fn weight(code: &str) -> usize {
 
 #[doc(hidden)]
 pub fn ready(root: &Path) -> BTreeMap<String, String> {
-  read(root).into_iter().map(|(name, r)| (name.trim_end().to_string(), r.code)).collect()
+  read(root).into_iter().map(|(name, r)| (name, r.code)).collect()
 }
 
 #[doc(hidden)]
@@ -371,11 +379,11 @@ fn built(libraries: &[Library], work: &Path) -> Result<Vec<(PathBuf, Built)>, St
     framework: framework_files,
     app: BTreeMap::new(),
   };
-  let mut all = vec![(home.join("runtime"), made(framework(&want, work)?, &keys))];
   let shared: Vec<String> = WANTED.iter().map(|s| s.to_string()).collect();
+  let mut lib_entries = Vec::with_capacity(roots.len() - 1);
   for (_, root) in &roots[1..] {
     let files = surface_view::Files::load(std::slice::from_ref(root)).map_err(|f| crate::check::list(&f))?;
-    let entries = files
+    let entries: BTreeMap<String, PathBuf> = files
       .0
       .iter()
       .filter(|(n, _)| files.island(n))
@@ -385,7 +393,19 @@ fn built(libraries: &[Library], work: &Path) -> Result<Vec<(PathBuf, Built)>, St
       })
       .collect::<Result<_, _>>()
       .map_err(|e| e.to_string())?;
-    all.push((root.clone(), made(app(&entries, &shared, None, work)?, &BTreeMap::new())));
+    lib_entries.push((root.clone(), entries));
+  }
+  let (fw, libs) = run_async(async {
+    let fw = framework(&want, work).await?;
+    let mut libs = Vec::with_capacity(lib_entries.len());
+    for (root, entries) in &lib_entries {
+      libs.push((root.clone(), app(entries, &shared, None, work).await?));
+    }
+    Ok::<_, String>((fw, libs))
+  })?;
+  let mut all = vec![(home.join("runtime"), made(fw, &keys))];
+  for (root, bundle) in libs {
+    all.push((root, made(bundle, &BTreeMap::new())));
   }
   Ok(all)
 }

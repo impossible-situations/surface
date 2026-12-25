@@ -114,7 +114,8 @@ impl Mine {
     let mut p = text.split('.');
     let mut n = || u64::from_str_radix(p.next()?, 36).ok();
     let (order, at, when) = (n()?, n()?, n()?);
-    let rest = text.split('.').nth(3)?;
+    drop(n);
+    let rest = p.next()?;
     let all = rest == "all";
     Some(Mine {
       order,
@@ -232,9 +233,11 @@ impl Reads {
   }
 }
 
+type Cell = Arc<OnceCell<(Value, Option<u64>)>>;
+
 #[derive(Default)]
 pub(crate) struct Own {
-  cells: Mutex<HashMap<u128, Arc<OnceCell<Value>>>>,
+  cells: Mutex<HashMap<u128, Cell>>,
   apart: Mutex<Used>,
   pub tally: Arc<Counts>,
 }
@@ -323,16 +326,13 @@ impl<'a> Reading<'a> {
     };
     let cell = self.own.cells.lock().unwrap().entry(key).or_default().clone();
     let mut fresh = false;
-    let v = cell
+    let (v, until) = cell
       .get_or_try_init(|| async {
         if self.used.loose {
           fresh = true;
-          return made().await;
+          return made().await.map(|v| (v, None));
         }
         let r = self.reads.claim(key, &self.used, self.weight, self.mine.as_deref());
-        if r.used.until.is_some() {
-          self.own.note(&Used { until: r.used.until, ..Default::default() })
-        }
         r.cell
           .get_or_try_init(|| {
             fresh = true;
@@ -340,9 +340,13 @@ impl<'a> Reading<'a> {
           })
           .await
           .cloned()
+          .map(|v| (v, r.used.until))
       })
       .await?
       .clone();
+    if until.is_some() {
+      self.own.note(&Used { until, ..Default::default() });
+    }
     if !fresh {
       self.reads.counts.reused.fetch_add(1, Relaxed);
       self.own.tally.reused.fetch_add(1, Relaxed);
@@ -458,5 +462,21 @@ mod tests {
     assert!(u.topics == [topic("x"), topic("y")].into() && !u.loose && u.personal);
     let (_, u) = noted(async { t.read(Some("a"), None, |r| r).await }).await;
     assert!(u.loose);
+  }
+
+  #[tokio::test]
+  async fn a_second_part_in_one_request_inherits_the_cached_expiry() {
+    let t = Try::new(Changes::alone());
+    let (_, first) = noted(t.read(None, None, |r| r.ttl(Duration::from_secs(10)).shared())).await;
+    let own = Own::default();
+    let read = || {
+      Reading::new(&t.reads, &own, None, None, "n".into())
+        .ttl(Duration::from_secs(60))
+        .shared()
+        .get(|| async { Ok::<_, ()>(t.asked.fetch_add(1, Relaxed)) })
+    };
+    let (_, u1) = noted(read()).await;
+    let (_, u2) = noted(read()).await;
+    assert_eq!((u1.until, u2.until), (first.until, first.until));
   }
 }

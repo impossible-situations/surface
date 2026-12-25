@@ -25,26 +25,32 @@ async fn asset(State(all): State<Arc<[Surface]>>, Path(f): Path<String>, h: Head
     "js" => "text/javascript",
     _ => return miss(StatusCode::NOT_FOUND),
   };
-  let small = takes(&h, "br");
-  for (s, (name, br)) in
-    all.iter().flat_map(|s| [(format!("{f}.br"), true), (f.clone(), false)].map(|n| (s, n))).filter(|x| small || !x.1.1)
-  {
-    let found = match tokio::fs::read(s.0.build.join("assets").join(&name)).await {
-      Ok(b) => Some(b),
-      Err(_) => match s.0.store.get(&format!("assets/{name}")).await {
-        Ok(b) => b,
+  let small = end != "woff2" && takes(&h, "br");
+  let names: Vec<(String, bool)> = if small { vec![(format!("{f}.br"), true), (f, false)] } else { vec![(f, false)] };
+  let answer = |b: Vec<u8>, br: bool| {
+    let mut r = ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, FOREVER), (header::VARY, "accept-encoding")], b).into_response();
+    if br {
+      r.headers_mut().insert(header::CONTENT_ENCODING, HeaderValue::from_static("br"));
+    }
+    r
+  };
+  for s in all.iter() {
+    for (name, br) in &names {
+      if let Ok(b) = tokio::fs::read(s.0.build.join("assets").join(name)).await {
+        return answer(b, *br);
+      }
+    }
+  }
+  for s in all.iter() {
+    for (name, br) in &names {
+      match s.0.store.get(&format!("assets/{name}")).await {
+        Ok(Some(b)) => return answer(b, *br),
+        Ok(None) => {}
         Err(e) => {
           eprintln!("the store did not answer for {name}: {e}");
           return miss(StatusCode::BAD_GATEWAY);
         }
-      },
-    };
-    if let Some(b) = found {
-      let mut r = ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, FOREVER), (header::VARY, "accept-encoding")], b).into_response();
-      if br {
-        r.headers_mut().insert(header::CONTENT_ENCODING, HeaderValue::from_static("br"));
       }
-      return r;
     }
   }
   miss(StatusCode::NOT_FOUND)

@@ -7,11 +7,11 @@ use crate::{
 use axum::{http::StatusCode, response::Response};
 use futures_util::future::try_join_all;
 use std::{
-  collections::HashMap,
+  collections::{BTreeSet, HashMap},
   future::Future,
   hash::Hash,
   pin::Pin,
-  sync::{Arc, atomic::Ordering::Relaxed},
+  sync::{Arc, Mutex, atomic::Ordering::Relaxed},
   time::Duration,
 };
 use surface_view::View;
@@ -293,17 +293,22 @@ impl<'a, E: Send + 'a> Part<'a, E> {
     let v = Arc::new(Drawn::new(String::from(v?)));
     if self.shared && fixed {
       if used.personal {
-        eprintln!(
-          "part {} is marked shared, but it read something for one person ({}), so it is drawn for each.",
-          self.id,
-          used.names.join(", ")
-        )
+        if cfg!(debug_assertions) || cfg!(feature = "tools") {
+          personal(self.id, &used.names);
+        }
       } else if !used.loose {
         let told = Used { until: Some(used.until.unwrap_or(u64::MAX).min(clock() + 60_000)), ..used.clone() };
         reads.store(key, Arc::new(SharedPart(v.clone(), used.clone())), told, since, v.html.len());
       }
     }
     Ok(Made::View(v, Receipt { inputs: self.inputs, since, used }))
+  }
+}
+
+fn personal(id: &'static str, names: &[String]) {
+  static SAID: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
+  if SAID.lock().unwrap().insert(id) {
+    eprintln!("part {id} is marked shared, but it read something for one person ({}), so it is drawn for each.", names.join(", "))
   }
 }
 

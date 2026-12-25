@@ -127,11 +127,7 @@ impl<T: Send + Sync + 'static, F: for<'a> Fn(&'a Ask, &T) -> Option<Patch<'a>> +
           return Some(STILL_HERE.into());
         }
         Ok(Err(RecvError::Closed)) => return None,
-        Ok(Err(RecvError::Lagged(_))) => {
-          self.at = self.feed.0.past.lock().unwrap().0;
-          self.lost = true;
-          vec![]
-        }
+        Ok(Err(RecvError::Lagged(_))) => return Some(self.lagged()),
         Ok(Ok((n, x))) => {
           self.at = n;
           vec![x]
@@ -143,10 +139,7 @@ impl<T: Send + Sync + 'static, F: for<'a> Fn(&'a Ask, &T) -> Option<Patch<'a>> +
             self.at = n;
             got.push(x)
           }
-          Err(TryRecvError::Lagged(_)) => {
-            self.at = self.feed.0.past.lock().unwrap().0;
-            self.lost = true
-          }
+          Err(TryRecvError::Lagged(_)) => return Some(self.lagged()),
           Err(_) => break,
         }
       }
@@ -158,6 +151,14 @@ impl<T: Send + Sync + 'static, F: for<'a> Fn(&'a Ask, &T) -> Option<Patch<'a>> +
   }
 }
 impl<T: Send + Sync + 'static, F: for<'a> Fn(&'a Ask, &T) -> Option<Patch<'a>>> Watching<T, F> {
+  fn lagged(&mut self) -> String {
+    let past = self.feed.0.past.lock().unwrap();
+    self.at = past.0;
+    self.heard = self.feed.0.tell.subscribe();
+    drop(past);
+    self.lost = true;
+    self.told(&[])
+  }
   fn told(&mut self, got: &[Arc<T>]) -> String {
     self.ask.reader.now = Reader::now();
     let id = self.feed.name(self.at);
@@ -175,6 +176,12 @@ impl<T: Send + Sync + 'static, F: for<'a> Fn(&'a Ask, &T) -> Option<Patch<'a>>> 
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::http::tests::surface;
+  use axum::{Router, body::Body, extract::Request, routing::get};
+  use futures_util::StreamExt;
+  use std::time::Duration;
+  use surface_view::View;
+  use tower::ServiceExt;
 
   #[test]
   fn a_page_gets_what_it_missed_or_is_told_to_ask_again() {
@@ -189,5 +196,29 @@ mod tests {
     assert_eq!(missed(&start), None, "the first is forgotten");
     assert_eq!(missed("1-2"), None, "another server's place means nothing here");
     assert_eq!(missed(""), None);
+  }
+
+  #[tokio::test(start_paused = true)]
+  async fn lagging_resets_to_latest_without_replaying_older_items() {
+    let feed = Feed::new(2);
+    let held = feed.clone();
+    let app = surface().around(Router::new().route(
+      "/feed",
+      get(move |ask: Ask| async move {
+        held.stream(ask, |ask, n: &u32| Some(ask.answer().region("list", &View::kept(&format!("<li>{n}</li>")))))
+      }),
+    ));
+    let start = feed.at();
+    let body = app.oneshot(Request::builder().uri(format!("/feed?at={start}")).body(Body::empty()).unwrap()).await.unwrap().into_body();
+    let mut said = body.into_data_stream().map(|b| String::from_utf8(b.unwrap().to_vec()).unwrap());
+    said.next().await.unwrap();
+    (1..=5).for_each(|n| feed.send(n));
+    let at_five = feed.at();
+    assert_eq!(said.next().await.unwrap(), format!("id: {at_five}\nevent: again\ndata:\n\n"));
+    assert!(timeout(Duration::from_millis(10), said.next()).await.is_err());
+    feed.send(6);
+    let next = said.next().await.unwrap();
+    assert!(next.starts_with(&format!("id: {}\n", feed.at())), "{next}");
+    assert!(next.contains("<li>6</li>") && !next.contains("<li>4</li>") && !next.contains("<li>5</li>"), "{next}");
   }
 }
