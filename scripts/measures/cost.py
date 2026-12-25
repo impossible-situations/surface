@@ -199,7 +199,7 @@ SCENES = [
     ("Memory kept for each visitor with a bag", "storefront", "kept", visitors),
     ("Memory for each live page left open", "pressure", "kept", left_open),
 ]
-FRESH = {idle, visitors, left_open}
+FRESH = {idle, pointers, visitors, left_open}
 
 
 @dataclass
@@ -224,12 +224,14 @@ class Side:
         (self.at / "bin").mkdir(parents=True)
         print(f"building {', '.join(self.apps)} in {self.root}", file=sys.stderr, flush=True)
         build = ["cargo", "build", "-q", "--release", *(f"-p{app}" for app in self.apps)]
-        shared = os.environ | {"CARGO_TARGET_DIR": str(ROOT / "target")}
-        subprocess.run([*build, "--lib"], cwd=self.root, env=shared, check=True)
+        # Cargo takes one checkout's crates for another's when they share a target directory.
+        target = self.root / "target"
+        env = os.environ | {"CARGO_TARGET_DIR": str(target)}
+        subprocess.run([*build, "--lib"], cwd=self.root, env=env, check=True)
         # Cargo links as many programs at once as there are cores, and each link takes gigabytes.
-        subprocess.run([*build, "-j1"], cwd=self.root, env=shared, check=True)
+        subprocess.run([*build, "-j1"], cwd=self.root, env=env, check=True)
         for app in self.apps:
-            shutil.copy2(ROOT / "target/release" / app, self.exe(app))
+            shutil.copy2(target / "release" / app, self.exe(app))
 
     def build(self, app):
         (self.at / app).mkdir(parents=True, exist_ok=True)
