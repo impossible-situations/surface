@@ -352,3 +352,18 @@ pub fn app() -> App {
   .library(KIT)
   .library(BLOCKS)
 }
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  #[test]
+  fn every_file_in_framework_is_measured() {
+    let missing: std::collections::BTreeSet<&str> = [&TOLD.gives, &TOLD.steps, &TOLD.ways, &TOLD.sends, &TOLD.layers, &TOLD.modules]
+      .into_iter()
+      .flat_map(|rows| rows.iter().map(|r| r.file.as_str()))
+      .chain(TOLD.kit.iter().map(|c| c.file.as_str()))
+      .filter(|f| !f.is_empty() && !MEASURES.files.contains_key(*f))
+      .collect();
+    assert!(missing.is_empty(), "missing from measures.json: {missing:?}");
+  }
+}

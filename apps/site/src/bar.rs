@@ -1,6 +1,5 @@
 use crate::tour::{Note, TOURS, site, stop};
-use axum::{Router, extract::Query, routing::get};
-use std::collections::HashMap;
+use axum::{Router, routing::get};
 use surface::{App, Ask, Chrome, Surface, model, page};
 
 model! {
@@ -16,8 +15,8 @@ pub fn app() -> App {
   App::new(concat!(env!("CARGO_MANIFEST_DIR"), "/bar"), 0, vec![page::<Dock>("dock").shared(), page::<Notes>("notes").shared()], |_| {
     Router::new().route(
       NOTES,
-      get(|Query(q): Query<HashMap<String, String>>, ask: Ask| async move {
-        let shown = stop(q.get("of").map_or("", |p| p)).map_or_else(
+      get(|ask: Ask| async move {
+        let shown = stop(&ask.query("of")).map_or_else(
           || Notes { name: "This page".into(), about: "Nothing is written about it yet.".into(), ..Default::default() },
           |(t, s)| Notes {
             site: t.name.clone(),

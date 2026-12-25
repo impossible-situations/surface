@@ -4,13 +4,12 @@ use crate::{
 };
 use axum::{
   Router,
-  extract::{Path, Query},
+  extract::Path,
   http::{StatusCode, header},
   response::{IntoResponse, Redirect, Response},
   routing::{get, post},
 };
 use std::{
-  collections::HashMap,
   path::PathBuf,
   sync::{LazyLock, OnceLock},
   time::{Duration, Instant},
@@ -335,9 +334,9 @@ fn tries() -> Router {
   Router::new()
     .route(
       "/try/people",
-      get(|Query(q): Query<HashMap<String, String>>, ask: Ask| async move {
+      get(|ask: Ask| async move {
         or_back(&ask, "/kit/picker", || {
-          let people = people(q.get("q").map_or("", |q| q));
+          let people = people(&ask.query("q"));
           ask.answer().region("readers-list", &ask.view("try-people", &People { people })).send()
         })
       }),
