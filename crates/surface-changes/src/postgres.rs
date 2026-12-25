@@ -6,7 +6,7 @@ use std::{
     },
     time::Duration,
 };
-use surface::changes::{Batch, Source, Told};
+use surface::changes::{Batch, Published, Source, Told};
 use tokio::{
     sync::{Mutex, Notify},
     time::{Instant, sleep_until, timeout_at},
@@ -19,16 +19,17 @@ use tokio_postgres::{
 
 pub const SCHEMA: &str = include_str!("schema.sql");
 
+const RESEED: &str = "insert into surface_epoch default values on conflict do nothing";
 const NEXT: &str = "with now as materialized (select pg_current_snapshot() s),
 recent as (
-  select distinct on (c.topic) c.topic, c.at::text as at
-  from now cross join surface_order o
-  join surface_changes c on o.born = $1 and c.at >= $2::text::xid8 and c.at < pg_snapshot_xmin(s)
-  order by c.topic, c.at desc
+  select distinct on (c.topic) c.topic, c.xid::text as xid
+  from now cross join surface_epoch e
+  join surface_changes c on e.epoch = $1 and c.xid >= $2::text::xid8 and c.xid < pg_snapshot_xmin(s)
+  order by c.topic, c.xid desc
 ),
-pending as (select exists (select from now, surface_changes w where w.at >= pg_snapshot_xmin(s)) as held)
-select o.born, pg_snapshot_xmin(s)::text, pg_snapshot_xmax(s)::text, o.floor::text, r.at, r.topic, p.held
-from now cross join surface_order o cross join pending p left join recent r on true";
+pending as (select exists (select from now, surface_changes w where w.xid >= pg_snapshot_xmin(s)) as held)
+select e.epoch, pg_snapshot_xmin(s)::text, pg_snapshot_xmax(s)::text, e.floor_xid::text, r.xid, r.topic, p.held
+from now cross join surface_epoch e cross join pending p left join recent r on true";
 
 const SOON: Duration = Duration::from_millis(20);
 const GATHER: Duration = Duration::from_millis(2);
@@ -56,6 +57,7 @@ pub struct Postgres<T = NoTls> {
     ring_want: AtomicU64,
     ring_sent: AtomicU64,
     held: AtomicBool,
+    publish_out_of_band: bool,
 }
 impl<T: MakeTlsConnect<Socket, Stream: Send, TlsConnect: Send + TlsConnect<Socket, Future: Send>> + Clone + Send + Sync + 'static>
     Postgres<T>
@@ -74,7 +76,12 @@ impl<T: MakeTlsConnect<Socket, Stream: Send, TlsConnect: Send + TlsConnect<Socke
             ring_want: AtomicU64::new(0),
             ring_sent: AtomicU64::new(0),
             held: AtomicBool::new(false),
+            publish_out_of_band: false,
         }
+    }
+    pub fn publish_on_changed(mut self, enabled: bool) -> Postgres<T> {
+        self.publish_out_of_band = enabled;
+        self
     }
 
     async fn line(&self) -> Result<Arc<Line>, Error> {
@@ -102,6 +109,7 @@ impl<T: MakeTlsConnect<Socket, Stream: Send, TlsConnect: Send + TlsConnect<Socke
             rung.notify_one();
         });
         own.store(client.query_one("select pg_backend_pid()", &[]).await?.get(0), Relaxed);
+        client.batch_execute(RESEED).await?;
         client.batch_execute("listen surface_changes").await?;
         let l = Arc::new(Line { next: client.prepare(NEXT).await?, client, bell, poisoned: AtomicBool::new(false) });
         *line = Some(l.clone());
@@ -115,18 +123,37 @@ impl<T: MakeTlsConnect<Socket, Stream: Send, TlsConnect: Send + TlsConnect<Socke
         }
     }
 
+    pub async fn tell(&self, topics: &[String]) -> Result<(), String> {
+        if topics.is_empty() {
+            return Ok(());
+        }
+        let l = self.line().await.map_err(err_text)?;
+        let mut guard = InFlight(&l, true);
+        let res = l.client.execute("select surface_changed(variadic $1::text[])", &[&topics]).await;
+        guard.1 = false;
+        if let Err(e) = res {
+            self.reset_line(&l).await;
+            return Err(err_text(e));
+        }
+        Ok(())
+    }
+
     async fn after(&self, l: &Line, order: u64, at: u64) -> Result<Batch, String> {
-        let rows = l.client.query(&l.next, &[&(order as i64), &at.to_string()]).await.map_err(err_text)?;
+        let mut rows = l.client.query(&l.next, &[&(order as i64), &at.to_string()]).await.map_err(err_text)?;
+        if rows.is_empty() {
+            l.client.batch_execute(RESEED).await.map_err(err_text)?;
+            rows = l.client.query(&l.next, &[&(order as i64), &at.to_string()]).await.map_err(err_text)?;
+        }
         let Some(first) = rows.first() else {
-            return Err("surface_order has no row; run surface_postgres::SCHEMA".into());
+            return Err("surface_epoch has no row; run surface_changes::postgres::SCHEMA".into());
         };
         let num = |i: usize| -> Result<u64, String> { first.get::<_, &str>(i).parse().map_err(|_| format!("invalid xid8 in column {i}")) };
         self.held.store(first.get(6), Relaxed);
         let mut topics = Vec::new();
         for r in &rows {
-            if let (Some(topic), Some(at_s)) = (r.get::<_, Option<&str>>(5), r.get::<_, Option<&str>>(4)) {
-                let at_n = at_s.parse().map_err(|_| format!("invalid change xid8 `{at_s}`"))?;
-                topics.push((topic.to_string(), at_n));
+            if let (Some(topic), Some(xid_s)) = (r.get::<_, Option<&str>>(5), r.get::<_, Option<&str>>(4)) {
+                let xid = xid_s.parse().map_err(|_| format!("invalid change xid8 `{xid_s}`"))?;
+                topics.push((topic.to_string(), xid));
             }
         }
         Ok(Batch { order: first.get::<_, i64>(0) as u64, upto: num(1)?, head: num(2)?, from: num(3)?, topics })
@@ -185,6 +212,9 @@ impl<T: MakeTlsConnect<Socket, Stream: Send, TlsConnect: Send + TlsConnect<Socke
 {
     fn next(&self, order: u64, at: u64, wait: Duration) -> Told<'_> {
         Box::pin(async move { self.wait(order, at, wait).await })
+    }
+    fn publish<'a>(&'a self, topics: &'a [String]) -> Published<'a> {
+        Box::pin(async move { if self.publish_out_of_band { self.tell(topics).await } else { Ok(()) } })
     }
     fn ring(&self) {
         self.ring_want.fetch_add(1, Relaxed);

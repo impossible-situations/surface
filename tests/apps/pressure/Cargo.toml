@@ -8,7 +8,7 @@ publish = false
 [dependencies]
 surface = { workspace = true, features = ["tools"] }
 surface-kit.workspace = true
-surface-postgres.workspace = true
+surface-changes = { workspace = true, features = ["postgres"] }
 tokio-postgres.workspace = true
 axum.workspace = true
 form_urlencoded.workspace = true

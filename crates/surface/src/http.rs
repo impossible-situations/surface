@@ -17,7 +17,7 @@ pub(crate) use {document::seal, news::News, patch::print};
 
 use crate::{
     Config, Page, Places, Settings, ViewModel,
-    changes::{Changes, Cursor, Topic, topic},
+    changes::{Changes, Cursor},
     held::Held,
     live,
     reads::{Counts, Reads},
@@ -299,11 +299,13 @@ impl Surface {
         crate::theme::Offer { parts: self.0.parts.clone(), assets: self.files(), modules: crate::check::modules(&self.0.config) }
     }
     pub async fn changed(&self, topics: impl IntoIterator<Item = impl Display>) {
-        self.tell(&topics.into_iter().map(topic).collect::<Vec<_>>()).await;
+        let names: Vec<String> = topics.into_iter().map(|t| t.to_string()).collect();
+        if !names.is_empty() {
+            self.tell(&names).await;
+        }
     }
-    async fn tell(&self, topics: &[Topic]) -> Cursor {
-        self.reads().changes.mark(topics);
-        self.reads().changes.catch_up().await
+    pub(super) async fn tell(&self, names: &[String]) -> Cursor {
+        self.reads().changes.announce(names).await
     }
     pub fn anyone(&self) -> Reader {
         let r = &self.0.config.reader;

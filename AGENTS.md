@@ -30,7 +30,7 @@ surface/
     surface-view/          the view language
     surface-derive/        #[derive(Model)]
     surface-kit/           kit/ has the components, blocks/ has page frames made of them
-    surface-postgres/      tells every copy of an app what changed, through Postgres
+    surface-changes/       tells every copy of an app what changed (memory, Postgres and Valkey)
     cargo-surface/         the `cargo surface` command; template/ is the starter app, skills/ the two shipped skills
     prebuild/              compiles the runtime and the kit's scripts, so an app needs no Node
   examples/workshop/       an app with invented content

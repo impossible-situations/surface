@@ -13,7 +13,7 @@ publish = false
 [workspace.dependencies]
 surface = { path = "crates/surface", default-features = false }
 surface-kit = { path = "crates/surface-kit" }
-surface-postgres = { path = "crates/surface-postgres" }
+surface-changes = { path = "crates/surface-changes", default-features = false }
 surface-view = { path = "crates/surface-view", default-features = false }
 surface-derive = { path = "crates/surface-derive" }
 axum = { version = "0.8", features = ["form"] }

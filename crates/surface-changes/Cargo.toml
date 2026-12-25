@@ -1,0 +1,26 @@
+[package]
+name = "surface-changes"
+description = "Change-propagation backends for Surface: in-memory, Postgres and Valkey"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+default = ["memory"]
+memory = []
+postgres = ["dep:tokio-postgres", "dep:futures-util"]
+valkey = []
+
+[dependencies]
+futures-util = { workspace = true, optional = true }
+surface.workspace = true
+tokio = { workspace = true, features = ["io-util", "net", "rt", "sync", "time"] }
+tokio-postgres = { workspace = true, optional = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

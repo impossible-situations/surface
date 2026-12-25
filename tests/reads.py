@@ -198,8 +198,8 @@ def copies(program):
     subprocess.run(["docker", "unpause", CONTAINER], capture_output=True, check=False)
     env = {"STOCK_DATABASE": DATABASE, "SURFACE_KEY": "the tests"}
     told(
-        "drop table if exists goods,taken,moves,surface_changes,surface_order cascade;"
-        + (ROOT / "crates/surface-postgres/src/schema.sql").read_text()
+        "drop table if exists goods,taken,moves,surface_changes,surface_epoch cascade;"
+        + (ROOT / "crates/surface-changes/src/schema.sql").read_text()
     )
     with ThreadPoolExecutor() as pool:
         many = list(pool.map(lambda _: program.serve(**env, SURFACE_PROVE="1"), range(3)))

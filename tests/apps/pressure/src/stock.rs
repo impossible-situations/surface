@@ -11,7 +11,7 @@ use axum::{
 use std::{fmt::Display, sync::Mutex};
 use surface::view::{Moment, reader::Reader};
 use surface::{Ask, Changes, http::Document};
-use surface_postgres::{Postgres, SCHEMA};
+use surface_changes::postgres::{Postgres, SCHEMA};
 use tokio::sync::OnceCell;
 use tokio_postgres::{Client, NoTls};
 

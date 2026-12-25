@@ -129,15 +129,16 @@ impl Ask {
         titled(title)
     }
     pub async fn changed(&self, topics: impl IntoIterator<Item = impl Display>) {
-        let topics: Vec<u64> = topics.into_iter().map(topic).collect();
-        if topics.is_empty() {
+        let names: Vec<String> = topics.into_iter().map(|t| t.to_string()).collect();
+        if names.is_empty() {
             return;
         }
+        let hashed: Vec<u64> = names.iter().map(topic).collect();
         self.own.forget();
-        let p = self.surface.tell(&topics).await;
+        let p = self.surface.tell(&names).await;
         let mut m = self.mine.lock().unwrap();
         let had = m.take().filter(|m| m.when.saturating_add(REMEMBERED.as_millis() as u64) > clock());
-        let mut now = Mine { order: p.order, at: p.at, when: clock(), topics: topics.into_iter().collect(), all: false };
+        let mut now = Mine { order: p.order, at: p.at, when: clock(), topics: hashed.into_iter().collect(), all: false };
         if let Some(had) = had {
             now.all = had.all;
             now.topics.extend(&had.topics);

@@ -1044,8 +1044,8 @@ dependencies = [
  "serde",
  "serde_json",
  "surface",
+ "surface-changes",
  "surface-kit",
- "surface-postgres",
  "tokio",
  "tokio-postgres",
 ]
@@ -1323,6 +1323,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "surface-changes"
+version = "0.0.0"
+dependencies = [
+ "futures-util",
+ "surface",
+ "tokio",
+ "tokio-postgres",
+]
+
+[[package]]
 name = "surface-derive"
 version = "0.0.0"
 dependencies = [
@@ -1337,16 +1347,6 @@ dependencies = [
  "serde",
  "serde_json",
  "surface",
-]
-
-[[package]]
-name = "surface-postgres"
-version = "0.0.0"
-dependencies = [
- "futures-util",
- "surface",
- "tokio",
- "tokio-postgres",
 ]
 
 [[package]]
