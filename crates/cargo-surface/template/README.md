@@ -20,5 +20,3 @@ It opens on <http://127.0.0.1:4400>, and `PORT=4500 cargo surface dev` moves it.
 - `cargo surface parts` lists the components, and `styles` the classes.
 - `cargo surface add dialog` copies a component of the kit into `app/ui/`, where it is yours to change.
 - `cargo surface build` makes a release, and `cargo surface serve` runs it.
-
-A script of your own, in a `.ts` file beside a view, needs esbuild: `npm install --save-dev esbuild`. Nothing else needs Node.

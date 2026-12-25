@@ -20,7 +20,7 @@ surface/
   AGENTS.md · CLAUDE.md (symlink to AGENTS.md) · README.md · LICENSE
   Cargo.toml · Cargo.lock  one workspace; rust-toolchain.toml, deny.toml and .cargo/ apply to every crate
   pyproject.toml           Python dev dependencies and ruff rules
-  package.json             TypeScript and esbuild, for work on the runtime and the kit
+  package.json             TypeScript, for typechecking the runtime and the kit
   Dockerfile               static musl builds of the site and the example, each on scratch
   .agents/skills/          overview · prose-sweep · pull-request · surface · surface-kit (.claude/skills links here)
   .github/workflows/       check · release

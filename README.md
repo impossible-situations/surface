@@ -23,7 +23,7 @@ Surface lets a Rust service draw its own pages, finds what does not match in the
 - A build fails when a file grows past the size its app allows.
 - An open page keeps working when a new release replaces the server behind it, and keeps what was half typed.
 - The framework names no component, so an app can use the kit, change it or leave it out.
-- A deployed app holds no checker, and building one needs Node only if the app writes its own scripts.
+- A deployed app holds no checker, and building one needs only Rust.
 
 ## What it can do
 
@@ -56,9 +56,9 @@ cd shelf
 cargo surface dev
 ```
 
-You need Rust 1.97 or later. The new app has two pages, two forms and an `AGENTS.md` for coding agents. In a project you already have, `cargo surface skill` writes the same guide to `.claude/skills/`, with a second one on choosing, changing and writing components.
+You need Rust 1.98 or later. The new app has two pages, two forms and an `AGENTS.md` for coding agents. In a project you already have, `cargo surface skill` writes the same guide to `.claude/skills/`, with a second one on choosing, changing and writing components.
 
-To see every component and an example app, run `npm ci` and then `cargo run -p site -- dev` in a checkout, and open <http://127.0.0.1:4400>.
+To see every component and an example app, run `cargo run -p site -- dev` in a checkout, and open <http://127.0.0.1:4400>.
 
 ## Guides
 

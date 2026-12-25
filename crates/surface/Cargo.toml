@@ -9,7 +9,7 @@ publish.workspace = true
 
 [features]
 default = ["tools"]
-tools = ["surface-view/check", "dep:brotli"]
+tools = ["surface-view/check", "dep:brotli", "dep:rolldown", "dep:rolldown_common", "dep:rolldown_error"]
 
 [dependencies]
 surface-view.workspace = true
@@ -17,6 +17,9 @@ surface-derive.workspace = true
 axum.workspace = true
 base64 = "0.23"
 brotli = { version = "9", optional = true }
+rolldown = { version = "=1.5.1", optional = true }
+rolldown_common = { version = "=1.5.1", optional = true }
+rolldown_error = { version = "=1.5.1", optional = true }
 flate2 = "1"
 form_urlencoded.workspace = true
 futures-util.workspace = true

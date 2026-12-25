@@ -94,7 +94,7 @@ Give it a folder of its own, such as `app/ui/stages/`. The file has the componen
 
 ## Add a script
 
-Most components need none. Write one for keys, dragging or drawing that HTML and the server cannot do. It needs esbuild, from `npm install --save-dev esbuild`.
+Most components need none. Write one for keys, dragging or drawing that HTML and the server cannot do.
 
 A tag with a hyphen is an island. Its script has the tag's name and sits beside the view. It loads when a pointer or focus first reaches the element, and an early press is replayed.
 

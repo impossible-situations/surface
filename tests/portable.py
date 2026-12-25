@@ -39,7 +39,6 @@ class Corner:
         self.exe = self.keep / "debug/corner"
         self.view = self.app / "app/pages/shelf/shelf.view.html"
         self.bare = {"HOME": os.environ["HOME"], "PATH": "/usr/bin:/bin", "SURFACE_CLOSE_MS": "0"}
-        self.with_esbuild = self.bare | {"ESBUILD": str(ROOT / "node_modules/.bin/esbuild"), "PATH": os.environ["PATH"]}
 
     def run(self, *args, env=None, given=None):
         return subprocess.run(
@@ -139,11 +138,9 @@ def a_script_of_its_own(corner):
     script = corner.view.parent / "tap-count.ts"
     script.write_text(TAPS)
     said = corner.run("build")
-    check("a script says that it needs esbuild", said.returncode != 0 and "esbuild is not installed" in said.stderr, told(said))
-    said = corner.run("build", env=corner.with_esbuild)
-    check("and builds once it has it", said.returncode == 0 and "tap-count.js" in said.stdout, told(said))
+    check("a script of its own builds with only Rust", said.returncode == 0 and "tap-count.js" in said.stdout, told(said))
     script.write_text(TAPS.replace("@surface/keys", "@surface/kees"))
-    said = corner.run("build", env=corner.with_esbuild)
+    said = corner.run("build")
     check("a wrong import is named", said.returncode != 0 and "there is no @surface/kees" in said.stderr, told(said))
     script.write_text(TAPS)
     said = subprocess.run([ROOT / "node_modules/.bin/tsc", "-p", corner.app], capture_output=True, text=True, check=False)
@@ -175,7 +172,7 @@ def names_nothing(corner):
 
 
 def developed(corner, cargo_surface):
-    env = plain_env(**corner.with_esbuild, CARGO_TARGET_DIR=str(corner.keep), CARGO_NET_OFFLINE="true", OPEN="0")
+    env = plain_env(CARGO_TARGET_DIR=str(corner.keep), CARGO_NET_OFFLINE="true", OPEN="0")
     code = corner.app / "src/main.rs"
     was = code.read_text()
     with Server([cargo_surface, "surface", "dev"], corner.at / "dev.txt", env, corner.app, group=0) as dev:
