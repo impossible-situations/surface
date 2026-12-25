@@ -69,10 +69,10 @@ def streams(q):
     q.locator("[name=words]").wait_for()
 
 
-def pointers(q):
-    for n in range(12):
-        q.request.post("/supper/at", form={"table": str(n % 6), "x": str(5 * n), "y": "50"}, headers={"sec-fetch-site": "same-origin"})
-    q.wait_for_timeout(50)
+def pointers(q, guest):
+    for n in [*range(12), 0]:
+        guest.post("/supper/at", form={"table": str(n % 6), "x": str(5 * n), "y": "50"}, headers={"sec-fetch-site": "same-origin"})
+        q.locator(f'#over-{n % 6} [id^=at-][x="{5 * n}%"]').wait_for(state="attached")
 
 
 if __name__ == "__main__":
@@ -85,6 +85,8 @@ if __name__ == "__main__":
         keeps_nothing(app, "nor a page that follows a stream", "/thread", streams)
         check("no page error under pressure", not faults(app.errors), app.errors[:4])
     with running("seating") as app:
-        keeps_nothing(app, "nor someone else's pointer, however often it moves", "/supper", pointers)
+        guest = app.page().request
+        guest.get("/supper")
+        keeps_nothing(app, "nor someone else's pointer, however often it moves", "/supper", lambda q: pointers(q, guest))
         check("no page error at the supper", not faults(app.errors), app.errors[:4])
     finish("no page holds on to what it has finished with")

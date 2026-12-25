@@ -201,19 +201,25 @@ def copies(program):
         "drop table if exists goods,taken,moves,surface_changes,surface_epoch cascade;"
         + (ROOT / "crates/surface-changes/src/schema.sql").read_text()
     )
-    with ThreadPoolExecutor() as pool:
-        many = list(pool.map(lambda _: program.serve(**env, SURFACE_PROVE="1"), range(3)))
-    first = Tab(many[0])
-    first.ask("GET", "/stock", patch=False)
-    check("what a first load reads, it asks for all at once", first.took["made"] == 3 and first.took["rounds"] == 1, first.took)
-    for x in many:
-        t = Tab(x)
+
+    def ready(copy):
+        t = Tab(copy)
         t.ask("GET", "/stock", patch=False)
         for _ in range(100):
             t.ask("GET", "/stock")
             if t.took["left"] == 4:
                 break
             time.sleep(0.05)
+        return copy
+
+    # A copy cannot vouch for what was read before it started, so the one that draws the page starts last.
+    with ThreadPoolExecutor() as pool:
+        others = list(pool.map(lambda _: ready(program.serve(**env, SURFACE_PROVE="1")), range(2)))
+    many = [program.serve(**env, SURFACE_PROVE="1"), *others]
+    first = Tab(many[0])
+    first.ask("GET", "/stock", patch=False)
+    check("what a first load reads, it asks for all at once", first.took["made"] == 3 and first.took["rounds"] == 1, first.took)
+    ready(many[0])
     a = Tab(many, {"name": "ada"})
     a.ask("GET", "/stock", patch=False)
     a.ask("GET", "/stock", to=1)
