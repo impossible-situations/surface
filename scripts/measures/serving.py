@@ -12,7 +12,7 @@ from multiprocessing.shared_memory import SharedMemory
 from pathlib import Path
 from urllib.parse import urlencode
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
 from harness import App, built
 from pressure import Crowd
 

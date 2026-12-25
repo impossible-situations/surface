@@ -33,9 +33,9 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-          cache-dependency-path: tests/requirements.txt
+          cache-dependency-path: pyproject.toml
       - run: npm ci
-      - run: pip install -r tests/requirements.txt
+      - run: pip install --upgrade pip && pip install --group dev
       - run: ruff format --check
       - run: ruff check
       - run: cargo install cargo-deny --locked --version 0.22.3
@@ -44,7 +44,7 @@ jobs:
       - run: cargo clippy -p workshop --no-default-features --locked -- -D warnings
       - run: cargo deny check
       - run: cargo test --workspace --locked
-      - run: cargo run -p prebuild --locked -- --check
+      - run: cargo run -p xtask --locked -- prebuild --check
       - run: cargo run -p site --locked -- check
       - run: npm run types
 
@@ -102,9 +102,9 @@ jobs:
         with:
           python-version: "3.13"
           cache: pip
-          cache-dependency-path: tests/requirements.txt
+          cache-dependency-path: pyproject.toml
       - run: npm ci
-      - run: pip install -r tests/requirements.txt
+      - run: pip install --upgrade pip && pip install --group dev
       - if: matrix.browser == 'webkit'
         run: playwright install --with-deps webkit
       - if: matrix.browser == 'chrome'
@@ -161,7 +161,7 @@ jobs:
         with:
           persist-credentials: false
       - run: |
-          version=$(python3 tools/stamp.py)
+          version=$(python3 scripts/tools/stamp.py)
           echo "VERSION=$version" >> "$GITHUB_ENV"
       - run: |
           docker build --target "$TARGET" -t "surface-$TARGET:$VERSION" \

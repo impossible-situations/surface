@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MANY = int(os.environ.get("MANY") or max(2, (os.cpu_count() or 2) // 2))
 ZONE = "Australia/Sydney"
 STUCK = 180
-WORKBENCH = Path("tests/apps/workbench")
+WORKBENCH = Path("apps/workbench")
 KIT = Path("crates/surface-kit/kit")
 BLOCKS = Path("crates/surface-kit/blocks")
 
@@ -233,7 +233,7 @@ def copied(to):
     for folder in (WORKBENCH / "app", BLOCKS, KIT):
         shutil.copytree(ROOT / folder, to / folder)
     config = (ROOT / WORKBENCH / "surface.json").read_text()
-    (to / WORKBENCH / "surface.json").write_text(config.replace('"@kit"', f'"../../../{KIT}"').replace('"@blocks"', f'"../../../{BLOCKS}"'))
+    (to / WORKBENCH / "surface.json").write_text(config.replace('"@kit"', f'"../../{KIT}"').replace('"@blocks"', f'"../../{BLOCKS}"'))
     return to / WORKBENCH
 
 

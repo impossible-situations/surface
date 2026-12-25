@@ -4,7 +4,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 UNSTAMPED = re.compile(r'^version = "0\.0\.0"$(?!\nsource)', re.MULTILINE)
 
 

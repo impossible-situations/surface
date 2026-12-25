@@ -6,7 +6,7 @@ How to set up, what to run after each kind of change, and how a release is made.
 
 ```sh
 npm ci
-python3 -m venv .venv && .venv/bin/pip install -r tests/requirements.txt
+python3 -m venv .venv && .venv/bin/pip install --group dev
 cargo build --workspace
 ```
 
@@ -16,7 +16,7 @@ The suites use the Chrome that is installed. `BROWSER=webkit` and `BROWSER=firef
 
 - The framework names nothing in the kit, the blocks or an example. `tests/portable.py` checks this.
 - `cargo run -p site -- check` reads every view here. Run it after changing a view, a style or a token.
-- After changing the runtime or a script in the kit, run `cargo run -p prebuild` and commit `built.json`.
+- After changing the runtime or a script in the kit, run `cargo xtask prebuild` and commit `built.json`.
 - Raise the number for the shape of a build whenever a program could misread a `views.json` made before the change.
 - Keep the text in a field at 16px or more on a touch screen, because Safari on iPhone zooms the page when a smaller one takes focus.
 - Example content is invented. Use no real company, product or person.
@@ -41,14 +41,14 @@ Each is a script that takes about a minute or less. `tests/harness.py` compiles 
 | `.github/` | `actionlint` |
 | `serve.rs` or `release.rs` | `tests/release.py` |
 | Any Python | `ruff format --check` and `ruff check` |
-| Any TypeScript | `npm run types` and `cargo run -p prebuild -- --check` |
+| Any TypeScript | `npm run types` and `cargo xtask prebuild --check` |
 | `runtime/core/`, `feed.rs`, `stream.rs` or `http/` | `tests/pressure.py` |
 | `held.rs`, `patch.ts`, `patch/` or `draft.ts` | `tests/answers.py` |
 | `changes.rs`, `reads.rs`, `shelf.rs`, `show.rs`, `live.rs`, `follow.ts` or `surface-changes` | `tests/reads.py` and `cargo test -p surface-changes --all-features`, with Postgres and Valkey to use. A line that says `STALE` is a page that was wrong |
 | `behaviours/` or `kit/components/` | `tests/kit.py` in all three engines |
 | `upload.rs`, `upload.ts` or the signature | `tests/uploads.py` |
-| `cargo-surface`, the starter or `site/start.json` | `tests/portable.py` and `tests/start.py` |
-| `site/` | `tests/site.py` and `tests/layout.py site` |
+| `cargo-surface`, the starter or `apps/site/start.json` | `tests/portable.py` and `tests/start.py` |
+| `apps/site/` | `tests/site.py` and `tests/layout.py site` |
 | A component's guide or example | `cargo test -p surface-kit` and `tests/site.py` |
 | An example | Its own `checks.py` |
 
@@ -62,17 +62,17 @@ docker run -d --rm --name surface-try-pg -e POSTGRES_HOST_AUTH_METHOD=trust -p 1
 
 ## Measures
 
-The scripts in `measures/` print figures and pass no judgement. They use release builds and Chrome. Naming parts of one runs only those.
+The scripts in `scripts/measures/` print figures and pass no judgement. They use release builds and Chrome. Naming parts of one runs only those.
 
 | Script | What it measures |
 | --- | --- |
-| `measures/drawing.py` | How long a browser takes to show a change, on a fast and a slow processor and over a network |
-| `measures/serving.py` | How many requests, open pages and uploads one server carries, and the memory it uses |
-| `measures/weight.py` | What each section of the site sends. It writes `site/measures.json`, which the measures page shows |
+| `scripts/measures/drawing.py` | How long a browser takes to show a change, on a fast and a slow processor and over a network |
+| `scripts/measures/serving.py` | How many requests, open pages and uploads one server carries, and the memory it uses |
+| `scripts/measures/weight.py` | What each section of the site sends. It writes `apps/site/measures.json`, which the measures page shows |
 
 ## An example
 
-An example is a crate in `examples/` with its own `checks.py`. To put it on the site, add it to `site/src/main.rs`, write a file for it in `site/tour/` and name that file in `site/src/tour.rs`. The example does not know about the site.
+An example is a crate in `examples/` with its own `checks.py`. To put it on the site, add it to `apps/site/src/main.rs`, write a file for it in `apps/site/tour/` and name that file in `apps/site/src/tour.rs`. The example does not know about the site.
 
 ## Images
 
@@ -92,7 +92,7 @@ docker run --rm --read-only -p 8080:8080 surface-workshop
 
 A version is `YY.WWD.S`: the ISO week-year, the ISO week times ten plus the day of the week, and the seconds since midnight UTC. `26.527.60000` was committed on Sunday of week 52 in 2026. None of the three has leading zeros, so it is a version Cargo accepts.
 
-`tools/stamp.py` works it out from the time of the last commit, so building a commit again gives the same version. It writes the version into `Cargo.toml` and `Cargo.lock`, which every crate here takes it from, and prints it. In the repository both say `0.0.0`, and a stamped copy is not committed to `main`.
+`scripts/tools/stamp.py` works it out from the time of the last commit, so building a commit again gives the same version. It writes the version into `Cargo.toml` and `Cargo.lock`, which every crate here takes it from, and prints it. In the repository both say `0.0.0`, and a stamped copy is not committed to `main`.
 
 CI stamps the checkout it builds images from. The version is the image's tag and label, and a running program gives it at `/healthz/alive`.
 

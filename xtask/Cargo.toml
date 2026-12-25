@@ -1,6 +1,6 @@
 [package]
-name = "prebuild"
-description = "Builds the scripts that the framework and the kit ship ready"
+name = "xtask"
+description = "Workspace maintenance tasks"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

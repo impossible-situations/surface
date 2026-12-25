@@ -3,7 +3,7 @@
   "name": "Kit",
   "about": "Every component: when to use it, what it takes and an example to change",
   "href": "/kit",
-  "from": "In crates/surface-kit/, with its pages in site/kit/.",
+  "from": "In crates/surface-kit/, with its pages in apps/site/kit/.",
   "unlocks": ["Views written by someone else are checked and drawn while the program runs, with no rebuild"],
   "stops": [
     {

@@ -6,8 +6,8 @@
 !package-lock.json
 !crates
 !examples
-!site
-!tests/apps
+!apps
+!xtask
 **/build
 **/node_modules
 **/target

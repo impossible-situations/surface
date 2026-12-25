@@ -2,7 +2,7 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
 from engine import browser
 from harness import ROOT, App, built
 
@@ -28,7 +28,7 @@ def scripts(app, build):
 
 
 def pages(app):
-    for file in (ROOT / "site/tour").glob("*.json"):
+    for file in (ROOT / "apps/site/tour").glob("*.json"):
         tour = json.loads(file.read_text())
         page = app.page()
         page.goto(tour["href"], wait_until="load")
@@ -43,6 +43,6 @@ if __name__ == "__main__":
         app = App(b, server)
         sent = sorted(pages(app), key=lambda p: p["page"] + p["styles"] + p["scripts"] + p["fonts"])
         files = scripts(app, program.at / "build")
-    (ROOT / "site/measures.json").write_text(json.dumps({"pages": sent, "files": files}, indent=1) + "\n")
+    (ROOT / "apps/site/measures.json").write_text(json.dumps({"pages": sent, "files": files}, indent=1) + "\n")
     for p in sent:
         print(f"{p['site']:10} {p['page']:>7} html {p['styles']:>6} css {p['scripts']:>6} js {p['fonts']:>6} fonts")

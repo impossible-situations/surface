@@ -2,11 +2,11 @@ use surface_kit::{BLOCKS, KIT};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let check = match args.as_slice() {
-        [] => false,
-        [flag] if flag == "--check" => true,
+    let check = match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+        ["prebuild"] => false,
+        ["prebuild", "--check"] => true,
         _ => {
-            eprintln!("usage: prebuild [--check]");
+            eprintln!("usage: cargo xtask prebuild [--check]");
             std::process::exit(2)
         }
     };
@@ -15,7 +15,7 @@ fn main() {
             for f in changed {
                 eprintln!("{} is out of date", f.display())
             }
-            eprintln!("run `cargo run -p prebuild`");
+            eprintln!("run `cargo xtask prebuild`");
             std::process::exit(1)
         }
         Ok(changed) => {

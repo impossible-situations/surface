@@ -3,7 +3,7 @@
   "name": "Pressure",
   "about": "Pages that test streams, guesses, races and long lists",
   "href": "/board",
-  "from": "In tests/apps/pressure. The sidebar slows the server down and makes it refuse.",
+  "from": "In apps/pressure. The sidebar slows the server down and makes it refuse.",
   "unlocks": [
     "Guesses, other people’s changes and a slow server are tested together, and every page ends correct.",
     "A list of a million entries costs the same to open as its first screen.",

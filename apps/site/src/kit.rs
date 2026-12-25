@@ -51,7 +51,7 @@ model! {
 }
 
 const GROUPS: [&str; 7] = ["Buttons and menus", "Fields", "Choices", "Over the page", "Lists and records", "Status and messages", "Layout"];
-const SKILL: &str = include_str!("../../crates/cargo-surface/skills/surface-kit/SKILL.md");
+const SKILL: &str = include_str!("../../../crates/cargo-surface/skills/surface-kit/SKILL.md");
 const MIXED: &str = include_str!("../kit/app/pages/components/mixed-example.view.html");
 const MOST: usize = 12_000;
 const SHOWN: usize = 4;
