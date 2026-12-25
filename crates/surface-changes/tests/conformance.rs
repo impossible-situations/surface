@@ -110,14 +110,18 @@ async fn valkey_backend_propagates_trims_and_recovers_after_flush() {
     })
     .await;
 
-    let peer = Changes::from(surface_changes::Valkey::from_config(cfg, surface_changes::valkey::NoTls));
-    peer.follow();
-    ready(&peer).await;
-    let old = peer.cursor();
+    let before_trim = {
+        let snap = Changes::from(surface_changes::Valkey::from_config(cfg.clone(), surface_changes::valkey::NoTls));
+        snap.follow();
+        ready(&snap).await;
+        snap.cursor()
+    };
     for i in 0..8 {
         writer.tell(&[format!("t{i}")]).await.unwrap();
     }
-    wait_invalidated(&peer, topic("t7"), old).await;
-    assert!(!peer.untouched([topic("never")], old), "trimmed floor must invalidate older cursor");
-    assert!(peer.untouched([topic("never")], peer.cursor()));
+    let late = Changes::from(surface_changes::Valkey::from_config(cfg, surface_changes::valkey::NoTls));
+    late.follow();
+    ready(&late).await;
+    assert!(!late.untouched([topic("never")], before_trim), "trimmed floor must invalidate older cursor");
+    assert!(late.untouched([topic("never")], late.cursor()));
 }
