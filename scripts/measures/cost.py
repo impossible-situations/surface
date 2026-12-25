@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -212,7 +213,7 @@ class Side:
         return any((self.root / kind / app).is_dir() for kind in ("apps", "examples"))
 
     def exe(self, app):
-        return self.root / "target/release" / app
+        return self.at / "bin" / app
 
     def env(self, app):
         kept = self.at / app
@@ -220,7 +221,15 @@ class Side:
 
     def compile(self):
         self.apps = sorted({app for _, app, _, _ in SCENES if self.has(app)})
-        subprocess.run(["cargo", "build", "-q", "--release", *(f"-p{app}" for app in self.apps)], cwd=self.root, check=True)
+        (self.at / "bin").mkdir(parents=True)
+        print(f"building {', '.join(self.apps)} in {self.root}", file=sys.stderr, flush=True)
+        build = ["cargo", "build", "-q", "--release", *(f"-p{app}" for app in self.apps)]
+        shared = os.environ | {"CARGO_TARGET_DIR": str(ROOT / "target")}
+        subprocess.run([*build, "--lib"], cwd=self.root, env=shared, check=True)
+        # Cargo links as many programs at once as there are cores, and each link takes gigabytes.
+        subprocess.run([*build, "-j1"], cwd=self.root, env=shared, check=True)
+        for app in self.apps:
+            shutil.copy2(ROOT / "target/release" / app, self.exe(app))
 
     def build(self, app):
         (self.at / app).mkdir(parents=True, exist_ok=True)
