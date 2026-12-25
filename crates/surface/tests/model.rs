@@ -24,6 +24,27 @@ struct Pascal {
 struct Loud {
   first_name: String,
 }
+#[derive(Model, Serialize, Default)]
+#[serde(rename_all = "lowercase")]
+#[allow(non_snake_case)]
+struct LowerFields {
+  MixedCase: String,
+  first_Name: String,
+}
+#[derive(Model, Serialize, Default)]
+#[serde(rename_all(serialize = "camelCase"), rename_all(deserialize = "snake_case"))]
+struct SplitRename {
+  first_name: String,
+  #[serde(rename(serialize = "given"), rename(deserialize = "first"))]
+  last_name: String,
+  #[serde(rename = "born", rename(deserialize = "birth"))]
+  year: i64,
+}
+#[derive(Model, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct LeadingUnderscore {
+  _first_name: String,
+}
 
 macro_rules! kinds {
     ($($name:ident $case:literal),*) => {$(
@@ -49,6 +70,9 @@ fn a_model_names_its_fields_as_they_are_sent() {
   fields(Camel { last_name: "Tully".into(), ..Default::default() });
   fields(Pascal::default());
   fields(Loud::default());
+  fields(LowerFields::default());
+  fields(SplitRename::default());
+  fields(LeadingUnderscore::default());
 }
 #[test]
 fn a_model_names_its_choices_as_they_are_sent() {

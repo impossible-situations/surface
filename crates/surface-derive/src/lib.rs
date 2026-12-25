@@ -26,7 +26,16 @@ fn cased(words: &str, rule: &str) -> Option<String> {
     "PascalCase" => pascal(),
     "camelCase" => {
       let p = pascal();
-      p[..1].to_ascii_lowercase() + &p[1..]
+      let mut chars = p.chars();
+      match chars.next() {
+        Some(c) => {
+          let mut out = String::with_capacity(p.len());
+          out.push(c.to_ascii_lowercase());
+          out.push_str(chars.as_str());
+          out
+        }
+        None => p,
+      }
     }
     "kebab-case" => words.replace('_', "-"),
     "SCREAMING-KEBAB-CASE" => words.to_uppercase().replace('_', "-"),
@@ -59,10 +68,14 @@ impl Named {
             Ok(())
           })?
         }
-        if meta.path.is_ident("rename") {
-          out.name = said.map(|v| v.value());
-        } else if meta.path.is_ident("rename_all") {
-          out.all = said;
+        if meta.path.is_ident("rename")
+          && let Some(v) = said
+        {
+          out.name = Some(v.value());
+        } else if meta.path.is_ident("rename_all")
+          && let Some(v) = said
+        {
+          out.all = Some(v);
         } else if meta.path.is_ident("skip") || meta.path.is_ident("skip_serializing") {
           out.skip = true;
         }
@@ -153,4 +166,15 @@ fn made(d: DeriveInput) -> syn::Result<TokenStream> {
     quote! { impl #impl_generics ::surface::view::Model for #name #ty_generics #where_clause { fn ty() -> ::surface::view::Ty { #body } } }
       .into(),
   )
+}
+
+#[cfg(test)]
+mod tests {
+  use super::cased;
+
+  #[test]
+  fn cased_handles_empty_and_non_ascii_camel_case() {
+    assert_eq!(cased("__", "camelCase").as_deref(), Some(""));
+    assert_eq!(cased("ä_name", "camelCase").as_deref(), Some("äName"));
+  }
 }
