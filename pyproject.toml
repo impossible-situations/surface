@@ -1,11 +1,14 @@
 [dependency-groups]
+lint = ["ruff==0.17.8"]
+test = ["playwright==1.66.1"]
 dev = [
-    "playwright==1.66.1",
-    "ruff==0.17.8",
+  { include-group = "lint" },
+  { include-group = "test" },
 ]
 
 [tool.ruff]
 line-length = 140
+indent-width = 2
 
 [tool.ruff.lint]
 extend-select = ["B", "C4", "I", "PLW1510", "PTH", "RET", "SIM", "UP"]

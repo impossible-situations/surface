@@ -8,7 +8,8 @@ const called = (el: Element) => {
   const words = (el.getAttribute("aria-label") ?? el.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 32);
   return `<${el.localName}${el.classList[0] ? ` class="${el.classList[0]}"` : ""}>${words ? ` "${words}"` : ""}`;
 };
-const seen = (el: Element) => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && el.getBoundingClientRect().width > 0;
+const seen = (el: Element) =>
+  el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && el.getBoundingClientRect().width > 0;
 
 const bring = (win: Window & typeof globalThis, el: Element) => {
   for (let at = el.parentElement; at; at = at.parentElement) {
@@ -23,7 +24,7 @@ const bring = (win: Window & typeof globalThis, el: Element) => {
 const showing = (win: Window & typeof globalThis, el: Element) => {
   let { left, right, top, bottom } = el.getBoundingClientRect();
   let scrolls = false;
-  for (let at: Element | null = el; at && !at.matches(OVER) && win.getComputedStyle(at).position !== "fixed"; ) {
+  for (let at: Element | null = el; at && !at.matches(OVER) && win.getComputedStyle(at).position !== "fixed";) {
     at = at.parentElement;
     if (!at || at === win.document.body || at === win.document.documentElement) break;
     const { overflowX, overflowY } = win.getComputedStyle(at);
@@ -45,7 +46,13 @@ export const layout = (win: Window & typeof globalThis, within: ParentNode = win
   const boxes = new Map(targets.map((el) => [el, (el.closest("label") ?? el).getBoundingClientRect()]));
   const crowded = (el: Element, { left, right, top, bottom }: DOMRect) => {
     const [x, y] = [(left + right) / 2, (top + bottom) / 2];
-    return [...boxes].some(([other, b]) => other !== el && !el.contains(other) && !other.contains(el) && Math.hypot(Math.max(b.left - x, 0, x - b.right), Math.max(b.top - y, 0, y - b.bottom)) < LEAST / 2);
+    return [...boxes].some(
+      ([other, b]) =>
+        other !== el &&
+        !el.contains(other) &&
+        !other.contains(el) &&
+        Math.hypot(Math.max(b.left - x, 0, x - b.right), Math.max(b.top - y, 0, y - b.bottom)) < LEAST / 2,
+    );
   };
 
   const byThumb = (el: Element) => el.matches("input[type=range]") && win.getComputedStyle(el).pointerEvents === "none";
@@ -59,19 +66,30 @@ export const layout = (win: Window & typeof globalThis, within: ParentNode = win
       else if (x < 0 || x > win.innerWidth) say("outside", el, `it is past the edge of the page, at ${Math.round(x)} of ${win.innerWidth}`);
       else if (y >= 0 && y <= win.innerHeight && !byThumb(el)) {
         const top = doc.elementFromPoint(x, y);
-        if (top && !el.contains(top) && !top.contains(el) && !(top.closest("label") as HTMLLabelElement | null)?.control?.isSameNode(el)) say("covered", el, `${called(top)} is on top of it`);
+        if (top && !el.contains(top) && !top.contains(el) && !(top.closest("label") as HTMLLabelElement | null)?.control?.isSameNode(el))
+          say("covered", el, `${called(top)} is on top of it`);
       }
     }
     const { display, textOverflow } = win.getComputedStyle(el);
     const whole = boxes.get(el)!;
-    if (display !== "inline" && Math.min(whole.width, whole.height) < LEAST - 0.5 && crowded(el, whole)) say("small", el, `it is ${Math.round(whole.width)} by ${Math.round(whole.height)}, and a finger needs ${LEAST}`);
-    if (/^(a|button|summary)$/.test(el.localName) && display !== "inline" && textOverflow !== "ellipsis" && el.scrollWidth > el.clientWidth + 1) say("cut", el, "its words are wider than it is");
+    if (display !== "inline" && Math.min(whole.width, whole.height) < LEAST - 0.5 && crowded(el, whole))
+      say("small", el, `it is ${Math.round(whole.width)} by ${Math.round(whole.height)}, and a finger needs ${LEAST}`);
+    if (
+      /^(a|button|summary)$/.test(el.localName) &&
+      display !== "inline" &&
+      textOverflow !== "ellipsis" &&
+      el.scrollWidth > el.clientWidth + 1
+    )
+      say("cut", el, "its words are wider than it is");
   }
   for (const el of within.querySelectorAll("h1,h2,h3,th,label"))
-    if (seen(el) && win.getComputedStyle(el).textOverflow !== "ellipsis" && el.clientWidth > 1 && el.scrollWidth > el.clientWidth + 1) say("cut", el, "its words are wider than it is");
+    if (seen(el) && win.getComputedStyle(el).textOverflow !== "ellipsis" && el.clientWidth > 1 && el.scrollWidth > el.clientWidth + 1)
+      say("cut", el, "its words are wider than it is");
 
   if (within === doc && doc.documentElement.scrollWidth > win.innerWidth + 1) {
-    const past = [...doc.body.querySelectorAll("*")].filter((el) => seen(el) && !showing(win, el).scrolls && showing(win, el).right > win.innerWidth + 1);
+    const past = [...doc.body.querySelectorAll("*")].filter(
+      (el) => seen(el) && !showing(win, el).scrolls && showing(win, el).right > win.innerWidth + 1,
+    );
     say("wide", past.at(-1) ?? doc.body, `the page scrolls sideways, to ${doc.documentElement.scrollWidth} of ${win.innerWidth}`);
   }
   if (move && targets[0]) bring(win, targets[0]);
@@ -80,7 +98,12 @@ export const layout = (win: Window & typeof globalThis, within: ParentNode = win
 
 const still = async (win: Window) => {
   await new Promise((done) => setTimeout(done, 120));
-  await Promise.allSettled(win.document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished));
+  await Promise.allSettled(
+    win.document
+      .getAnimations()
+      .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+      .map((a) => a.finished),
+  );
 };
 
 export const overlays = async (win: Window & typeof globalThis): Promise<Flaw[]> => {
@@ -100,7 +123,11 @@ export const overlays = async (win: Window & typeof globalThis): Promise<Flaw[]>
     }
     const { left, right, top, bottom } = over.getBoundingClientRect();
     if (left < -1 || top < -1 || right > win.innerWidth + 1 || bottom > win.innerHeight + 1)
-      flaws.push({ rule: "outside", what: called(over), why: `opened, it spans ${[left, right].map(Math.round).join(" to ")} across and ${[top, bottom].map(Math.round).join(" to ")} down, on a page of ${win.innerWidth} by ${win.innerHeight}` });
+      flaws.push({
+        rule: "outside",
+        what: called(over),
+        why: `opened, it spans ${[left, right].map(Math.round).join(" to ")} across and ${[top, bottom].map(Math.round).join(" to ")} down, on a page of ${win.innerWidth} by ${win.innerHeight}`,
+      });
     flaws.push(...layout(win, over));
     over.localName === "dialog" ? over.close() : over.hidePopover();
     await still(win);

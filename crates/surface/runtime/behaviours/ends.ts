@@ -13,16 +13,21 @@ export const ends = (host: HTMLElement, inputs: HTMLInputElement[], draw: (value
     show();
   };
   for (const input of inputs) input.addEventListener("input", () => keep(input), { signal });
-  host.addEventListener("click", ({ target, clientX }) => {
-    if (inputs.includes(target as HTMLInputElement) || !(target as Element).closest("[data-track]") || low.disabled || high.disabled) return;
-    const { left, width } = low.getBoundingClientRect();
-    const part = (clientX - left) / width;
-    const value = min + (mirrored(host) ? 1 - part : part) * (max - min);
-    const near = Math.abs(value - low.valueAsNumber) < Math.abs(value - high.valueAsNumber) || value < low.valueAsNumber ? low : high;
-    near.value = String(value);
-    near.focus();
-    for (const type of ["input", "change"]) near.dispatchEvent(new Event(type, { bubbles: true }));
-  }, { signal });
+  host.addEventListener(
+    "click",
+    ({ target, clientX }) => {
+      if (inputs.includes(target as HTMLInputElement) || !(target as Element).closest("[data-track]") || low.disabled || high.disabled)
+        return;
+      const { left, width } = low.getBoundingClientRect();
+      const part = (clientX - left) / width;
+      const value = min + (mirrored(host) ? 1 - part : part) * (max - min);
+      const near = Math.abs(value - low.valueAsNumber) < Math.abs(value - high.valueAsNumber) || value < low.valueAsNumber ? low : high;
+      near.value = String(value);
+      near.focus();
+      for (const type of ["input", "change"]) near.dispatchEvent(new Event(type, { bubbles: true }));
+    },
+    { signal },
+  );
   document.addEventListener("surface:shown", show, { signal });
   low.form?.addEventListener("reset", () => setTimeout(show), { signal });
   show();

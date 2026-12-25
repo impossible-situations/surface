@@ -1,102 +1,102 @@
 use crate::{
-    Shape, Ty,
-    expr::{Act, Js},
-    ir::{Kind, Part, Plan},
+  Shape, Ty,
+  expr::{Act, Js},
+  ir::{Kind, Part, Plan},
 };
 use serde_json::Value;
 use std::collections::BTreeSet;
 
 fn quote(s: &str) -> String {
-    serde_json::to_string(s).unwrap()
+  serde_json::to_string(s).unwrap()
 }
 
 pub fn module(p: &Plan) -> String {
-    let mut uses: BTreeSet<&'static str> = ["live"].into();
-    let mut rows = vec![];
-    for (spot, scope) in &p.parts {
-        let mut js = Js { scope, uses: &mut uses };
-        let a = js.given();
-        let (f, given) = match spot {
-            Part::Text(e) => ("text", format!("({a})=>{}", js.of(e))),
-            Part::Attr(n, e) => ("attr", format!("{},({a})=>{}", quote(n), js.of(e))),
-            Part::When(e) => ("when", format!("({a})=>{}", js.of(e))),
-            Part::Each(e) => ("each", format!("({a})=>{}", js.of(e))),
-            Part::Bind(e, k) => (
-                match k {
-                    Kind::Check => "check",
-                    Kind::Member => "member",
-                    Kind::Choice => "choice",
-                    Kind::Int => "number",
-                    Kind::Text | Kind::Pick => "field",
-                },
-                format!("({a})=>{0},($,{a})=>{0}=$", js.of(e)),
-            ),
-            Part::On(event, act, blank) => ("on", format!("{},({a})=>{}", quote(event), does(act, blank.as_ref(), &mut js))),
-        };
-        uses.insert(f);
-        rows.push(format!("{f}({given})"))
-    }
-    let body = rows.join(",\n  ");
-    let own: BTreeSet<_> = p.own.iter().cloned().collect();
-    let own = if own.is_empty() {
-        String::new()
-    } else {
-        format!("import {{{}}} from \"./{}.ts\";\n", own.into_iter().map(|n| format!("{n} as ${n}")).collect::<Vec<_>>().join(","), p.name)
+  let mut uses: BTreeSet<&'static str> = ["live"].into();
+  let mut rows = vec![];
+  for (spot, scope) in &p.parts {
+    let mut js = Js { scope, uses: &mut uses };
+    let a = js.given();
+    let (f, given) = match spot {
+      Part::Text(e) => ("text", format!("({a})=>{}", js.of(e))),
+      Part::Attr(n, e) => ("attr", format!("{},({a})=>{}", quote(n), js.of(e))),
+      Part::When(e) => ("when", format!("({a})=>{}", js.of(e))),
+      Part::Each(e) => ("each", format!("({a})=>{}", js.of(e))),
+      Part::Bind(e, k) => (
+        match k {
+          Kind::Check => "check",
+          Kind::Member => "member",
+          Kind::Choice => "choice",
+          Kind::Int => "number",
+          Kind::Text | Kind::Pick => "field",
+        },
+        format!("({a})=>{0},($,{a})=>{0}=$", js.of(e)),
+      ),
+      Part::On(event, act, blank) => ("on", format!("{},({a})=>{}", quote(event), does(act, blank.as_ref(), &mut js))),
     };
-    format!(
-        "import {{{}}} from \"@surface/live\";\n{own}export const mount=live([\n  {body}\n]);\n",
-        uses.into_iter().collect::<Vec<_>>().join(",")
-    )
+    uses.insert(f);
+    rows.push(format!("{f}({given})"))
+  }
+  let body = rows.join(",\n  ");
+  let own: BTreeSet<_> = p.own.iter().cloned().collect();
+  let own = if own.is_empty() {
+    String::new()
+  } else {
+    format!("import {{{}}} from \"./{}.ts\";\n", own.into_iter().map(|n| format!("{n} as ${n}")).collect::<Vec<_>>().join(","), p.name)
+  };
+  format!(
+    "import {{{}}} from \"@surface/live\";\n{own}export const mount=live([\n  {body}\n]);\n",
+    uses.into_iter().collect::<Vec<_>>().join(",")
+  )
 }
 
 fn does(act: &Act, blank: Option<&Value>, js: &mut Js<'_>) -> String {
-    let (f, given) = match act {
-        Act::Set(l, r) => return format!("{}={}", js.of(l), js.of(r)),
-        Act::Own(f, v) => return format!("${f}({})", v.iter().map(|e| js.of(e)).collect::<Vec<_>>().join(",")),
-        Act::Push(l) => ("add", format!("{},{}", js.of(l), blank.map_or("\"\"".into(), Value::to_string))),
-        Act::Remove(l, i) => ("drop", format!("{},{}", js.of(l), js.of(i))),
-        Act::Move(l, i, n) => ("move", format!("{},{},{n}", js.of(l), js.of(i))),
-    };
-    js.uses.insert(f);
-    format!("{f}({given})")
+  let (f, given) = match act {
+    Act::Set(l, r) => return format!("{}={}", js.of(l), js.of(r)),
+    Act::Own(f, v) => return format!("${f}({})", v.iter().map(|e| js.of(e)).collect::<Vec<_>>().join(",")),
+    Act::Push(l) => ("add", format!("{},{}", js.of(l), blank.map_or("\"\"".into(), Value::to_string))),
+    Act::Remove(l, i) => ("drop", format!("{},{}", js.of(l), js.of(i))),
+    Act::Move(l, i, n) => ("move", format!("{},{},{n}", js.of(l), js.of(i))),
+  };
+  js.uses.insert(f);
+  format!("{f}({given})")
 }
 
 pub fn types(p: &Plan) -> String {
-    let mut seen = BTreeSet::new();
-    let mut o = String::new();
-    for (_, t) in &p.live {
-        decl(t, &mut seen, &mut o)
-    }
-    o
+  let mut seen = BTreeSet::new();
+  let mut o = String::new();
+  for (_, t) in &p.live {
+    decl(t, &mut seen, &mut o)
+  }
+  o
 }
 fn ts(t: &Ty) -> String {
-    match t {
-        Ty::Str | Ty::View => "string".into(),
-        Ty::Wrong => "Record<string, string>".into(),
-        Ty::Int => "number".into(),
-        Ty::Bool => "boolean".into(),
-        Ty::Moment => "number".into(),
-        Ty::Money => "{ minor: number; currency: string }".into(),
-        Ty::List(t) => format!("{}[]", ts(t)),
-        Ty::Enum(n, _) => n.clone(),
-        Ty::Struct(s) => s.name.clone(),
-    }
+  match t {
+    Ty::Str | Ty::View => "string".into(),
+    Ty::Wrong => "Record<string, string>".into(),
+    Ty::Int => "number".into(),
+    Ty::Bool => "boolean".into(),
+    Ty::Moment => "number".into(),
+    Ty::Money => "{ minor: number; currency: string }".into(),
+    Ty::List(t) => format!("{}[]", ts(t)),
+    Ty::Enum(n, _) => n.clone(),
+    Ty::Struct(s) => s.name.clone(),
+  }
 }
 fn decl(t: &Ty, seen: &mut BTreeSet<String>, o: &mut String) {
-    match t {
-        Ty::List(t) => decl(t, seen, o),
-        Ty::Enum(n, v) => {
-            if seen.insert(n.clone()) {
-                o.push_str(&format!("export type {n} = {};\n", v.iter().map(|x| quote(x)).collect::<Vec<_>>().join(" | ")))
-            }
-        }
-        Ty::Struct(Shape { name, fields, .. }) if seen.insert(name.clone()) => {
-            o.push_str(&format!(
-                "export type {name} = {{\n{}}};\n",
-                fields.iter().map(|(n, t)| format!("  {n}: {};\n", ts(t))).collect::<String>()
-            ));
-            fields.iter().for_each(|f| decl(&f.1, seen, o));
-        }
-        _ => {}
+  match t {
+    Ty::List(t) => decl(t, seen, o),
+    Ty::Enum(n, v) => {
+      if seen.insert(n.clone()) {
+        o.push_str(&format!("export type {n} = {};\n", v.iter().map(|x| quote(x)).collect::<Vec<_>>().join(" | ")))
+      }
     }
+    Ty::Struct(Shape { name, fields, .. }) if seen.insert(name.clone()) => {
+      o.push_str(&format!(
+        "export type {name} = {{\n{}}};\n",
+        fields.iter().map(|(n, t)| format!("  {n}: {};\n", ts(t))).collect::<String>()
+      ));
+      fields.iter().for_each(|f| decl(&f.1, seen, o));
+    }
+    _ => {}
+  }
 }

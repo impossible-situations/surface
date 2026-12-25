@@ -10,63 +10,63 @@ pub struct Remembers(BTreeMap<String, Vec<String>>);
 const TAKEN: [&str; 5] = ["build", "dev", "from", "holds", "kind"];
 
 impl TryFrom<BTreeMap<String, Vec<String>>> for Remembers {
-    type Error = String;
-    fn try_from(all: BTreeMap<String, Vec<String>>) -> Result<Remembers, String> {
-        let plain = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
-        for (name, values) in &all {
-            if TAKEN.contains(&&**name) {
-                return Err(format!("remembers: `data-{name}` is the framework's own, so call it something else"));
-            }
-            if let Some(odd) = [name].into_iter().chain(values).find(|s| !plain(s)) {
-                return Err(format!("remembers: `{odd}` may hold only small letters, digits and `-`"));
-            }
-        }
-        Ok(Remembers(all))
+  type Error = String;
+  fn try_from(all: BTreeMap<String, Vec<String>>) -> Result<Remembers, String> {
+    let plain = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    for (name, values) in &all {
+      if TAKEN.contains(&&**name) {
+        return Err(format!("remembers: `data-{name}` is the framework's own, so call it something else"));
+      }
+      if let Some(odd) = [name].into_iter().chain(values).find(|s| !plain(s)) {
+        return Err(format!("remembers: `{odd}` may hold only small letters, digits and `-`"));
+      }
     }
+    Ok(Remembers(all))
+  }
 }
 
 impl Remembers {
-    pub fn attrs(&self, h: &HeaderMap) -> impl Iterator<Item = (&str, &str)> {
-        self.0.iter().filter_map(|(name, values)| Some((&**name, &**values.iter().find(|v| *v == cookie(h, name))?)))
+  pub fn attrs(&self, h: &HeaderMap) -> impl Iterator<Item = (&str, &str)> {
+    self.0.iter().filter_map(|(name, values)| Some((&**name, &**values.iter().find(|v| *v == cookie(h, name))?)))
+  }
+  pub fn script(&self) -> Option<(String, String)> {
+    if self.0.is_empty() {
+      return None;
     }
-    pub fn script(&self) -> Option<(String, String)> {
-        if self.0.is_empty() {
-            return None;
-        }
-        let all = serde_json::to_string(&self.0).expect("names and values are plain text");
-        let script = format!(
-            "for(const[n,v]of Object.entries({all})){{const c=document.cookie.split(\"; \").find(c=>c.startsWith(n+\"=\"))?.slice(n.length+1);v.includes(c)&&document.documentElement.setAttribute(\"data-\"+n,c)}}"
-        );
-        let hash = seal(&script);
-        Some((script, hash))
-    }
+    let all = serde_json::to_string(&self.0).expect("names and values are plain text");
+    let script = format!(
+      "for(const[n,v]of Object.entries({all})){{const c=document.cookie.split(\"; \").find(c=>c.startsWith(n+\"=\"))?.slice(n.length+1);v.includes(c)&&document.documentElement.setAttribute(\"data-\"+n,c)}}"
+    );
+    let hash = seal(&script);
+    Some((script, hash))
+  }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+  use super::*;
 
-    fn read(json: &str) -> Result<Remembers, serde_json::Error> {
-        serde_json::from_str(json)
-    }
+  fn read(json: &str) -> Result<Remembers, serde_json::Error> {
+    serde_json::from_str(json)
+  }
 
-    #[test]
-    fn only_a_listed_value_is_shown() {
-        let r = read(r#"{"scheme":["light","dark"]}"#).unwrap();
-        let shown = |c: &str| {
-            let mut h = HeaderMap::new();
-            h.insert("cookie", c.parse().unwrap());
-            r.attrs(&h).map(|(n, v)| format!("{n}={v}")).collect::<String>()
-        };
-        assert_eq!(shown("a=b; scheme=dark"), "scheme=dark");
-        assert_eq!(shown("scheme=\"><script>"), "");
-        assert_eq!(shown("myscheme=dark"), "");
-    }
+  #[test]
+  fn only_a_listed_value_is_shown() {
+    let r = read(r#"{"scheme":["light","dark"]}"#).unwrap();
+    let shown = |c: &str| {
+      let mut h = HeaderMap::new();
+      h.insert("cookie", c.parse().unwrap());
+      r.attrs(&h).map(|(n, v)| format!("{n}={v}")).collect::<String>()
+    };
+    assert_eq!(shown("a=b; scheme=dark"), "scheme=dark");
+    assert_eq!(shown("scheme=\"><script>"), "");
+    assert_eq!(shown("myscheme=dark"), "");
+  }
 
-    #[test]
-    fn a_name_or_value_that_could_leave_its_attribute_is_refused() {
-        for bad in [r#"{"build":["a"]}"#, r#"{"a b":["a"]}"#, r#"{"scheme":["</script>"]}"#, r#"{"scheme":[""]}"#] {
-            assert!(read(bad).is_err(), "{bad}");
-        }
+  #[test]
+  fn a_name_or_value_that_could_leave_its_attribute_is_refused() {
+    for bad in [r#"{"build":["a"]}"#, r#"{"a b":["a"]}"#, r#"{"scheme":["</script>"]}"#, r#"{"scheme":[""]}"#] {
+      assert!(read(bad).is_err(), "{bad}");
     }
+  }
 }

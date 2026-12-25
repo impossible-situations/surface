@@ -19,7 +19,12 @@ const FIRST: Record<string, number> = { sunday: 0, monday: 1, saturday: 6 };
 island("ui-date-range", (host, parts, signal) => {
   const lang = document.documentElement.lang || undefined;
   const say = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(lang, { timeZone: "UTC", ...options });
-  const [named, whole, short, long] = [say({ month: "long", year: "numeric" }), say({ dateStyle: "full" }), say({ weekday: "narrow" }), say({ weekday: "long" })];
+  const [named, whole, short, long] = [
+    say({ month: "long", year: "numeric" }),
+    say({ dateStyle: "full" }),
+    say({ weekday: "narrow" }),
+    say({ weekday: "long" }),
+  ];
   const field = (which: string) => document.getElementById(`${host.dataset.for}-${which}`) as HTMLInputElement;
   const ends = () => [read(field("start").value), read(field("end").value)] as const;
   const now = new Date();
@@ -81,7 +86,8 @@ island("ui-date-range", (host, parts, signal) => {
     field("end").value = text(to);
     known = ends().join();
     draw();
-    for (const which of ["start", "end"]) for (const type of ["input", "change"]) field(which).dispatchEvent(new Event(type, { bubbles: true }));
+    for (const which of ["start", "end"])
+      for (const type of ["input", "change"]) field(which).dispatchEvent(new Event(type, { bubbles: true }));
   };
   const hit = (event: Event) => read((event.target as Element).closest<HTMLButtonElement>("button[value]")?.value ?? "");
   const hear = (type: string, run: (event: any) => void, on: EventTarget = parts.days) => on.addEventListener(type, run, { signal });
@@ -102,7 +108,16 @@ island("ui-date-range", (host, parts, signal) => {
       draw();
     } else {
       const across = along(host, event.key);
-      const to = { ArrowLeft: day + across, ArrowRight: day + across, ArrowUp: day - 7, ArrowDown: day + 7, Home: day - week(day), End: day - week(day) + 6, PageUp: month(day, event.shiftKey ? -12 : -1), PageDown: month(day, event.shiftKey ? 12 : 1) }[event.key];
+      const to = {
+        ArrowLeft: day + across,
+        ArrowRight: day + across,
+        ArrowUp: day - 7,
+        ArrowDown: day + 7,
+        Home: day - week(day),
+        End: day - week(day) + 6,
+        PageUp: month(day, event.shiftKey ? -12 : -1),
+        PageDown: month(day, event.shiftKey ? 12 : 1),
+      }[event.key];
       if (to === undefined) return;
       go(to);
     }

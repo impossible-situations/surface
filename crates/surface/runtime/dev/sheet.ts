@@ -40,7 +40,11 @@ const look = async (row: Element, page: string, width: number) => {
       fn();
     };
     frame.addEventListener("load", end(done), { once: true });
-    frame.addEventListener("error", end(() => fail(Error(`failed loading ${page}`))), { once: true });
+    frame.addEventListener(
+      "error",
+      end(() => fail(Error(`failed loading ${page}`))),
+      { once: true },
+    );
   });
   box.append(frame);
   let found: Flaw[];

@@ -1,20 +1,20 @@
 use futures_util::{future::poll_fn, pin_mut};
 use std::{
-    sync::{
-        Arc,
-        atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering::Relaxed},
-    },
-    time::Duration,
+  sync::{
+    Arc,
+    atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering::Relaxed},
+  },
+  time::Duration,
 };
 use surface::changes::{Batch, Published, Source, Told};
 use tokio::{
-    sync::{Mutex, Notify},
-    time::{Instant, sleep_until, timeout, timeout_at},
+  sync::{Mutex, Notify},
+  time::{Instant, sleep_until, timeout, timeout_at},
 };
 pub use tokio_postgres::NoTls;
 use tokio_postgres::{
-    AsyncMessage, Client, Config, Error, Socket, Statement,
-    tls::{MakeTlsConnect, TlsConnect},
+  AsyncMessage, Client, Config, Error, Socket, Statement,
+  tls::{MakeTlsConnect, TlsConnect},
 };
 
 pub const SCHEMA: &str = include_str!("schema.sql");
@@ -36,163 +36,163 @@ const GATHER: Duration = Duration::from_millis(2);
 const ANSWER: Duration = Duration::from_secs(3);
 
 struct Line {
-    client: Client,
-    bell: Arc<Notify>,
-    next: Statement,
+  client: Client,
+  bell: Arc<Notify>,
+  next: Statement,
 }
 
 pub struct Postgres<T = NoTls> {
-    config: Config,
-    tls: T,
-    line: Mutex<Option<Arc<Line>>>,
-    ring_want: AtomicU64,
-    ring_sent: AtomicU64,
-    held: AtomicBool,
-    publish_out_of_band: bool,
+  config: Config,
+  tls: T,
+  line: Mutex<Option<Arc<Line>>>,
+  ring_want: AtomicU64,
+  ring_sent: AtomicU64,
+  held: AtomicBool,
+  publish_out_of_band: bool,
 }
 impl<T: MakeTlsConnect<Socket, Stream: Send, TlsConnect: Send + TlsConnect<Socket, Future: Send>> + Clone + Send + Sync + 'static>
-    Postgres<T>
+  Postgres<T>
 {
-    pub fn new(url: &str, tls: T) -> Result<Postgres<T>, Error> {
-        let mut config: Config = url.parse()?;
-        config.connect_timeout(Duration::from_secs(5));
-        config.keepalives(true);
-        Ok(Postgres::from_config(config, tls))
+  pub fn new(url: &str, tls: T) -> Result<Postgres<T>, Error> {
+    let mut config: Config = url.parse()?;
+    config.connect_timeout(Duration::from_secs(5));
+    config.keepalives(true);
+    Ok(Postgres::from_config(config, tls))
+  }
+  pub fn from_config(config: Config, tls: T) -> Postgres<T> {
+    Postgres {
+      config,
+      tls,
+      line: Mutex::new(None),
+      ring_want: AtomicU64::new(0),
+      ring_sent: AtomicU64::new(0),
+      held: AtomicBool::new(false),
+      publish_out_of_band: false,
     }
-    pub fn from_config(config: Config, tls: T) -> Postgres<T> {
-        Postgres {
-            config,
-            tls,
-            line: Mutex::new(None),
-            ring_want: AtomicU64::new(0),
-            ring_sent: AtomicU64::new(0),
-            held: AtomicBool::new(false),
-            publish_out_of_band: false,
-        }
-    }
-    pub fn publish_on_changed(mut self, enabled: bool) -> Postgres<T> {
-        self.publish_out_of_band = enabled;
-        self
-    }
+  }
+  pub fn publish_on_changed(mut self, enabled: bool) -> Postgres<T> {
+    self.publish_out_of_band = enabled;
+    self
+  }
 
-    async fn line(&self) -> Result<Arc<Line>, Error> {
-        let mut line = self.line.lock().await;
-        if let Some(l) = line.as_ref().filter(|l| !l.client.is_closed()) {
-            return Ok(l.clone());
-        }
-        let (client, on) = self.config.connect(self.tls.clone()).await?;
-        let bell = Arc::new(Notify::new());
-        let (rung, own) = (bell.clone(), Arc::new(AtomicI32::new(0)));
-        let mine = own.clone();
-        tokio::spawn(async move {
-            pin_mut!(on);
-            loop {
-                match poll_fn(|cx| on.poll_message(cx)).await {
-                    Some(Ok(AsyncMessage::Notification(n))) if n.process_id() != mine.load(Relaxed) => rung.notify_one(),
-                    Some(Ok(_)) => {}
-                    Some(Err(e)) => {
-                        eprintln!("postgres change listener closed: {e}");
-                        break;
-                    }
-                    None => break,
-                }
-            }
-            rung.notify_one();
-        });
-        own.store(client.query_one("select pg_backend_pid()", &[]).await?.get(0), Relaxed);
-        client.batch_execute(RESEED).await?;
-        client.batch_execute("listen surface_changes").await?;
-        let l = Arc::new(Line { next: client.prepare(NEXT).await?, client, bell });
-        *line = Some(l.clone());
-        Ok(l)
+  async fn line(&self) -> Result<Arc<Line>, Error> {
+    let mut line = self.line.lock().await;
+    if let Some(l) = line.as_ref().filter(|l| !l.client.is_closed()) {
+      return Ok(l.clone());
     }
+    let (client, on) = self.config.connect(self.tls.clone()).await?;
+    let bell = Arc::new(Notify::new());
+    let (rung, own) = (bell.clone(), Arc::new(AtomicI32::new(0)));
+    let mine = own.clone();
+    tokio::spawn(async move {
+      pin_mut!(on);
+      loop {
+        match poll_fn(|cx| on.poll_message(cx)).await {
+          Some(Ok(AsyncMessage::Notification(n))) if n.process_id() != mine.load(Relaxed) => rung.notify_one(),
+          Some(Ok(_)) => {}
+          Some(Err(e)) => {
+            eprintln!("postgres change listener closed: {e}");
+            break;
+          }
+          None => break,
+        }
+      }
+      rung.notify_one();
+    });
+    own.store(client.query_one("select pg_backend_pid()", &[]).await?.get(0), Relaxed);
+    client.batch_execute(RESEED).await?;
+    client.batch_execute("listen surface_changes").await?;
+    let l = Arc::new(Line { next: client.prepare(NEXT).await?, client, bell });
+    *line = Some(l.clone());
+    Ok(l)
+  }
 
-    async fn answer<R>(&self, l: &Arc<Line>, asked: impl Future<Output = Result<R, String>>) -> Result<R, String> {
-        let answer = timeout(ANSWER, asked).await.unwrap_or_else(|_| Err("postgres did not answer".into()));
-        if answer.is_err() {
-            let mut line = self.line.lock().await;
-            if line.as_ref().is_some_and(|x| Arc::ptr_eq(x, l)) {
-                *line = None;
-            }
-        }
-        answer
+  async fn answer<R>(&self, l: &Arc<Line>, asked: impl Future<Output = Result<R, String>>) -> Result<R, String> {
+    let answer = timeout(ANSWER, asked).await.unwrap_or_else(|_| Err("postgres did not answer".into()));
+    if answer.is_err() {
+      let mut line = self.line.lock().await;
+      if line.as_ref().is_some_and(|x| Arc::ptr_eq(x, l)) {
+        *line = None;
+      }
     }
+    answer
+  }
 
-    pub async fn tell(&self, topics: &[String]) -> Result<(), String> {
-        if topics.is_empty() {
-            return Ok(());
-        }
-        let l = self.line().await.map_err(err_text)?;
-        let told = async { l.client.execute("select surface_changed(variadic $1::text[])", &[&topics]).await.map_err(err_text) };
-        self.answer(&l, told).await.map(|_| ())
+  pub async fn tell(&self, topics: &[String]) -> Result<(), String> {
+    if topics.is_empty() {
+      return Ok(());
     }
+    let l = self.line().await.map_err(err_text)?;
+    let told = async { l.client.execute("select surface_changed(variadic $1::text[])", &[&topics]).await.map_err(err_text) };
+    self.answer(&l, told).await.map(|_| ())
+  }
 
-    async fn after(&self, l: &Line, order: u64, at: u64) -> Result<Batch, String> {
-        let mut rows = l.client.query(&l.next, &[&(order as i64), &at.to_string()]).await.map_err(err_text)?;
-        if rows.is_empty() {
-            l.client.batch_execute(RESEED).await.map_err(err_text)?;
-            rows = l.client.query(&l.next, &[&(order as i64), &at.to_string()]).await.map_err(err_text)?;
-        }
-        let Some(first) = rows.first() else {
-            return Err("surface_epoch has no row; run surface_changes::postgres::SCHEMA".into());
-        };
-        let num = |i: usize| -> Result<u64, String> { first.get::<_, &str>(i).parse().map_err(|_| format!("invalid xid8 in column {i}")) };
-        self.held.store(first.get(6), Relaxed);
-        let mut topics = Vec::new();
-        for r in &rows {
-            if let (Some(topic), Some(xid_s)) = (r.get::<_, Option<&str>>(5), r.get::<_, Option<&str>>(4)) {
-                let xid = xid_s.parse().map_err(|_| format!("invalid change xid8 `{xid_s}`"))?;
-                topics.push((topic.to_string(), xid));
-            }
-        }
-        Ok(Batch { order: first.get::<_, i64>(0) as u64, upto: num(1)?, head: num(2)?, from: num(3)?, topics })
+  async fn after(&self, l: &Line, order: u64, at: u64) -> Result<Batch, String> {
+    let mut rows = l.client.query(&l.next, &[&(order as i64), &at.to_string()]).await.map_err(err_text)?;
+    if rows.is_empty() {
+      l.client.batch_execute(RESEED).await.map_err(err_text)?;
+      rows = l.client.query(&l.next, &[&(order as i64), &at.to_string()]).await.map_err(err_text)?;
     }
+    let Some(first) = rows.first() else {
+      return Err("surface_epoch has no row; run surface_changes::postgres::SCHEMA".into());
+    };
+    let num = |i: usize| -> Result<u64, String> { first.get::<_, &str>(i).parse().map_err(|_| format!("invalid xid8 in column {i}")) };
+    self.held.store(first.get(6), Relaxed);
+    let mut topics = Vec::new();
+    for r in &rows {
+      if let (Some(topic), Some(xid_s)) = (r.get::<_, Option<&str>>(5), r.get::<_, Option<&str>>(4)) {
+        let xid = xid_s.parse().map_err(|_| format!("invalid change xid8 `{xid_s}`"))?;
+        topics.push((topic.to_string(), xid));
+      }
+    }
+    Ok(Batch { order: first.get::<_, i64>(0) as u64, upto: num(1)?, head: num(2)?, from: num(3)?, topics })
+  }
 
-    async fn wait(&self, order: u64, at: u64, wait: Duration) -> Result<Batch, String> {
-        let l = self.line().await.map_err(err_text)?;
-        let until = Instant::now() + wait;
-        loop {
-            let b = self
-                .answer(&l, async {
-                    let want = self.ring_want.load(Relaxed);
-                    if want > self.ring_sent.load(Relaxed) {
-                        l.client.execute("select pg_notify('surface_changes', '')", &[]).await.map_err(err_text)?;
-                        self.ring_sent.fetch_max(want, Relaxed);
-                    }
-                    self.after(&l, order, at).await
-                })
-                .await?;
-            if b.order != order || !b.topics.is_empty() || Instant::now() >= until {
-                return Ok(b);
-            }
-            let next = if self.held.load(Relaxed) { until.min(Instant::now() + SOON) } else { until };
-            if timeout_at(next, l.bell.notified()).await.is_ok() {
-                sleep_until(Instant::now() + GATHER).await;
-            }
-        }
+  async fn wait(&self, order: u64, at: u64, wait: Duration) -> Result<Batch, String> {
+    let l = self.line().await.map_err(err_text)?;
+    let until = Instant::now() + wait;
+    loop {
+      let b = self
+        .answer(&l, async {
+          let want = self.ring_want.load(Relaxed);
+          if want > self.ring_sent.load(Relaxed) {
+            l.client.execute("select pg_notify('surface_changes', '')", &[]).await.map_err(err_text)?;
+            self.ring_sent.fetch_max(want, Relaxed);
+          }
+          self.after(&l, order, at).await
+        })
+        .await?;
+      if b.order != order || !b.topics.is_empty() || b.from > at || Instant::now() >= until {
+        return Ok(b);
+      }
+      let next = if self.held.load(Relaxed) { until.min(Instant::now() + SOON) } else { until };
+      if timeout_at(next, l.bell.notified()).await.is_ok() {
+        sleep_until(Instant::now() + GATHER).await;
+      }
     }
+  }
 }
 
 impl Postgres<NoTls> {
-    pub fn connect_no_tls(url: &str) -> Result<Postgres<NoTls>, Error> {
-        Postgres::new(url, NoTls)
-    }
+  pub fn connect_no_tls(url: &str) -> Result<Postgres<NoTls>, Error> {
+    Postgres::new(url, NoTls)
+  }
 }
 
 fn err_text(e: Error) -> String {
-    std::error::Error::source(&e).map_or_else(|| e.to_string(), |s| format!("{e}: {s}"))
+  std::error::Error::source(&e).map_or_else(|| e.to_string(), |s| format!("{e}: {s}"))
 }
 
 impl<T: MakeTlsConnect<Socket, Stream: Send, TlsConnect: Send + TlsConnect<Socket, Future: Send>> + Clone + Send + Sync + 'static> Source
-    for Postgres<T>
+  for Postgres<T>
 {
-    fn next(&self, order: u64, at: u64, wait: Duration) -> Told<'_> {
-        Box::pin(async move { self.wait(order, at, wait).await })
-    }
-    fn publish<'a>(&'a self, topics: &'a [String]) -> Published<'a> {
-        Box::pin(async move { if self.publish_out_of_band { self.tell(topics).await } else { Ok(()) } })
-    }
-    fn ring(&self) {
-        self.ring_want.fetch_add(1, Relaxed);
-    }
+  fn next(&self, order: u64, at: u64, wait: Duration) -> Told<'_> {
+    Box::pin(async move { self.wait(order, at, wait).await })
+  }
+  fn publish<'a>(&'a self, topics: &'a [String]) -> Published<'a> {
+    Box::pin(async move { if self.publish_out_of_band { self.tell(topics).await } else { Ok(()) } })
+  }
+  fn ring(&self) {
+    self.ring_want.fetch_add(1, Relaxed);
+  }
 }

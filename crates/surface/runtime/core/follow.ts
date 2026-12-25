@@ -1,4 +1,4 @@
-import { hear, holding, unpressed } from "@surface/patch";
+import { hear, here, holding, unpressed } from "@surface/patch";
 import { watchBuild } from "./shared/sse.ts";
 
 export const mount = (el: HTMLElement) => {
@@ -9,7 +9,6 @@ export const mount = (el: HTMLElement) => {
   let due = "";
   let tries = 0;
   let soon: ReturnType<typeof setTimeout> | undefined;
-  const here = () => location.pathname + location.search;
   const keys = () =>
     (holding()["surface-holds"] ?? "")
       .split(",")

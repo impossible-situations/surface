@@ -32,7 +32,13 @@ island("byte-log", (host, parts, signal) => {
       const now = row(why);
       const bytes = entry.transferSize && entry.encodedBodySize;
       if (search.includes("_format")) now.pages.add(pathname);
-      else now.files.add(pathname.split("/").pop()!.replace(/(\.[0-9a-f]{12})?\.js$/, ""));
+      else
+        now.files.add(
+          pathname
+            .split("/")
+            .pop()!
+            .replace(/(\.[0-9a-f]{12})?\.js$/, ""),
+        );
       now.bytes += bytes;
       total += bytes;
       show(why);

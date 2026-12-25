@@ -9,298 +9,298 @@ TOUR = [json.loads(f.read_text()) for f in sorted((ROOT / "apps/site/tour").glob
 
 
 class Visit(App):
-    def person(self, path, **options):
-        page = self.watched(**options)
-        page.goto(path)
-        return page
+  def person(self, path, **options):
+    page = self.watched(**options)
+    page.goto(path)
+    return page
 
 
 def dock(site):
-    person = site.person
-    q = person("/")
-    q.wait_for_function("()=>document.querySelector('[data-part=weight]')?.textContent.includes('kB')")
+  person = site.person
+  q = person("/")
+  q.wait_for_function("()=>document.querySelector('[data-part=weight]')?.textContent.includes('kB')")
 
-    def log():
-        return q.locator('[aria-label="Fetched since you arrived"] li[data-came]').all_inner_texts()
+  def log():
+    return q.locator('[aria-label="Fetched since you arrived"] li[data-came]').all_inner_texts()
 
-    q.click("text=Unfold this")
-    q.wait_for_timeout(450)
-    fold = log()
-    q.click("text=Open a menu")
-    q.wait_for_selector("[data-for=menu][data-came]")
-    said = log()
-    check(
-        "the list shows what a menu fetched, and a fold fetched nothing",
-        len(fold) == 1 and "0 B" in fold[0] and "ui-menu" in said[0] and "0 B" in said[1],
-        str((fold, said)),
-    )
-    q.keyboard.press("Escape")
-    asked = []
-    q.on("request", lambda r: asked.append(r.url.replace(site.url(), "")))
-    for _ in range(3):
-        for to in ("main >> text=How it works", "#sites li a >> nth=0"):
-            q.hover(to)
-            q.wait_for_timeout(250)
-    pages = [a for a in asked if "_format=patch" in a]
-    check("a link pointed at again and again is asked for once", len(pages) == len(set(pages)) > 1, str(pages))
-    q.click("main nav >> text=Measures")
-    q.wait_for_url("**/measures")
-    q.click("text=Draw it 1,000 times")
-    q.wait_for_selector("#drawn >> text=pages a second", timeout=20000)
-    check("the server draws a page a thousand times and says how long it took", True)
-    q.goto("/")
-    spots = [q.locator(f"main nav >> text={x}").bounding_box() for x in ("Measures", "Framework")]
-    for s in spots:
-        q.mouse.move(s["x"] + 5, s["y"] + 5)
-        q.wait_for_timeout(300)
-    q.mouse.click(s["x"] + 5, s["y"] + 5)
-    q.wait_for_url("**/framework")
-    q.mouse.click(spots[0]["x"] + 5, spots[0]["y"] + 5)
-    q.wait_for_timeout(700)
-    check("a press straight after a move is not lost", q.url.endswith("/measures"), q.url)
-    q.click("[popovertarget=dock-sites]")
-    q.click("#dock-sites >> text=Workshop")
-    q.wait_for_load_state()
-    check("the bar moves between sites", q.url.startswith(site.url() + next(t["href"] for t in TOUR if t["site"] == "workshop")), q.url)
-    q.wait_for_selector("#dock-sites:popover-open")
-    check("it is still open there", True)
-    q.goto("/jobs")
-    q.click("[popovertarget=dock-about]")
-    q.wait_for_selector("#dock-notes nav a")
-    q.evaluate("window.shut=0,document.getElementById('dock-about').addEventListener('toggle',e=>{if(e.newState=='closed')window.shut++})")
-    q.click("#dock-notes nav a >> nth=1")
-    q.wait_for_url("**/jobs/j1")
-    q.wait_for_selector('#dock-notes nav a[aria-current=page] >> text="Job"')
-    check(
-        "and never shuts while the page behind it changes",
-        q.evaluate("window.shut") == 0 and q.locator("#dock-about:popover-open").count() == 1,
-    )
+  q.click("text=Unfold this")
+  q.wait_for_timeout(450)
+  fold = log()
+  q.click("text=Open a menu")
+  q.wait_for_selector("[data-for=menu][data-came]")
+  said = log()
+  check(
+    "the list shows what a menu fetched, and a fold fetched nothing",
+    len(fold) == 1 and "0 B" in fold[0] and "ui-menu" in said[0] and "0 B" in said[1],
+    str((fold, said)),
+  )
+  q.keyboard.press("Escape")
+  asked = []
+  q.on("request", lambda r: asked.append(r.url.replace(site.url(), "")))
+  for _ in range(3):
+    for to in ("main >> text=How it works", "#sites li a >> nth=0"):
+      q.hover(to)
+      q.wait_for_timeout(250)
+  pages = [a for a in asked if "_format=patch" in a]
+  check("a link pointed at again and again is asked for once", len(pages) == len(set(pages)) > 1, str(pages))
+  q.click("main nav >> text=Measures")
+  q.wait_for_url("**/measures")
+  q.click("text=Draw it 1,000 times")
+  q.wait_for_selector("#drawn >> text=pages a second", timeout=20000)
+  check("the server draws a page a thousand times and says how long it took", True)
+  q.goto("/")
+  spots = [q.locator(f"main nav >> text={x}").bounding_box() for x in ("Measures", "Framework")]
+  for s in spots:
+    q.mouse.move(s["x"] + 5, s["y"] + 5)
+    q.wait_for_timeout(300)
+  q.mouse.click(s["x"] + 5, s["y"] + 5)
+  q.wait_for_url("**/framework")
+  q.mouse.click(spots[0]["x"] + 5, spots[0]["y"] + 5)
+  q.wait_for_timeout(700)
+  check("a press straight after a move is not lost", q.url.endswith("/measures"), q.url)
+  q.click("[popovertarget=dock-sites]")
+  q.click("#dock-sites >> text=Workshop")
+  q.wait_for_load_state()
+  check("the bar moves between sites", q.url.startswith(site.url() + next(t["href"] for t in TOUR if t["site"] == "workshop")), q.url)
+  q.wait_for_selector("#dock-sites:popover-open")
+  check("it is still open there", True)
+  q.goto("/jobs")
+  q.click("[popovertarget=dock-about]")
+  q.wait_for_selector("#dock-notes nav a")
+  q.evaluate("window.shut=0,document.getElementById('dock-about').addEventListener('toggle',e=>{if(e.newState=='closed')window.shut++})")
+  q.click("#dock-notes nav a >> nth=1")
+  q.wait_for_url("**/jobs/j1")
+  q.wait_for_selector('#dock-notes nav a[aria-current=page] >> text="Job"')
+  check(
+    "and never shuts while the page behind it changes",
+    q.evaluate("window.shut") == 0 and q.locator("#dock-about:popover-open").count() == 1,
+  )
 
 
 def tour(site):
-    person = site.person
-    r = person("/")
-    lost, mute, silent, wide = [], [], [], []
-    for t in TOUR:
-        for s in t["stops"]:
-            path = s.get("href") or s["path"]
-            answer = r.goto(path)
-            if answer.status != 200:
-                lost.append(f"{path} {answer.status}")
-                continue
-            s["notes"] or mute.append(s["path"])
-            if not r.locator("site-dock").count():
-                silent.append(f"{r.url} has no bar")
-                continue
-            r.click("[popovertarget=dock-about]")
-            try:
-                r.wait_for_selector(f"#dock-notes >> text={s['name']}", timeout=4000)
-            except TimedOut:
-                silent.append(f"{r.url.replace(site.url(), '')} says {r.inner_text('#dock-notes')[:60]}")
-            r.evaluate("document.getElementById('dock-about').hidePopover()")
-            over = r.evaluate("document.documentElement.scrollWidth-innerWidth")
-            over > 0 and wide.append((path, over))
-    check("every page the tour names can be reached", not lost, str(lost))
-    check("each has its own notes", not silent and not mute, str((silent, mute)))
-    check("none is wider than its screen", not wide, str(wide))
-    check(
-        "no other site may put these in a frame",
-        "frame-ancestors 'none'" in r.request.get("/measures").headers["content-security-policy"],
-    )
-    m = person("/jobs", viewport={"width": 390, "height": 800})
-    m.click("[popovertarget=dock-sites]")
-    m.click("#dock-sites >> text=Storefront")
-    m.wait_for_url("**/shop/canal")
-    m.wait_for_selector("site-dock")
-    m.wait_for_timeout(600)
-    check("on a phone, where it would cover the page, it closes", m.locator("#dock-sites:popover-open").count() == 0)
+  person = site.person
+  r = person("/")
+  lost, mute, silent, wide = [], [], [], []
+  for t in TOUR:
+    for s in t["stops"]:
+      path = s.get("href") or s["path"]
+      answer = r.goto(path)
+      if answer.status != 200:
+        lost.append(f"{path} {answer.status}")
+        continue
+      s["notes"] or mute.append(s["path"])
+      if not r.locator("site-dock").count():
+        silent.append(f"{r.url} has no bar")
+        continue
+      r.click("[popovertarget=dock-about]")
+      try:
+        r.wait_for_selector(f"#dock-notes >> text={s['name']}", timeout=4000)
+      except TimedOut:
+        silent.append(f"{r.url.replace(site.url(), '')} says {r.inner_text('#dock-notes')[:60]}")
+      r.evaluate("document.getElementById('dock-about').hidePopover()")
+      over = r.evaluate("document.documentElement.scrollWidth-innerWidth")
+      over > 0 and wide.append((path, over))
+  check("every page the tour names can be reached", not lost, str(lost))
+  check("each has its own notes", not silent and not mute, str((silent, mute)))
+  check("none is wider than its screen", not wide, str(wide))
+  check(
+    "no other site may put these in a frame",
+    "frame-ancestors 'none'" in r.request.get("/measures").headers["content-security-policy"],
+  )
+  m = person("/jobs", viewport={"width": 390, "height": 800})
+  m.click("[popovertarget=dock-sites]")
+  m.click("#dock-sites >> text=Storefront")
+  m.wait_for_url("**/shop/canal")
+  m.wait_for_selector("site-dock")
+  m.wait_for_timeout(600)
+  check("on a phone, where it would cover the page, it closes", m.locator("#dock-sites:popover-open").count() == 0)
 
 
 def looks(site):
-    person = site.person
-    ground = "getComputedStyle(document.body).backgroundColor"
+  person = site.person
+  ground = "getComputedStyle(document.body).backgroundColor"
 
-    def lit(q):
-        return q.evaluate("getComputedStyle(document.documentElement).colorScheme")
+  def lit(q):
+    return q.evaluate("getComputedStyle(document.documentElement).colorScheme")
 
-    def chosen_over(device, other):
-        q = person("/start", color_scheme=device)
-        own = q.evaluate(ground)
-        q.click("[popovertarget=dock-look]")
-        q.wait_for_function("()=>document.querySelector('#dock-look').matches(':popover-open')")
-        q.check(f"#dock-look input[value={other}]")
-        q.wait_for_timeout(300)
-        check(f"on a {device} device, {other} can be chosen", lit(q) == other and q.evaluate(ground) != own, lit(q))
-        seen = []
-        q.route("**/assets/app.*.css", lambda r: (seen.append(q.evaluate('document.documentElement.dataset.scheme||""')), r.continue_()))
-        for path in ("/framework", "/jobs", "/shop", "/supper", "/kit"):
-            seen.clear()
-            q.goto(path)
-            check(f"{path} is {other} before its styles arrive", seen and set(seen) == {other} and lit(q) == other, str((seen, lit(q))))
-        q.unroute("**/assets/app.*.css")
-        q.click("[popovertarget=dock-look]")
-        q.check('#dock-look input[value=""]')
-        q.wait_for_timeout(200)
-        q.goto("/start")
-        check("and the device can decide again", q.evaluate(ground) == own and not q.evaluate("document.documentElement.dataset.scheme"))
+  def chosen_over(device, other):
+    q = person("/start", color_scheme=device)
+    own = q.evaluate(ground)
+    q.click("[popovertarget=dock-look]")
+    q.wait_for_function("()=>document.querySelector('#dock-look').matches(':popover-open')")
+    q.check(f"#dock-look input[value={other}]")
+    q.wait_for_timeout(300)
+    check(f"on a {device} device, {other} can be chosen", lit(q) == other and q.evaluate(ground) != own, lit(q))
+    seen = []
+    q.route("**/assets/app.*.css", lambda r: (seen.append(q.evaluate('document.documentElement.dataset.scheme||""')), r.continue_()))
+    for path in ("/framework", "/jobs", "/shop", "/supper", "/kit"):
+      seen.clear()
+      q.goto(path)
+      check(f"{path} is {other} before its styles arrive", seen and set(seen) == {other} and lit(q) == other, str((seen, lit(q))))
+    q.unroute("**/assets/app.*.css")
+    q.click("[popovertarget=dock-look]")
+    q.check('#dock-look input[value=""]')
+    q.wait_for_timeout(200)
+    q.goto("/start")
+    check("and the device can decide again", q.evaluate(ground) == own and not q.evaluate("document.documentElement.dataset.scheme"))
 
-    chosen_over("light", "dark")
-    chosen_over("dark", "light")
-    plain = [site.ask("/start", cookie=c).read().decode() for c in ("scheme=dark", "scheme=light")]
-    check("a page kept for everyone is the same whoever asks", plain[0] == plain[1] and "data-scheme=" not in plain[0])
+  chosen_over("light", "dark")
+  chosen_over("dark", "light")
+  plain = [site.ask("/start", cookie=c).read().decode() for c in ("scheme=dark", "scheme=light")]
+  check("a page kept for everyone is the same whoever asks", plain[0] == plain[1] and "data-scheme=" not in plain[0])
 
 
 def calendar(site):
-    q = site.person("/")
+  q = site.person("/")
 
-    def tall():
-        return q.evaluate("document.querySelector('ui-date-range').getBoundingClientRect().height")
+  def tall():
+    return q.evaluate("document.querySelector('ui-date-range').getBoundingClientRect().height")
 
-    q.wait_for_timeout(1000)
-    got = q.evaluate("performance.getEntriesByType('resource').some(e=>e.name.includes('/ui-date-range'))")
-    was = tall()
-    q.locator("ui-date-range").scroll_into_view_if_needed() if was else None
-    q.wait_for_selector("ui-date-range button[value]")
-    check("the calendar loads when it is scrolled to", not got)
-    check("and the page does not jump for it", abs(tall() - was) < 1, (was, tall()))
+  q.wait_for_timeout(1000)
+  got = q.evaluate("performance.getEntriesByType('resource').some(e=>e.name.includes('/ui-date-range'))")
+  was = tall()
+  q.locator("ui-date-range").scroll_into_view_if_needed() if was else None
+  q.wait_for_selector("ui-date-range button[value]")
+  check("the calendar loads when it is scrolled to", not got)
+  check("and the page does not jump for it", abs(tall() - was) < 1, (was, tall()))
 
 
 def editor(site):
-    person = site.person
-    q = person("/kit")
-    box = q.locator("textarea[name=source]")
-    good = box.input_value()
-    tried = q.locator("#tried")
-    check(
-        "the first example was checked before anyone came",
-        "Checked and drawn" not in tried.inner_text() and "The Tide Tables" in tried.inner_text(),
-        tried.inner_text(),
-    )
+  person = site.person
+  q = person("/kit")
+  box = q.locator("textarea[name=source]")
+  good = box.input_value()
+  tried = q.locator("#tried")
+  check(
+    "the first example was checked before anyone came",
+    "Checked and drawn" not in tried.inner_text() and "The Tide Tables" in tried.inner_text(),
+    tried.inner_text(),
+  )
 
-    def put(text):
-        box.fill(text)
+  def put(text):
+    box.fill(text)
 
-    put(good.replace('tone="good"', 'tone="purple"'))
-    q.wait_for_selector("#tried[data-wrong=true]")
-    check(
-        "a tone that is not there is refused, with its line",
-        "purple" in tried.inner_text() and "Line 4" in tried.inner_text(),
-        tried.inner_text(),
-    )
-    put(good.replace("The Tide Tables", "Snow Diaries"))
-    q.wait_for_selector("#tried h3 >> text=Snow Diaries")
-    check(
-        "a change that holds is checked and drawn",
-        tried.get_attribute("data-wrong") == "false" and "Checked and drawn" in tried.inner_text(),
-        tried.inner_text(),
-    )
-    tried.locator("text=Borrow").first.click()
-    q.wait_for_selector("#tried dialog[open]")
-    q.keyboard.press("Escape")
-    tried.locator("[aria-label=More]").click()
-    q.wait_for_function("()=>document.querySelector('#tried [name=copies]').value==='2'")
-    check("and what was drawn works", True)
-    check(
-        "it has its icons",
-        q.evaluate(
-            "async()=>{const u=[...document.querySelectorAll('#tried use')].map(x=>x.getAttribute('href'));const t=await(await fetch(u[0].split('#')[0])).text();return u.length>0&&u.every(x=>t.includes(`id=\"${x.split('#')[1]}\"`))}"
-        ),
-    )
-    put('<b onclick="x()">a</b><script>x()</script>')
-    q.wait_for_selector("#tried[data-wrong=true]")
-    check("a script is refused", "<script" not in q.evaluate("document.getElementById('tried').innerHTML"))
-    plain = person("/kit/chip", java_script_enabled=False)
-    plain.fill("textarea", '<Chip tone="purple">x</Chip>')
-    plain.evaluate("document.forms[0].submit()") if NAME == "firefox" else plain.click("noscript button")
-    plain.wait_for_selector("#tried[data-wrong=true]")
-    check(
-        "it checks with no script, and keeps what was typed",
-        "purple" in plain.inner_text("#tried") and "purple" in plain.input_value("textarea"),
-    )
+  put(good.replace('tone="good"', 'tone="purple"'))
+  q.wait_for_selector("#tried[data-wrong=true]")
+  check(
+    "a tone that is not there is refused, with its line",
+    "purple" in tried.inner_text() and "Line 4" in tried.inner_text(),
+    tried.inner_text(),
+  )
+  put(good.replace("The Tide Tables", "Snow Diaries"))
+  q.wait_for_selector("#tried h3 >> text=Snow Diaries")
+  check(
+    "a change that holds is checked and drawn",
+    tried.get_attribute("data-wrong") == "false" and "Checked and drawn" in tried.inner_text(),
+    tried.inner_text(),
+  )
+  tried.locator("text=Borrow").first.click()
+  q.wait_for_selector("#tried dialog[open]")
+  q.keyboard.press("Escape")
+  tried.locator("[aria-label=More]").click()
+  q.wait_for_function("()=>document.querySelector('#tried [name=copies]').value==='2'")
+  check("and what was drawn works", True)
+  check(
+    "it has its icons",
+    q.evaluate(
+      "async()=>{const u=[...document.querySelectorAll('#tried use')].map(x=>x.getAttribute('href'));const t=await(await fetch(u[0].split('#')[0])).text();return u.length>0&&u.every(x=>t.includes(`id=\"${x.split('#')[1]}\"`))}"
+    ),
+  )
+  put('<b onclick="x()">a</b><script>x()</script>')
+  q.wait_for_selector("#tried[data-wrong=true]")
+  check("a script is refused", "<script" not in q.evaluate("document.getElementById('tried').innerHTML"))
+  plain = person("/kit/chip", java_script_enabled=False)
+  plain.fill("textarea", '<Chip tone="purple">x</Chip>')
+  plain.evaluate("document.forms[0].submit()") if NAME == "firefox" else plain.click("noscript button")
+  plain.wait_for_selector("#tried[data-wrong=true]")
+  check(
+    "it checks with no script, and keeps what was typed",
+    "purple" in plain.inner_text("#tried") and "purple" in plain.input_value("textarea"),
+  )
 
 
 def guides(site):
-    person = site.person
-    q = person("/kit")
-    names = q.eval_on_selector_all("main dl a", 'a=>a.map(x=>x.getAttribute("href"))')
-    blank, over, lost, twice = [], [], [], []
-    r = person("/kit", viewport={"width": 390, "height": 800})
+  person = site.person
+  q = person("/kit")
+  names = q.eval_on_selector_all("main dl a", 'a=>a.map(x=>x.getAttribute("href"))')
+  blank, over, lost, twice = [], [], [], []
+  r = person("/kit", viewport={"width": 390, "height": 800})
 
-    def ids():
-        return r.eval_on_selector_all(
-            "main [id]", "a=>{const c={};a.forEach(x=>c[x.id]=(c[x.id]||0)+1);return Object.keys(c).filter(k=>c[k]>1)}"
-        )
+  def ids():
+    return r.eval_on_selector_all(
+      "main [id]", "a=>{const c={};a.forEach(x=>c[x.id]=(c[x.id]||0)+1);return Object.keys(c).filter(k=>c[k]>1)}"
+    )
 
-    for n in names:
-        if r.goto(n).status != 200:
-            lost.append(n)
-            continue
-        shown = r.evaluate(
-            "(document.querySelector('#tried .shown,#tried > div')||document.querySelector('iframe'))?.getBoundingClientRect().height||0"
-        )
-        shown > 8 or blank.append((n, shown))
-        wide = r.evaluate("document.documentElement.scrollWidth-innerWidth")
-        wide > 0 and over.append((n, wide))
-        ids() and twice.append((n, ids()))
-        text = r.request.get(f"{n}?_format=md")
-        (text.ok and "Use it for" in text.text() and "## Takes" in text.text()) or lost.append(n + " as markdown")
-    check(f"each of the {len(names)} components has a page and a guide as markdown", names and not lost, str(lost))
-    check("each shows its example", not blank, str(blank))
-    check("none is wider than a phone", not over, str(over))
-    check("no page has one id twice", not twice, str(twice))
+  for n in names:
+    if r.goto(n).status != 200:
+      lost.append(n)
+      continue
+    shown = r.evaluate(
+      "(document.querySelector('#tried .shown,#tried > div')||document.querySelector('iframe'))?.getBoundingClientRect().height||0"
+    )
+    shown > 8 or blank.append((n, shown))
+    wide = r.evaluate("document.documentElement.scrollWidth-innerWidth")
+    wide > 0 and over.append((n, wide))
+    ids() and twice.append((n, ids()))
+    text = r.request.get(f"{n}?_format=md")
+    (text.ok and "Use it for" in text.text() and "## Takes" in text.text()) or lost.append(n + " as markdown")
+  check(f"each of the {len(names)} components has a page and a guide as markdown", names and not lost, str(lost))
+  check("each shows its example", not blank, str(blank))
+  check("none is wider than a phone", not over, str(over))
+  check("no page has one id twice", not twice, str(twice))
 
 
 def examples(site):
-    q = site.person("/kit/picker")
-    q.click("#tried input[placeholder]")
-    q.keyboard.type("chl")
-    q.wait_for_selector("#readers-list >> text=Chloe Martin")
-    check("the picker asks the server", True)
-    q.goto("/kit/hover-card")
-    q.hover("#tried >> text=Matilda Reid")
-    q.wait_for_selector("#person-matilda >> text=winter shelf")
-    q.goto("/kit/late")
-    q.wait_for_selector("#totals >> text=1,284")
-    q.goto("/kit/more")
-    q.wait_for_selector("#loans >> text=Salt and Timber")
-    check("and so do the card, the late part and the long list", True)
-    q.goto("/kit/notices")
-    q.click("text=Save the list")
-    q.wait_for_selector("text=List saved")
-    q.goto("/kit/finder")
-    q.click("text=Find a component >> nth=0")
-    q.wait_for_selector("#palette-list >> text=DateRange")
-    q.keyboard.type("daterange")
-    q.keyboard.press("Enter")
-    q.wait_for_url("**/kit/date-range")
-    check("a notice shows, and the finder goes somewhere", True)
-    q.goto("/kit/classes")
-    dull = q.eval_on_selector_all(
-        "main dt",
-        "a=>a.map(x=>x.textContent).filter(c=>![...document.styleSheets].some(s=>[...s.cssRules].some(function f(r){return r.selectorText?.split(',').some(y=>y.trim()==='.'+CSS.escape(c))||[...(r.cssRules||[])].some(f)})))",
-    )
-    check("the stylesheet has every layout class", not dull, str(dull))
+  q = site.person("/kit/picker")
+  q.click("#tried input[placeholder]")
+  q.keyboard.type("chl")
+  q.wait_for_selector("#readers-list >> text=Chloe Martin")
+  check("the picker asks the server", True)
+  q.goto("/kit/hover-card")
+  q.hover("#tried >> text=Matilda Reid")
+  q.wait_for_selector("#person-matilda >> text=winter shelf")
+  q.goto("/kit/late")
+  q.wait_for_selector("#totals >> text=1,284")
+  q.goto("/kit/more")
+  q.wait_for_selector("#loans >> text=Salt and Timber")
+  check("and so do the card, the late part and the long list", True)
+  q.goto("/kit/notices")
+  q.click("text=Save the list")
+  q.wait_for_selector("text=List saved")
+  q.goto("/kit/finder")
+  q.click("text=Find a component >> nth=0")
+  q.wait_for_selector("#palette-list >> text=DateRange")
+  q.keyboard.type("daterange")
+  q.keyboard.press("Enter")
+  q.wait_for_url("**/kit/date-range")
+  check("a notice shows, and the finder goes somewhere", True)
+  q.goto("/kit/classes")
+  dull = q.eval_on_selector_all(
+    "main dt",
+    "a=>a.map(x=>x.textContent).filter(c=>![...document.styleSheets].some(s=>[...s.cssRules].some(function f(r){return r.selectorText?.split(',').some(y=>y.trim()==='.'+CSS.escape(c))||[...(r.cssRules||[])].some(f)})))",
+  )
+  check("the stylesheet has every layout class", not dull, str(dull))
 
 
 SECTIONS = {
-    "dock": dock,
-    "tour": tour,
-    "looks": looks,
-    "calendar": calendar,
-    "editor": editor,
-    "guides": guides,
-    "examples": examples,
+  "dock": dock,
+  "tour": tour,
+  "looks": looks,
+  "calendar": calendar,
+  "editor": editor,
+  "guides": guides,
+  "examples": examples,
 }
 
 
 def whole(section):
-    def run(site):
-        section(site)
-        errors = faults(site.errors)
-        check("no page has an error", not errors, "\n".join(errors[:6]))
+  def run(site):
+    section(site)
+    errors = faults(site.errors)
+    check("no page has an error", not errors, "\n".join(errors[:6]))
 
-    return run
+  return run
 
 
 if __name__ == "__main__":
-    suite("site", {name: on_a_server(whole(section), Visit) for name, section in SECTIONS.items()}, "every site check passes")
+  suite("site", {name: on_a_server(whole(section), Visit) for name, section in SECTIONS.items()}, "every site check passes")

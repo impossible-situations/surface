@@ -2,7 +2,7 @@ import { page } from "@surface/core";
 import { address, deliver, request, edited, guesses, here, holding, outdated, place, put, refresh, takeOut, toast } from "@surface/patch";
 import { formParams } from "./shared/form.ts";
 
-type Guess = { key: string; parts: HTMLTemplateElement[]; undo: (() => void)[]; adds: boolean; saved: boolean };
+type Guess = { key: string; from: string; parts: HTMLTemplateElement[]; undo: (() => void)[]; adds: boolean; saved: boolean };
 
 let shown: Guess[] = [];
 let flying = 0;
@@ -14,12 +14,14 @@ const written = (from: HTMLTemplateElement, data: FormData) => {
   const walk = doc.createTreeWalker(part.content, NodeFilter.SHOW_TEXT);
   while (walk.nextNode()) {
     const node = walk.currentNode as Text;
-    if (node.data.includes("{")) node.data = node.data.replace(/\{(\w+)\}/g, (all, name) => (data.has(name) ? String(data.get(name)) : all));
+    if (node.data.includes("{"))
+      node.data = node.data.replace(/\{(\w+)\}/g, (all, name) => (data.has(name) ? String(data.get(name)) : all));
   }
   return part;
 };
 
-const play = ({ parts, undo }: Guess) => {
+const play = ({ from, parts, undo }: Guess) => {
+  if (from !== here()) return;
   for (const { dataset, content } of parts) {
     const { into, at, move, gone, region } = dataset;
     const next = content.firstElementChild;
@@ -33,7 +35,8 @@ const play = ({ parts, undo }: Guess) => {
       undo.push(() => takeOut(el));
     } else if (now && (list || gone || next)) {
       const { parentElement, nextSibling } = now;
-      const back = () => parentElement!.isConnected && put(parentElement!, now, nextSibling?.parentNode === parentElement ? nextSibling : null);
+      const back = () =>
+        parentElement!.isConnected && put(parentElement!, now, nextSibling?.parentNode === parentElement ? nextSibling : null);
       if (list) place(list, now, at);
       else if (gone) takeOut(now);
       else {
@@ -82,8 +85,9 @@ const sent = async (to: string, body: BodyInit, key: string) => {
     try {
       const answer = await request(to, { method: "POST", body, headers: { ...(flying === 1 ? holding() : {}), "idempotency-key": key } });
       if (answer.status < 502 || answer.status > 504) {
+        const html = await answer.text();
         told = false;
-        return answer;
+        return { answer, html };
       }
     } catch {}
     if (!told) toast("That has not been sent yet. It will be once the connection is back.");
@@ -105,12 +109,24 @@ export const guess = async (form: HTMLFormElement, by: HTMLElement | null) => {
   const from = here();
   const data = new FormData(form, by);
   const to = address(form, by);
-  const body = form.enctype.startsWith("multipart") ? data : formParams(data);
+  const body = form.getAttribute("enctype")?.startsWith("multipart") ? data : formParams(data);
   const holder = by?.querySelector(":scope > template") ? by : form;
   const parts = [...holder.querySelectorAll<HTMLTemplateElement>(":scope > template")].map((part) => written(part, data));
-  const made: Guess = { key: crypto.randomUUID(), parts, undo: [], saved: false, adds: parts.some((p) => p.dataset.into && p.content.firstElementChild) };
+  const made: Guess = {
+    key: crypto.randomUUID(),
+    from,
+    parts,
+    undo: [],
+    saved: false,
+    adds: parts.some((p) => p.dataset.into && p.content.firstElementChild),
+  };
   const typed = [...form.elements]
-    .filter((el) => edited(el) && ((el.localName === "textarea") || (el.localName === "input" && !["checkbox", "radio", "file", "date", "number"].includes((el as HTMLInputElement).type))))
+    .filter(
+      (el) =>
+        edited(el) &&
+        (el.localName === "textarea" ||
+          (el.localName === "input" && !["checkbox", "radio", "file", "date", "number"].includes((el as HTMLInputElement).type))),
+    )
     .map((el: any) => [el, el.value] as const);
   unsure ||= flying++ > 0;
   shown.push(made);
@@ -132,9 +148,8 @@ export const guess = async (form: HTMLFormElement, by: HTMLElement | null) => {
       return guesses.on();
     }
     const asked = performance.now();
-    const answer = await sent(to, body, made.key);
+    const { answer, html } = await sent(to, body, made.key);
     flying--;
-    const html = await answer.text();
     const mine = html.startsWith("<template");
     if (outdated(answer) && answer.headers.has("surface-build")) {
       drop(made);
@@ -148,7 +163,8 @@ export const guess = async (form: HTMLFormElement, by: HTMLElement | null) => {
     if (!answer.ok && !mine) toast("That did not go through, so it was put back.", "bad");
     const missed = choice && !answered(form, answer.ok);
     deliver(mine ? html : "", asked, from);
-    if (!answer.ok && made.adds) for (const [el, value] of typed) el.value = el.value ? `${value}${el.localName === "textarea" ? "\n" : " "}${el.value}` : value;
+    if (!answer.ok && made.adds)
+      for (const [el, value] of typed) el.value = el.value ? `${value}${el.localName === "textarea" ? "\n" : " "}${el.value}` : value;
     if (missed || (!flying && unsure)) {
       unsure = false;
       await refresh();
@@ -164,5 +180,6 @@ doc.addEventListener("change", ({ target }) => {
   const { form } = target as HTMLInputElement;
   if (form?.dataset.guess === "change") form.requestSubmit();
 });
-for (const form of doc.querySelectorAll<HTMLFormElement>('form[data-guess="change"]:is(:hover,:focus-within)')) if ([...form.elements].some(edited)) form.requestSubmit();
+for (const form of doc.querySelectorAll<HTMLFormElement>('form[data-guess="change"]:is(:hover,:focus-within)'))
+  if ([...form.elements].some(edited)) form.requestSubmit();
 addEventListener("beforeunload", (event) => told && flying && event.preventDefault());

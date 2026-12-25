@@ -1,3 +1,3 @@
 fn main() {
-    surface::run(seating::app())
+  surface::run(seating::app())
 }

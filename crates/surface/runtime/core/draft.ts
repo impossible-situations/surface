@@ -46,7 +46,10 @@ const ask = async (form: HTMLFormElement, by: HTMLElement | null) => {
 export const draft = (form: HTMLFormElement, by: HTMLElement | null = null) => {
   if (!by && waiting.has(form)) return;
   if (!by) waiting.add(form);
-  busy.set(form, (busy.get(form) ?? Promise.resolve()).then(() => ask(form, by)));
+  busy.set(
+    form,
+    (busy.get(form) ?? Promise.resolve()).then(() => ask(form, by)),
+  );
 };
 
 export const mount = (form: HTMLFormElement) => {

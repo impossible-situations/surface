@@ -1,13 +1,13 @@
-import { edited, ticks } from "@surface/patch";
+import { edited, here, ticks } from "@surface/patch";
 
 type Typed = { name: string; at: number; value: string; on?: boolean; values?: string[] };
 type Form = { form: string; fields: Typed[] };
 const KEY = "surface-keep";
 const secret = "[type=password],[type=file],[type=hidden],[autocomplete^=cc-],[autocomplete=one-time-code],[data-private],[data-private] *";
 const called = (form: HTMLFormElement, index: number) => form.getAttribute("id") || form.getAttribute("action") || `#${index}`;
-const fields = (form: HTMLFormElement) => ([...form.elements] as HTMLInputElement[]).filter((el) => el.name && !el.matches(secret) && !el.matches("button,fieldset,output"));
+const fields = (form: HTMLFormElement) =>
+  ([...form.elements] as HTMLInputElement[]).filter((el) => el.name && !el.matches(secret) && !el.matches("button,fieldset,output"));
 const nth = (all: HTMLInputElement[], el: HTMLInputElement) => all.filter((other) => other.name === el.name).indexOf(el);
-const here = () => location.pathname + location.search;
 
 export const stash = () => {
   const forms = [...document.forms].map((form, i): Form => {

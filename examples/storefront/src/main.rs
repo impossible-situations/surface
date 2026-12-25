@@ -1,3 +1,3 @@
 fn main() {
-    surface::run(storefront::app())
+  surface::run(storefront::app())
 }

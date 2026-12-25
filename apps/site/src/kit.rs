@@ -1,30 +1,29 @@
 use crate::{
-    home::{named, weight},
-    words,
+  home::{named, weight},
+  words,
 };
 use axum::{
-    Router,
-    extract::{Path, Query},
-    http::{StatusCode, header},
-    response::{IntoResponse, Redirect, Response},
-    routing::{get, post},
+  Router,
+  extract::Path,
+  http::{StatusCode, header},
+  response::{IntoResponse, Redirect, Response},
+  routing::{get, post},
 };
 use std::{
-    collections::HashMap,
-    path::PathBuf,
-    sync::{LazyLock, OnceLock},
-    time::{Duration, Instant},
+  path::PathBuf,
+  sync::{LazyLock, OnceLock},
+  time::{Duration, Instant},
 };
 use surface::{
-    App, Ask, At, Document, Form, Upload,
-    guide::{self, Guide},
-    model, page,
-    theme::Theme,
-    view::{Fault, Files, Pos, View},
+  App, Ask, At, Document, Form, Upload,
+  guide::{self, Guide},
+  model, page,
+  theme::Theme,
+  view::{Fault, Files, Pos, View},
 };
 use surface_kit::{
-    BLOCKS, KIT,
-    examples::{Given, SCHEMA},
+  BLOCKS, KIT,
+  examples::{Given, SCHEMA},
 };
 
 model! {
@@ -57,351 +56,342 @@ const MOST: usize = 100_000;
 const SHOWN: usize = 4;
 
 static ALL: LazyLock<Vec<Guide>> = LazyLock::new(|| {
-    let dirs = [KIT.at, BLOCKS.at].map(PathBuf::from);
-    guide::read(&dirs).unwrap_or_else(|f| panic!("{}", f[0]))
+  let dirs = [KIT.at, BLOCKS.at].map(PathBuf::from);
+  guide::read(&dirs).unwrap_or_else(|f| panic!("{}", f[0]))
 });
 
 fn offered(parts: &[PathBuf]) -> Result<Files, Vec<Fault>> {
-    static KEPT: OnceLock<Files> = OnceLock::new();
-    if cfg!(debug_assertions) {
-        return Files::load(parts);
-    }
-    if let Some(f) = KEPT.get() {
-        return Ok(f.clone());
-    }
-    Files::load(parts).map(|f| KEPT.get_or_init(|| f).clone())
+  static KEPT: OnceLock<Files> = OnceLock::new();
+  if cfg!(debug_assertions) {
+    return Files::load(parts);
+  }
+  if let Some(f) = KEPT.get() {
+    return Ok(f.clone());
+  }
+  Files::load(parts).map(|f| KEPT.get_or_init(|| f).clone())
 }
 
 fn groups(here: &str) -> Vec<Group> {
-    GROUPS
+  GROUPS
+    .iter()
+    .map(|name| Group {
+      name: name.to_string(),
+      items: ALL
         .iter()
-        .map(|name| Group {
-            name: name.to_string(),
-            items: ALL
-                .iter()
-                .filter(|g| g.group == *name)
-                .map(|g| Item { name: g.name.clone(), stem: g.stem.clone(), when: g.when.clone(), here: g.stem == here })
-                .collect(),
-        })
-        .collect()
+        .filter(|g| g.group == *name)
+        .map(|g| Item { name: g.name.clone(), stem: g.stem.clone(), when: g.when.clone(), here: g.stem == here })
+        .collect(),
+    })
+    .collect()
 }
 fn link(code: &str) -> String {
-    let tag = code.strip_prefix('<').and_then(|t| t.split(['>', ' ']).next()).unwrap_or_default();
-    ALL.iter().find(|g| g.parts.iter().any(|p| p.name == tag)).map_or(String::new(), |g| format!("/kit/{}", g.stem))
+  let tag = code.strip_prefix('<').and_then(|t| t.split(['>', ' ']).next()).unwrap_or_default();
+  ALL.iter().find(|g| g.parts.iter().any(|p| p.name == tag)).map_or(String::new(), |g| format!("/kit/{}", g.stem))
 }
 fn prose(ask: &Ask, text: &str) -> View {
-    ask.view("prose", &words::read(text, &link))
+  ask.view("prose", &words::read(text, &link))
 }
 
 fn tried(ask: &Ask, source: &str) -> Tried {
-    let began = Instant::now();
-    let wrong = |text: &str, help: &str| vec![Fault::new("", Pos::START, "size", text.into(), Some(help.into()))];
-    let made = if source.len() > MOST {
-        Err(wrong("this is longer than an example can be", "take some of it out"))
-    } else {
-        let own = [("theme.json", "{\"language\":1}"), ("schema.json", SCHEMA), ("example.view.html", source)];
-        let offer = ask.surface.offer();
-        tokio::task::block_in_place(|| {
-            let t = Theme::over(offered(&offer.parts)?, &offer, own.map(|(n, t)| (n.into(), t.into())).into(), "example")?;
-            let given = serde_json::to_value(Given::default()).expect("it is plain data");
-            t.view(&given, &ask.surface.anyone()).map_err(|_| wrong("this takes too much work to draw", "take some of it out"))
-        })
-    };
-    match made {
-        Ok(shown) => Tried { shown, made: format!("{:.0} ms", (began.elapsed().as_secs_f64() * 1e3).max(1.0)), ..Tried::default() },
-        Err(all) => Tried {
-            more: all.len().saturating_sub(SHOWN) as u32,
-            wrong: all
-                .into_iter()
-                .take(SHOWN)
-                .map(|f| Wrong { at: f.pos.line as u32, text: f.text, help: f.help.unwrap_or_default() })
-                .collect(),
-            ..Tried::default()
-        },
-    }
+  let began = Instant::now();
+  let wrong = |text: &str, help: &str| vec![Fault::new("", Pos::START, "size", text.into(), Some(help.into()))];
+  let made = if source.len() > MOST {
+    Err(wrong("this is longer than an example can be", "take some of it out"))
+  } else {
+    let own = [("theme.json", "{\"language\":1}"), ("schema.json", SCHEMA), ("example.view.html", source)];
+    let offer = ask.surface.offer();
+    tokio::task::block_in_place(|| {
+      let t = Theme::over(offered(&offer.parts)?, &offer, own.map(|(n, t)| (n.into(), t.into())).into(), "example")?;
+      let given = serde_json::to_value(Given::default()).expect("it is plain data");
+      t.view(&given, &ask.surface.anyone()).map_err(|_| wrong("this takes too much work to draw", "take some of it out"))
+    })
+  };
+  match made {
+    Ok(shown) => Tried { shown, made: format!("{:.0} ms", (began.elapsed().as_secs_f64() * 1e3).max(1.0)), ..Tried::default() },
+    Err(all) => Tried {
+      more: all.len().saturating_sub(SHOWN) as u32,
+      wrong: all.into_iter().take(SHOWN).map(|f| Wrong { at: f.pos.line as u32, text: f.text, help: f.help.unwrap_or_default() }).collect(),
+      ..Tried::default()
+    },
+  }
 }
 
 fn ready(ask: &Ask, name: &str) -> Tried {
-    Tried { shown: ask.view(name, &Given::default()), ..Tried::default() }
+  Tried { shown: ask.view(name, &Given::default()), ..Tried::default() }
 }
 
 fn answer(ask: &Ask, d: Draft, first: &str) -> Response {
-    let back = !d.back.is_empty();
-    let source = if back { first.into() } else { d.source };
-    let made = ask.answer().region("tried", &ask.view("try-answer", &tried(ask, &source)));
-    if back { made.region("markup", &ask.view("try-markup", &Markup { source })).send() } else { made.send() }
+  let back = !d.back.is_empty();
+  let source = if back { first.into() } else { d.source };
+  let made = ask.answer().region("tried", &ask.view("try-answer", &tried(ask, &source)));
+  if back { made.region("markup", &ask.view("try-markup", &Markup { source })).send() } else { made.send() }
 }
 
 fn kit(ask: &Ask, source: Option<String>) -> Response {
-    if ask.wants_markdown() {
-        return ask.markdown(index());
-    }
-    let shared = source.is_none();
-    let tried = source.as_ref().map_or_else(|| ready(ask, "mixed-example"), |s| tried(ask, s));
-    let source = source.unwrap_or(MIXED.trim_end().into());
-    let shown = KitPage { count: ALL.len() as u32, groups: groups(""), tried, source };
-    let d = named("Kit", "Every component in the kit: what it is for, what it takes and an example to change.");
-    ask.page(&[("main", ask.view("components", &shown))], Document { shared, ..d })
+  if ask.wants_markdown() {
+    return ask.markdown(index());
+  }
+  let shared = source.is_none();
+  let tried = source.as_ref().map_or_else(|| ready(ask, "mixed-example"), |s| tried(ask, s));
+  let source = source.unwrap_or(MIXED.trim_end().into());
+  let shown = KitPage { count: ALL.len() as u32, groups: groups(""), tried, source };
+  let d = named("Kit", "Every component in the kit: what it is for, what it takes and an example to change.");
+  ask.page(&[("main", ask.view("components", &shown))], Document { shared, ..d })
 }
 
 fn one(ask: &Ask, stem: &str, source: Option<String>) -> Response {
-    let Some(g) = ALL.iter().find(|g| g.stem == stem) else { return StatusCode::NOT_FOUND.into_response() };
-    if ask.wants_markdown() {
-        return ask.markdown(g.markdown());
-    }
-    let shared = source.is_none();
-    let tried = match &source {
-        _ if g.fills => Tried::default(),
-        Some(s) => tried(ask, s),
-        None => ready(ask, &format!("{stem}-example")),
-    };
-    let shown = ComponentPage {
-        name: g.name.clone(),
-        stem: stem.into(),
-        about: g.about.clone(),
-        when: g.when.clone(),
-        block: std::path::Path::new(BLOCKS.at).join(stem).is_dir(),
-        script: g.scripts.iter().map(|s| weight(&format!("{s}.js"))).collect::<Vec<_>>().join(" and "),
-        fills: g.fills,
-        source: source.unwrap_or(g.example.clone()),
-        tried,
-        guide: prose(ask, &g.text),
-        parts: g
-            .parts
-            .iter()
-            .map(|p| Part {
-                name: p.name.clone(),
-                about: guide::sentence(&p.about),
-                required: p.required,
-                params: p.params.iter().map(|x| Param { name: x.name.clone(), takes: x.takes.clone(), unset: x.unset.clone() }).collect(),
-            })
-            .collect(),
-        groups: groups(stem),
-    };
-    let d = named(&g.name, &format!("When to use the {} component, what it takes and an example to change.", g.name));
-    ask.page(&[("main", ask.view("component", &shown))], Document { shared, allow_frames: g.fills, ..d })
+  let Some(g) = ALL.iter().find(|g| g.stem == stem) else { return StatusCode::NOT_FOUND.into_response() };
+  if ask.wants_markdown() {
+    return ask.markdown(g.markdown());
+  }
+  let shared = source.is_none();
+  let tried = match &source {
+    _ if g.fills => Tried::default(),
+    Some(s) => tried(ask, s),
+    None => ready(ask, &format!("{stem}-example")),
+  };
+  let shown = ComponentPage {
+    name: g.name.clone(),
+    stem: stem.into(),
+    about: g.about.clone(),
+    when: g.when.clone(),
+    block: std::path::Path::new(BLOCKS.at).join(stem).is_dir(),
+    script: g.scripts.iter().map(|s| weight(&format!("{s}.js"))).collect::<Vec<_>>().join(" and "),
+    fills: g.fills,
+    source: source.unwrap_or(g.example.clone()),
+    tried,
+    guide: prose(ask, &g.text),
+    parts: g
+      .parts
+      .iter()
+      .map(|p| Part {
+        name: p.name.clone(),
+        about: guide::sentence(&p.about),
+        required: p.required,
+        params: p.params.iter().map(|x| Param { name: x.name.clone(), takes: x.takes.clone(), unset: x.unset.clone() }).collect(),
+      })
+      .collect(),
+    groups: groups(stem),
+  };
+  let d = named(&g.name, &format!("When to use the {} component, what it takes and an example to change.", g.name));
+  ask.page(&[("main", ask.view("component", &shown))], Document { shared, allow_frames: g.fills, ..d })
 }
 
 fn index() -> String {
-    let mut o = String::from(
-        "# Surface kit\n\nChoose a component by what it is for, then read its page for its parameters, its keys and an example.\n`cargo surface parts dialog` prints the same page in a project.\n",
-    );
-    for g in groups("") {
-        o += &format!("\n## {}\n\n", g.name);
-        for i in g.items {
-            o += &format!("- [{}](/kit/{}?_format=md): {}\n", i.name, i.stem, i.when)
-        }
+  let mut o = String::from(
+    "# Surface kit\n\nChoose a component by what it is for, then read its page for its parameters, its keys and an example.\n`cargo surface parts dialog` prints the same page in a project.\n",
+  );
+  for g in groups("") {
+    o += &format!("\n## {}\n\n", g.name);
+    for i in g.items {
+      o += &format!("- [{}](/kit/{}?_format=md): {}\n", i.name, i.stem, i.when)
     }
-    o + "\nTo change a component or write a new one, read [Make the kit your own](/kit/skill.md).\n"
+  }
+  o + "\nTo change a component or write a new one, read [Make the kit your own](/kit/skill.md).\n"
 }
 
 fn people(q: &str) -> Vec<Person> {
-    [
-        ("matilda", "Matilda Reid", "Chooses the winter shelf. Reads about the sea."),
-        ("angus", "Angus Doyle", "Looks after the harbour branch."),
-        ("chloe", "Chloe Martin", "Mends the books that come back damaged."),
-        ("imogen", "Imogen Walsh", "Runs the reading group on Tuesdays."),
-        ("ella", "Ella Nguyen", "Buys the new books."),
-    ]
-    .into_iter()
-    .filter(|p| p.1.to_lowercase().contains(&q.to_lowercase()))
-    .map(|(id, name, about)| Person { id: id.into(), name: name.into(), about: about.into() })
-    .collect()
+  [
+    ("matilda", "Matilda Reid", "Chooses the winter shelf. Reads about the sea."),
+    ("angus", "Angus Doyle", "Looks after the harbour branch."),
+    ("chloe", "Chloe Martin", "Mends the books that come back damaged."),
+    ("imogen", "Imogen Walsh", "Runs the reading group on Tuesdays."),
+    ("ella", "Ella Nguyen", "Buys the new books."),
+  ]
+  .into_iter()
+  .filter(|p| p.1.to_lowercase().contains(&q.to_lowercase()))
+  .map(|(id, name, about)| Person { id: id.into(), name: name.into(), about: about.into() })
+  .collect()
 }
 
 async fn file(ask: Ask, sent: Upload) -> Response {
-    let mut sent = sent.max_bytes(2_100_000);
-    let mut size = 0;
-    let words = loop {
-        match sent.next().await {
-            Ok(Some(_)) => {}
-            Ok(None) if size == 0 => break "Choose a file first.".into(),
-            Ok(None) => break format!("{} kB arrived.", (size / 1000).max(1)),
-            Err(_) => break "That is over 2 MB, or it did not all arrive.".into(),
-        }
-        let err = loop {
-            match sent.chunk().await {
-                Ok(Some(b)) => size += b.len(),
-                Ok(None) => break None,
-                Err(e) => break Some(e),
-            }
-        };
-        if err.is_some() {
-            break "That is over 2 MB, or it did not all arrive.".into();
-        }
-    };
-    sent.dismiss().await;
-    if ask.patch {
-        ask.answer().region("arrived", &ask.view("try-arrived", &Said { words })).send()
-    } else {
-        Redirect::to("/kit/sent").into_response()
+  let mut sent = sent.max_bytes(2_100_000);
+  let mut size = 0;
+  let words = loop {
+    match sent.next().await {
+      Ok(Some(_)) => {}
+      Ok(None) if size == 0 => break "Choose a file first.".into(),
+      Ok(None) => break format!("{} kB arrived.", (size / 1000).max(1)),
+      Err(_) => break "That is over 2 MB, or it did not all arrive.".into(),
     }
+    let err = loop {
+      match sent.chunk().await {
+        Ok(Some(b)) => size += b.len(),
+        Ok(None) => break None,
+        Err(e) => break Some(e),
+      }
+    };
+    if err.is_some() {
+      break "That is over 2 MB, or it did not all arrive.".into();
+    }
+  };
+  sent.dismiss().await;
+  if ask.patch {
+    ask.answer().region("arrived", &ask.view("try-arrived", &Said { words })).send()
+  } else {
+    Redirect::to("/kit/sent").into_response()
+  }
 }
 
 fn framed(ask: &Ask, stem: &str) -> Response {
-    if !ALL.iter().any(|g| g.stem == stem && g.fills) {
-        return StatusCode::NOT_FOUND.into_response();
-    }
-    ask.document(Document {
-        body: ask.view(&format!("{stem}-example"), &Given::default()).to_string(),
-        allow_embedding: true,
-        ..named(stem, "An example from the kit.")
-    })
+  if !ALL.iter().any(|g| g.stem == stem && g.fills) {
+    return StatusCode::NOT_FOUND.into_response();
+  }
+  ask.document(Document {
+    body: ask.view(&format!("{stem}-example"), &Given::default()).to_string(),
+    allow_embedding: true,
+    ..named(stem, "An example from the kit.")
+  })
 }
 
 fn or_back(ask: &Ask, to: &str, answer: impl FnOnce() -> Response) -> Response {
-    if ask.patch { answer() } else { Redirect::to(to).into_response() }
+  if ask.patch { answer() } else { Redirect::to(to).into_response() }
 }
 const TITLES: [&str; 12] = [
-    "Letters from the Coast",
-    "Snow Diaries",
-    "The Ferry Book",
-    "Four Gardens",
-    "A Field Guide to Fog",
-    "The Lamp Room",
-    "Harbour Songs",
-    "Notes on Bread",
-    "The Long Bridge",
-    "Maps for Rain",
-    "The Quiet Mill",
-    "Salt and Timber",
+  "Letters from the Coast",
+  "Snow Diaries",
+  "The Ferry Book",
+  "Four Gardens",
+  "A Field Guide to Fog",
+  "The Lamp Room",
+  "Harbour Songs",
+  "Notes on Bread",
+  "The Long Bridge",
+  "Maps for Rain",
+  "The Quiet Mill",
+  "Salt and Timber",
 ];
 const EACH: u32 = 4;
 
 pub fn app() -> App {
-    let mut views = vec![
-        page::<KitPage>("components"),
-        page::<ComponentPage>("component"),
-        page::<OwnPage>("own").shared(),
-        page::<ClassesPage>("classes").shared(),
-        page::<words::Prose>("prose").shared(),
-        page::<Tried>("try-answer"),
-        page::<Markup>("try-markup"),
-        page::<People>("try-people"),
-        page::<Person>("try-person"),
-        page::<Places>("try-places"),
-        page::<Totals>("try-totals"),
-        page::<Loan>("try-loan"),
-        page::<Rest>("try-rest"),
-        page::<Said>("try-arrived"),
-        page::<Given>("mixed-example"),
-    ];
-    views.extend(ALL.iter().map(|g| page::<Given>(format!("{}-example", g.stem))));
-    App::new(concat!(env!("CARGO_MANIFEST_DIR"), "/kit"), 4400, views, |_| Router::new().merge(pages()).merge(tries()))
-        .library(KIT)
-        .library(BLOCKS)
+  let mut views = vec![
+    page::<KitPage>("components"),
+    page::<ComponentPage>("component"),
+    page::<OwnPage>("own").shared(),
+    page::<ClassesPage>("classes").shared(),
+    page::<words::Prose>("prose").shared(),
+    page::<Tried>("try-answer"),
+    page::<Markup>("try-markup"),
+    page::<People>("try-people"),
+    page::<Person>("try-person"),
+    page::<Places>("try-places"),
+    page::<Totals>("try-totals"),
+    page::<Loan>("try-loan"),
+    page::<Rest>("try-rest"),
+    page::<Said>("try-arrived"),
+    page::<Given>("mixed-example"),
+  ];
+  views.extend(ALL.iter().map(|g| page::<Given>(format!("{}-example", g.stem))));
+  App::new(concat!(env!("CARGO_MANIFEST_DIR"), "/kit"), 4400, views, |_| Router::new().merge(pages()).merge(tries()))
+    .library(KIT)
+    .library(BLOCKS)
 }
 
 fn pages() -> Router {
-    Router::new()
-        .route(
-            "/kit",
-            get(|ask: Ask| async move { kit(&ask, None) }).post(|ask: Ask, Form(d): Form<Draft>| async move {
-                if ask.patch { answer(&ask, d, MIXED.trim_end()) } else { kit(&ask, d.back.is_empty().then_some(d.source)) }
-            }),
+  Router::new()
+    .route(
+      "/kit",
+      get(|ask: Ask| async move { kit(&ask, None) }).post(|ask: Ask, Form(d): Form<Draft>| async move {
+        if ask.patch { answer(&ask, d, MIXED.trim_end()) } else { kit(&ask, d.back.is_empty().then_some(d.source)) }
+      }),
+    )
+    .route(
+      "/kit/your-own",
+      get(|ask: Ask| async move {
+        let text = SKILL.splitn(3, "---\n").nth(2).unwrap_or(SKILL);
+        let text = text.trim_start().split_once('\n').map_or(text, |t| t.1);
+        ask.page(
+          &[("main", ask.view("own", &OwnPage { guide: prose(&ask, text) }))],
+          named("Make the kit your own", "Set the kit’s tokens, change a component, or write a new one."),
         )
-        .route(
-            "/kit/your-own",
-            get(|ask: Ask| async move {
-                let text = SKILL.splitn(3, "---\n").nth(2).unwrap_or(SKILL);
-                let text = text.trim_start().split_once('\n').map_or(text, |t| t.1);
-                ask.page(
-                    &[("main", ask.view("own", &OwnPage { guide: prose(&ask, text) }))],
-                    named("Make the kit your own", "Set the kit’s tokens, change a component, or write a new one."),
-                )
-            }),
+      }),
+    )
+    .route(
+      "/kit/classes",
+      get(|ask: Ask| async move {
+        ask.page(
+          &[("main", ask.view("classes", &ClassesPage::default()))],
+          named("Layout classes", "The classes that arrange things in a view, for when a component would be too much."),
         )
-        .route(
-            "/kit/classes",
-            get(|ask: Ask| async move {
-                ask.page(
-                    &[("main", ask.view("classes", &ClassesPage::default()))],
-                    named("Layout classes", "The classes that arrange things in a view, for when a component would be too much."),
-                )
-            }),
-        )
-        .route("/kit/skill.md", get(|| async { ([(header::CONTENT_TYPE, "text/markdown; charset=utf-8")], SKILL) }))
-        .route(
-            "/kit/{stem}",
-            get(|Path(stem): Path<String>, ask: Ask| async move { one(&ask, &stem, None) }).post(
-                |Path(stem): Path<String>, ask: Ask, Form(d): Form<Draft>| async move {
-                    if ask.patch {
-                        answer(&ask, d, ALL.iter().find(|g| g.stem == stem).map_or("", |g| &g.example))
-                    } else {
-                        one(&ask, &stem, d.back.is_empty().then_some(d.source))
-                    }
-                },
-            ),
-        )
+      }),
+    )
+    .route("/kit/skill.md", get(|| async { ([(header::CONTENT_TYPE, "text/markdown; charset=utf-8")], SKILL) }))
+    .route(
+      "/kit/{stem}",
+      get(|Path(stem): Path<String>, ask: Ask| async move { one(&ask, &stem, None) }).post(
+        |Path(stem): Path<String>, ask: Ask, Form(d): Form<Draft>| async move {
+          if ask.patch {
+            answer(&ask, d, ALL.iter().find(|g| g.stem == stem).map_or("", |g| &g.example))
+          } else {
+            one(&ask, &stem, d.back.is_empty().then_some(d.source))
+          }
+        },
+      ),
+    )
 }
 
 fn tries() -> Router {
-    Router::new()
-        .route(
-            "/try/people",
-            get(|Query(q): Query<HashMap<String, String>>, ask: Ask| async move {
-                or_back(&ask, "/kit/picker", || {
-                    let people = people(q.get("q").map_or("", |q| q));
-                    ask.answer().region("readers-list", &ask.view("try-people", &People { people })).send()
-                })
-            }),
-        )
-        .route(
-            "/try/people/{id}",
-            get(|Path(id): Path<String>, ask: Ask| async move {
-                let Some(p) = people("").into_iter().find(|p| p.id == id) else { return StatusCode::NOT_FOUND.into_response() };
-                or_back(&ask, "/kit/hover-card", || ask.answer().region(&format!("person-{id}"), &ask.view("try-person", &p)).send())
-            }),
-        )
-        .route(
-            "/try/places",
-            get(|ask: Ask| async move {
-                or_back(&ask, "/kit/finder", || {
-                    let places = groups("").into_iter().flat_map(|g| g.items).collect();
-                    ask.answer().region("palette-list", &ask.view("try-places", &Places { places })).send()
-                })
-            }),
-        )
-        .route(
-            "/try/totals",
-            get(|ask: Ask| async move {
-                tokio::time::sleep(Duration::from_millis(900)).await;
-                or_back(&ask, "/kit/late", || {
-                    ask.answer().region("totals", &ask.view("try-totals", &Totals { loans: 1_284, late: 37 })).send()
-                })
-            }),
-        )
-        .route(
-            "/try/more",
-            get(|ask: Ask| async move {
-                or_back(&ask, "/kit/more", || {
-                    let from: u32 = ask.query("after").parse().unwrap_or(2).clamp(2, 100);
-                    let some: Vec<_> = TITLES.iter().zip(3..).filter(|(_, id)| *id > from).take(EACH as usize).collect();
-                    let last = from + some.len() as u32;
-                    let rest = Rest {
-                        from: if (last as usize) < TITLES.len() + 2 { format!("/try/more?after={last}") } else { String::new() },
-                        last,
-                    };
-                    some.iter()
-                        .fold(ask.answer(), |a, (t, id)| {
-                            a.insert("loans", At::End, &ask.view("try-loan", &Loan { id: *id, title: t.to_string() }))
-                        })
-                        .region("loans-more", &ask.view("try-rest", &rest))
-                        .send()
-                })
-            }),
-        )
-        .route("/try/notice", post(|ask: Ask| async move { or_back(&ask, "/kit/notices", || ask.answer().toast("List saved").send()) }))
-        .route("/try/file", post(file))
-        .route("/try/{stem}", get(|Path(stem): Path<String>, ask: Ask| async move { framed(&ask, &stem) }))
+  Router::new()
+    .route(
+      "/try/people",
+      get(|ask: Ask| async move {
+        or_back(&ask, "/kit/picker", || {
+          let people = people(&ask.query("q"));
+          ask.answer().region("readers-list", &ask.view("try-people", &People { people })).send()
+        })
+      }),
+    )
+    .route(
+      "/try/people/{id}",
+      get(|Path(id): Path<String>, ask: Ask| async move {
+        let Some(p) = people("").into_iter().find(|p| p.id == id) else { return StatusCode::NOT_FOUND.into_response() };
+        or_back(&ask, "/kit/hover-card", || ask.answer().region(&format!("person-{id}"), &ask.view("try-person", &p)).send())
+      }),
+    )
+    .route(
+      "/try/places",
+      get(|ask: Ask| async move {
+        or_back(&ask, "/kit/finder", || {
+          let places = groups("").into_iter().flat_map(|g| g.items).collect();
+          ask.answer().region("palette-list", &ask.view("try-places", &Places { places })).send()
+        })
+      }),
+    )
+    .route(
+      "/try/totals",
+      get(|ask: Ask| async move {
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        or_back(&ask, "/kit/late", || ask.answer().region("totals", &ask.view("try-totals", &Totals { loans: 1_284, late: 37 })).send())
+      }),
+    )
+    .route(
+      "/try/more",
+      get(|ask: Ask| async move {
+        or_back(&ask, "/kit/more", || {
+          let from: u32 = ask.query("after").parse().unwrap_or(2).clamp(2, 100);
+          let some: Vec<_> = TITLES.iter().zip(3..).filter(|(_, id)| *id > from).take(EACH as usize).collect();
+          let last = from + some.len() as u32;
+          let rest =
+            Rest { from: if (last as usize) < TITLES.len() + 2 { format!("/try/more?after={last}") } else { String::new() }, last };
+          some
+            .iter()
+            .fold(ask.answer(), |a, (t, id)| a.insert("loans", At::End, &ask.view("try-loan", &Loan { id: *id, title: t.to_string() })))
+            .region("loans-more", &ask.view("try-rest", &rest))
+            .send()
+        })
+      }),
+    )
+    .route("/try/notice", post(|ask: Ask| async move { or_back(&ask, "/kit/notices", || ask.answer().toast("List saved").send()) }))
+    .route("/try/file", post(file))
+    .route("/try/{stem}", get(|Path(stem): Path<String>, ask: Ask| async move { framed(&ask, &stem) }))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    #[test]
-    fn every_component_has_a_place_on_the_index() {
-        let placed: usize = groups("").iter().map(|g| g.items.len()).sum();
-        assert_eq!(placed, ALL.len());
-    }
+  use super::*;
+  #[test]
+  fn every_component_has_a_place_on_the_index() {
+    let placed: usize = groups("").iter().map(|g| g.items.len()).sum();
+    assert_eq!(placed, ALL.len());
+  }
 }

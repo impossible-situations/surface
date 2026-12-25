@@ -36,7 +36,7 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - run: npm ci
-      - run: pip install --upgrade pip && pip install --group dev
+      - run: pip install --upgrade pip && pip install --group lint
       - run: ruff format --check
       - run: ruff check
       - run: cargo install cargo-deny --locked --version 0.22.3
@@ -48,6 +48,8 @@ jobs:
       - run: cargo run -p xtask --locked -- prebuild --check
       - run: cargo run -p xtask --locked -- sizes
       - run: cargo run -p site --locked -- check
+      - run: npm run format:check
+      - run: npm run lint
       - run: npm run types
 
   oldest-rust:
@@ -108,7 +110,7 @@ jobs:
           cache-dependency-path: pyproject.toml
       - if: matrix.browser == 'chrome'
         run: npm ci
-      - run: pip install --upgrade pip && pip install --group dev
+      - run: pip install --upgrade pip && pip install --group test
       - if: matrix.browser == 'webkit'
         run: playwright install --with-deps webkit
       - if: matrix.browser == 'chrome'

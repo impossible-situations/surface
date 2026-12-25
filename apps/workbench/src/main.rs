@@ -1,3 +1,3 @@
 fn main() {
-    surface::run(workbench::app())
+  surface::run(workbench::app())
 }

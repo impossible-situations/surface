@@ -9,7 +9,11 @@ const size = (bytes: number) => (bytes < 1000 ? `${bytes} B` : `${(bytes / 1000)
 const time = (ms: number) => (ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`);
 const watch = (type: string, each: (entry: Entry) => void) => {
   try {
-    new PerformanceObserver((list) => list.getEntries().forEach((entry) => each(entry as Entry))).observe({ type, buffered: true, durationThreshold: 16 } as PerformanceObserverInit);
+    new PerformanceObserver((list) => list.getEntries().forEach((entry) => each(entry as Entry))).observe({
+      type,
+      buffered: true,
+      durationThreshold: 16,
+    } as PerformanceObserverInit);
   } catch {}
 };
 
@@ -29,16 +33,21 @@ island("site-dock", (host, parts, signal) => {
     parts.sent.textContent = size(sent);
     parts.scripts.textContent = size(sums.scripts);
     parts.said.textContent =
-      kinds.filter((kind) => sums[kind]).map((kind) => `${kind} ${size(sums[kind])}`).join(", ") +
+      kinds
+        .filter((kind) => sums[kind])
+        .map((kind) => `${kind} ${size(sums[kind])}`)
+        .join(", ") +
       (kept ? `. ${kept} ${kept === 1 ? "file was" : "files were"} already here.` : ".") +
       (moves ? ` Since then, ${moves} ${moves === 1 ? "answer" : "answers"}, ${size(moved)} in all.` : "");
     parts.split.replaceChildren(
-      ...kinds.filter((kind) => sums[kind]).map((kind, i) => {
-        const bar = document.createElement("span");
-        bar.style.flex = `${sums[kind]} 0 2px`;
-        bar.style.background = `oklch(${0.86 - i * 0.13} ${0.16 - i * 0.02} ${158 + i * 28})`;
-        return bar;
-      }),
+      ...kinds
+        .filter((kind) => sums[kind])
+        .map((kind, i) => {
+          const bar = document.createElement("span");
+          bar.style.flex = `${sums[kind]} 0 2px`;
+          bar.style.background = `oklch(${0.86 - i * 0.13} ${0.16 - i * 0.02} ${158 + i * 28})`;
+          return bar;
+        }),
     );
   };
   const add = (kind: Kind, entry: Entry) => {
@@ -54,9 +63,9 @@ island("site-dock", (host, parts, signal) => {
     const { pathname, searchParams } = new URL(entry.name);
     const file = pathname.split("/").pop()!;
     if (own.has(file) || pathname.startsWith("/tour/") || pathname.includes("/dev/")) return;
-    if (/\.css$/.test(file)) add("styles", entry);
-    else if (/\.js$/.test(file)) add("scripts", entry);
-    else if (/\.woff2$/.test(file)) add("fonts", entry);
+    if (file.endsWith(".css")) add("styles", entry);
+    else if (file.endsWith(".js")) add("scripts", entry);
+    else if (file.endsWith(".woff2")) add("fonts", entry);
     else if (/\.(svg|png|jpg|webp|avif)$/.test(file)) add("images", entry);
     else if (searchParams.get("_format") === "patch") {
       moves++;
@@ -97,7 +106,8 @@ island("site-dock", (host, parts, signal) => {
   return {
     leave(event) {
       page.leaving = !event.metaKey && !event.ctrlKey && !event.shiftKey;
-      if (page.leaving && matchMedia(document.getElementById("dock-sites")!.dataset.stays!).matches) sessionStorage.setItem("dock-open", "dock-sites");
+      if (page.leaving && matchMedia(document.getElementById("dock-sites")!.dataset.stays!).matches)
+        sessionStorage.setItem("dock-open", "dock-sites");
     },
   };
 });

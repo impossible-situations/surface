@@ -15,5 +15,8 @@ export const say = (words: string, near: Element) => {
   }
   clearTimeout(timers.get(box));
   box.textContent = "";
-  timers.set(box, setTimeout(() => (box.textContent = words), 100));
+  timers.set(
+    box,
+    setTimeout(() => (box.textContent = words), 100),
+  );
 };

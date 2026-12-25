@@ -1,3 +1,3 @@
 fn main() {
-    surface::run(pressure::app())
+  surface::run(pressure::app())
 }

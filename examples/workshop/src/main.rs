@@ -3,5 +3,5 @@
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() {
-    surface::run(workshop::app())
+  surface::run(workshop::app())
 }

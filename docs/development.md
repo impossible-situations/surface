@@ -41,24 +41,29 @@ Each is a script that takes about a minute or less. `tests/harness.py` compiles 
 | `.github/` | `actionlint` |
 | `serve.rs` or `release.rs` | `tests/release.py` |
 | Any Python | `ruff format --check` and `ruff check` |
-| Any TypeScript | `npm run types` and `cargo xtask prebuild --check` |
+| Any TypeScript | `npm run format:check`, `npm run lint`, `npm run types` and `cargo xtask prebuild --check` |
 | `runtime/core/`, `feed.rs`, `stream.rs` or `http/` | `tests/pressure.py` |
 | `held.rs`, `patch.ts`, `patch/` or `draft.ts` | `tests/answers.py` |
 | `changes.rs`, `reads.rs`, `shelf.rs`, `show.rs`, `live.rs`, `follow.ts` or `surface-changes` | `tests/reads.py` and `cargo test -p surface-changes --all-features`, with Postgres and Valkey to use. A line that says `STALE` is a page that was wrong |
 | `behaviours/` or `kit/components/` | `tests/kit.py` in all three engines, and `cargo xtask sizes` |
+| `blocks/` or `runtime/` | `cargo xtask sizes` |
 | `upload.rs`, `upload.ts` or the signature | `tests/uploads.py` |
 | `cargo-surface`, the starter or `apps/site/start.json` | `tests/portable.py` and `tests/start.py` |
-| `apps/site/` | `tests/site.py` and `tests/layout.py site` |
+| `apps/site/` | `tests/site.py`, `tests/layout.py site` and `scripts/measures/weight.py --check` |
 | A component's guide or example | `cargo test -p surface-kit` and `tests/site.py` |
 | An example | Its own `checks.py` |
-| Anything that listens, observes or keeps a list in the browser | `tests/leaks.py` |
+| Anything that listens, observes or keeps a list in the browser | `tests/leaks.py` in Chrome |
 
 Before a change is done, run `tests/browser.py`, `tests/release.py`, `tests/dev.py` and `tests/layout.py`.
 
-`tests/reads.py` needs a database to use:
+`tests/reads.py` needs Postgres, and `cargo test -p surface-changes --all-features` tests Postgres and Valkey when `SURFACE_TEST_POSTGRES` and `SURFACE_TEST_VALKEY` are set:
 
 ```sh
 docker run -d --rm --name surface-try-pg -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:55432:5432 postgres:17-alpine
+docker run -d --rm --name surface-try-valkey -p 127.0.0.1:56379:6379 valkey/valkey:8-alpine
+SURFACE_TEST_POSTGRES=postgres://postgres:surface@127.0.0.1:55432/postgres \
+  SURFACE_TEST_VALKEY=valkey://127.0.0.1:56379 \
+  cargo test -p surface-changes --all-features
 ```
 
 ## Measures

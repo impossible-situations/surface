@@ -3,35 +3,35 @@ use surface_view::{Model, Ty, digest};
 
 #[derive(Clone, Debug)]
 pub struct Page {
-    pub name: Cow<'static, str>,
-    pub ty: Ty,
-    pub shared: bool,
-    pub letter: bool,
+  pub name: Cow<'static, str>,
+  pub ty: Ty,
+  pub shared: bool,
+  pub letter: bool,
 }
 pub fn page<T: Model>(name: impl Into<Cow<'static, str>>) -> Page {
-    Page { name: name.into(), ty: T::ty(), shared: false, letter: false }
+  Page { name: name.into(), ty: T::ty(), shared: false, letter: false }
 }
 impl Page {
-    pub fn shared(mut self) -> Page {
-        self.shared = true;
-        self
-    }
-    pub fn letter(mut self) -> Page {
-        self.letter = true;
-        self
-    }
-    pub(crate) fn mark(&self) -> String {
-        digest(format!("{:?}", self.ty).as_bytes())
-    }
+  pub fn shared(mut self) -> Page {
+    self.shared = true;
+    self
+  }
+  pub fn letter(mut self) -> Page {
+    self.letter = true;
+    self
+  }
+  pub(crate) fn mark(&self) -> String {
+    digest(format!("{:?}", self.ty).as_bytes())
+  }
 }
 
 #[diagnostic::on_unimplemented(
-    message = "`{Self}` has no view of its own",
-    label = "not in the app's `views!`",
-    note = "add it there with its view's name, as in `{Self} => \"name\"`"
+  message = "`{Self}` has no view of its own",
+  label = "not in the app's `views!`",
+  note = "add it there with its view's name, as in `{Self} => \"name\"`"
 )]
 pub trait ViewModel: Model + serde::Serialize {
-    const VIEW: &'static str;
+  const VIEW: &'static str;
 }
 
 #[macro_export]

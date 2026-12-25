@@ -36,21 +36,31 @@ island("ui-number-field", (host, parts, signal) => {
   input.addEventListener("input", check, { signal });
   input.addEventListener("change", normalize, { signal });
   input.form?.addEventListener("submit", normalize, { signal, capture: true });
-  input.form?.addEventListener("formdata", ({ formData }) => {
-    const clean = read(input.value, parted);
-    if (clean === undefined || !input.name || !formData.has(input.name)) return;
-    const { name } = input;
-    const all = formData.getAll(name);
-    all[all.indexOf(input.value)] = clean;
-    formData.delete(name);
-    for (const one of all) formData.append(name, one as string);
-  }, { signal });
-  input.addEventListener("keydown", (event) => {
-    const by = BY[event.key];
-    if (!by || chord(event) || event.shiftKey || composing(event)) return;
-    event.preventDefault();
-    go(by);
-  }, { signal });
+  input.form?.addEventListener(
+    "formdata",
+    ({ formData }) => {
+      const clean = read(input.value, parted);
+      if (input.disabled || clean === undefined || clean === input.value || !input.name) return;
+      const { name } = input;
+      const all = formData.getAll(name);
+      const at = all.indexOf(input.value);
+      if (at < 0) return;
+      all[at] = clean;
+      formData.delete(name);
+      for (const one of all) formData.append(name, one as string);
+    },
+    { signal },
+  );
+  input.addEventListener(
+    "keydown",
+    (event) => {
+      const by = BY[event.key];
+      if (!by || chord(event) || event.shiftKey || composing(event)) return;
+      event.preventDefault();
+      go(by);
+    },
+    { signal },
+  );
   for (const type of ["reset", "surface:settled"]) input.form?.addEventListener(type, later, { signal });
   document.addEventListener("surface:shown", later, { signal });
   check();
