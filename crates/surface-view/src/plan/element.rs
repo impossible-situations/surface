@@ -39,7 +39,7 @@ impl Comp<'_> {
           ),
         )
       }
-      if !self.rows.is_empty() && self.scope.is_empty() && !self.p.markdown {
+      if !self.rows.is_empty() && !self.live && !self.p.markdown {
         self.p.notes.push(Fault::new(
           &self.file,
           e.pos,
@@ -105,11 +105,13 @@ impl Comp<'_> {
       (kids, kf, ka) = (ka.kids.clone(), up.file.clone(), up.args.clone())
     }
     let outer = match e.tag.as_str() {
-      tag @ ("a" | "button") => self.inside.iter().rev().find(|t| *t == "a" || *t == "button").map(|o| (tag, o.clone())),
-      tag => self.inside.iter().find(|o| *o == "form" && tag == "form").map(|o| (tag, o.clone())),
+      "a" | "button" => self.inside.iter().rev().find(|t| *t == "a" || *t == "button"),
+      "form" => self.inside.iter().find(|o| *o == "form"),
+      _ => None,
     };
-    if let Some((tag, outer)) = outer {
-      self.fault(e.pos, "markup", (format!("a <{tag}> cannot be inside a <{outer}>, so a browser ends the first there"), None))
+    if let Some(outer) = outer {
+      let text = format!("a <{}> cannot be inside a <{outer}>, so a browser ends the first there", e.tag);
+      self.fault(e.pos, "markup", (text, None))
     }
     self.inside.push(e.tag.clone());
     self.labels += (e.tag == "label") as usize;
@@ -333,7 +335,7 @@ impl Comp<'_> {
         }
         t.plain.push((n.into(), v.map(String::from)))
       }
-      _ if n.starts_with("on-") && self.scope.is_empty() => {
+      _ if n.starts_with("on-") && !self.live => {
         let f = v.unwrap_or("").trim_end_matches("()");
         let set = self.set;
         match self.islands.last().map(|i| (i.name.clone(), &set.islands[&i.name].acts)) {
@@ -394,7 +396,17 @@ impl Comp<'_> {
           Ok(())
         };
         let ok = match &act {
-          Act::Set(l, r) => live_target(l).and_then(|()| live_expr(r)).and_then(|()| env.ty(l)).and_then(|t| env.want(r, &t)),
+          Act::Set(l, r) => live_target(l)
+            .and_then(|()| match l {
+              Expr::Path(p) if p.len() == 1 && self.scope.contains(&p[0]) => Err((
+                format!("`{}` is a row of a list, so a live action cannot replace it", p[0]),
+                Some(format!("set a field on `{}` instead", p[0])),
+              )),
+              _ => Ok(()),
+            })
+            .and_then(|()| live_expr(r))
+            .and_then(|()| env.ty(l))
+            .and_then(|t| env.want(r, &t)),
           Act::Push(l) => live_target(l).and_then(|()| env.ty(l)).and_then(|t| match t {
             Ty::List(t) => {
               blank = Some(t.blank());
@@ -467,7 +479,7 @@ impl Comp<'_> {
     match x {
       Expr::Str(s) if s.is_empty() && !n.starts_with("data-") && n != "value" && n != "alt" => {}
       Expr::Str(s) => t.plain.push((out.into(), Some(s))),
-      Expr::Bool(b) if n.starts_with("aria-") || n.starts_with("data-") => t.plain.push((out.into(), Some(b.to_string()))),
+      Expr::Bool(b) if crate::render::word_bool(out) => t.plain.push((out.into(), Some(b.to_string()))),
       Expr::Bool(b) => {
         if b {
           t.plain.push((out.into(), None))

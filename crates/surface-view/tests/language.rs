@@ -209,8 +209,15 @@ fn a_live_view_does_only_what_a_browser_can() {
     format!("<div each=\"r in rows\"><input type=\"hidden\" bind=\"r.id\"><button type=\"button\" on-click=\"{act}\">x</button></div>")
   };
   let made = |act: &str| surface_view::script::module(&live(&press(act)).unwrap());
-  assert!(made("rows.move(r, -1)").contains("move(_3,_4,-1)"));
-  assert!(made("n = n - -1").contains("_1=(_1-(-1))"));
+  assert!(made("rows.move(r, -1)").contains("move(_0.rows,_1,-1)"));
+  assert!(made("n = n - -1").contains("_0.n=(_0.n-(-1))"));
+  assert!(made("r.name = 'x'").contains("(_0,_1)=>_1.name=\"x\""));
+  assert!(says(&press("r = r")).contains("is a row of a list"));
+  let top = surface_view::script::module(
+    &live("<input type=\"number\" bind=\"n\" aria-label=\"N\"><button type=\"button\" on-click=\"n = 0\">x</button>").unwrap(),
+  );
+  assert!(top.contains("number((_0)=>_0.n,($,_0)=>_0.n=$)"), "{top}");
+  assert!(top.contains("on(\"click\",(_0)=>_0.n=0)"), "{top}");
   for act in ["rows.push() rows.push()", "n = 1 2", "n 1 = 2", "add(r) r"] {
     assert!(says(&press(act)).contains("more after the end"), "{act}\n{}", says(&press(act)))
   }
@@ -364,6 +371,13 @@ fn a_number_in_a_joined_parameter_is_written_for_where_it_lands() {
   let plan = set.unwrap_or_else(|f| panic!("{}", f[0])).plan("page", &ty()).unwrap_or_else(|f| panic!("{}", f[0]));
   let out = render::render(&plan, &json!({"n": 1284}), &Reader::new("en-AU", "UTC", None, Moment(0)));
   assert_eq!(out, "<a href=\"/orders/1284\" id=\"row-1284 of 1284\">1,284 of 1,284</a>");
+
+  let set = Set::read(&files(&[("card.view.html", card), ("page.view.html", "<Card href=\"/at/{at}\" label=\"At {at}\" />")]), &[]);
+  let plan = set.unwrap_or_else(|f| panic!("{}", f[0])).plan("page", &ty()).unwrap_or_else(|f| panic!("{}", f[0]));
+  let out = render::render(&plan, &json!({"at": 1_798_070_400}), &Reader::new("en-AU", "UTC", None, Moment(0)));
+  assert!(out.contains("href=\"/at/2026-12-24T00%3A00%3A00Z\""), "{out}");
+  assert!(out.contains("id=\"row-At 2026-12-24T00:00:00Z\""), "{out}");
+  assert!(!out.ends_with(">At 2026-12-24T00:00:00Z</a>"), "{out}");
 }
 
 #[test]
@@ -400,6 +414,10 @@ fn a_button_may_be_named_by_a_picture_or_another_element() {
 #[test]
 fn an_attribute_that_needs_a_word_is_given_one() {
   assert_eq!(html("<p draggable=\"{n == 1}\" hidden=\"{n == 1}\">x</p>"), "<p draggable=\"false\">x</p>");
+  assert_eq!(
+    html("<p draggable=\"{true}\" spellcheck=\"{false}\" hidden=\"{false}\">x</p>"),
+    "<p draggable=\"true\" spellcheck=\"false\">x</p>"
+  );
 }
 
 #[test]
@@ -412,6 +430,13 @@ fn a_stylesheet_says_where_it_is_broken() {
   assert_eq!(css("card.css", ".root[title=\"the button\"] { display: flex; }"), "");
   assert_eq!(css("card.css", "::view-transition-group(button) { display: flex; }"), "");
   assert!(css("card.css", ".root button { display: flex; }").contains("this reaches into <button>"));
+  assert_eq!(css("card.css", ".root /* button */ { display: flex; }"), "");
+  assert_eq!(css("card.css", ".root /* #id */ { padding: var(--space-1) /* !important */; }"), "");
+  assert_eq!(css("base.css", "/* .x */ body /* .y */ { margin: 0; }"), "");
+  assert!(css("card.css", ".root { margin: 0 !important; }").contains("`!important` is refused"));
+  assert!(css("card.css", ".root /* c */ button { display: flex; }").contains("this reaches into <button>"));
+  assert!(css("card.css", ".root /* c */ { margin: 0; } .root { padding: 0; }").contains("`.root` is written twice"));
+  assert_eq!(css("card.css", ".root[title=\"a \\\" button\"] { display: flex; }"), "");
 }
 
 #[test]
@@ -441,7 +466,7 @@ fn a_live_field_may_have_any_name() {
   let src = "<form live=\"new, count, rows\"><p>{count.count('lamp', 'lamps')}</p><p>{new.count('a', 'b')}</p><p each=\"count in rows\"><input type=\"hidden\" bind=\"count.id\"><span>{count.name}</span></p></form>";
   let set = Set::read(&files(&[("page.view.html", src)]), &["live".to_string()]).unwrap_or_else(|f| panic!("{}", f[0]));
   let made = surface_view::script::module(&set.plan("page", &ty).unwrap_or_else(|f| panic!("{}", f[0])));
-  for says in ["(_0,_1,_2)=>count(_1,\"lamp\",\"lamps\")", "(_0,_1,_2)=>count(_0,\"a\",\"b\")", "(_0,_1,_2,_3)=>_3.name"] {
+  for says in ["(_0)=>count(_0.count,\"lamp\",\"lamps\")", "(_0)=>count(_0.new,\"a\",\"b\")", "(_0,_1)=>_1.name"] {
     assert!(made.contains(says), "{made}")
   }
 }

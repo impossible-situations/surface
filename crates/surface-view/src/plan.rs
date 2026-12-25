@@ -81,6 +81,7 @@ struct Comp<'a> {
   p: Plan,
   file: String,
   faults: Vec<Fault>,
+  live: bool,
   scope: Vec<String>,
   rows: Vec<(String, Expr, Ty)>,
   islands: Vec<Island>,
@@ -186,6 +187,7 @@ impl Set {
       file: file.clone(),
       own,
       faults: vec![],
+      live: false,
       scope: vec![],
       rows: vec![],
       islands: vec![],
@@ -467,7 +469,7 @@ impl Comp<'_> {
     if !rest.is_empty() {
       segs.push(Expr::Str(rest.into()))
     }
-    if segs.len() > 1 || mode != Mode::Keep {
+    if mode != Mode::Keep {
       at.resize(segs.len(), pos);
       for (x, pos) in segs.iter_mut().zip(at) {
         self.shown(x, pos, env, mode)?
@@ -577,7 +579,7 @@ impl Comp<'_> {
     }
     let mut root = None;
     let mut live_prev: Vec<(usize, bool)> = vec![];
-    let scope_at = self.scope.len();
+    let was_live = self.live;
     if def.is_none()
       && let Some(at) = e.get("live")
     {
@@ -590,7 +592,7 @@ impl Comp<'_> {
             live_prev.push((idx, x.2));
             x.2 = true;
             self.p.live.push((n.clone(), x.1.clone()));
-            self.scope.push(n.clone())
+            self.live = true
           }
           None => {
             let h = hint(n, env.names.iter().map(|x| &x.0));
@@ -678,7 +680,7 @@ impl Comp<'_> {
       for (idx, was) in live_prev.into_iter().rev() {
         env.names[idx].2 = was;
       }
-      self.scope.truncate(scope_at);
+      self.live = was_live;
     }
     if when.is_none() && each.is_none() {
       return out.extend(made);

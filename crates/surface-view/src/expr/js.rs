@@ -7,11 +7,14 @@ pub(crate) struct Js<'a> {
 }
 impl Js<'_> {
   pub(crate) fn given(&self) -> String {
-    (0..self.scope.len()).map(|i| format!("_{i}")).collect::<Vec<_>>().join(",")
+    (0..=self.scope.len()).map(|i| format!("_{i}")).collect::<Vec<_>>().join(",")
   }
   fn path(&self, p: &[String]) -> String {
-    let i = self.scope.iter().rposition(|n| *n == p[0]).expect("the plan names what is in scope");
-    std::iter::once(&format!("_{i}")).chain(&p[1..]).cloned().collect::<Vec<_>>().join(".")
+    let head = match self.scope.iter().rposition(|n| *n == p[0]) {
+      Some(i) => format!("_{}", i + 1),
+      None => format!("_0.{}", p[0]),
+    };
+    std::iter::once(head).chain(p[1..].iter().cloned()).collect::<Vec<_>>().join(".")
   }
   pub(crate) fn of(&mut self, e: &Expr) -> String {
     let q = |s: &str| serde_json::to_string(s).unwrap();

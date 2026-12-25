@@ -30,7 +30,7 @@ export const attr =
   (name: string, fn: Fn): Part =>
   (b) =>
     watch(b, fn, (v) => {
-      const next = typeof v === "boolean" && !/^(aria-|data-|draggable|spellcheck)/.test(name) ? (v ? "" : null) : String(v);
+      const next = typeof v === "boolean" && !/^(aria-|data-|draggable$|spellcheck$)/.test(name) ? (v ? "" : null) : String(v);
       if (next === null) b.el.removeAttribute(name);
       else if (next !== b.el.getAttribute(name)) b.el.setAttribute(name, next);
     });
@@ -203,9 +203,7 @@ const repeat = (
 
 export const live = (table: Part[]) => (root: Element) => {
   let saved = root.querySelector("script")!.textContent!;
-  const data = JSON.parse(saved);
-  const names = Object.keys(data);
-  const scope = names.map((name) => data[name]);
+  const scope: Scope = [JSON.parse(saved)];
   const runs: Run[] = [];
   const early: Run[] = [];
   const update = () => {
@@ -214,8 +212,7 @@ export const live = (table: Part[]) => (root: Element) => {
     if (focus !== document.activeElement && focus?.isConnected) focus.focus();
   };
   const reset = (next: string) => {
-    const state = JSON.parse((saved = next));
-    names.forEach((name, i) => (scope[i] = state[name]));
+    scope[0] = JSON.parse((saved = next));
     update();
   };
   index(table, root);

@@ -63,12 +63,13 @@ pub(crate) fn attr(n: &str, x: &str, o: &mut String) {
     o.push('"')
   }
 }
+pub(crate) fn word_bool(n: &str) -> bool {
+  n.starts_with("aria-") || n.starts_with("data-") || matches!(n, "draggable" | "spellcheck")
+}
 fn put(n: &str, e: &Expr, v: &Vars<'_>, o: &mut String) {
   let x = eval(e, v);
   match x.flag() {
-    Some(b) if n.starts_with("aria-") || n.starts_with("data-") || matches!(n, "draggable" | "spellcheck") => {
-      attr(n, if b { "true" } else { "false" }, o)
-    }
+    Some(b) if word_bool(n) => attr(n, if b { "true" } else { "false" }, o),
     Some(false) => {}
     Some(true) => attr(n, "", o),
     None => attr(n, &x.text(), o),

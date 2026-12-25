@@ -80,8 +80,8 @@ fn scan<'a>(src: &'a str, f: &mut dyn FnMut(Bit<'a>)) {
     (a + t.len() - t.trim_start().len(), t.trim())
   };
   while i < b.len() {
-    if src.is_char_boundary(i) && src[i..].starts_with("/*") {
-      i += src[i..].find("*/").map_or(src.len() - i, |n| n + 2);
+    if b[i] == b'/' && b.get(i + 1) == Some(&b'*') {
+      i += src[i + 2..].find("*/").map_or(b.len() - i, |n| n + 4);
       if src[a..i].trim_start().starts_with("/*") {
         a = i
       }
@@ -112,6 +112,58 @@ fn scan<'a>(src: &'a str, f: &mut dyn FnMut(Bit<'a>)) {
         a = i + 1
       }
       _ => {}
+    }
+    i += 1;
+  }
+}
+
+fn unmasked(s: &str, brackets: bool, mut f: impl FnMut(usize)) {
+  let b = s.as_bytes();
+  let (mut i, mut depth) = (0, 0usize);
+  while i < b.len() {
+    if b[i] == b'/' && b.get(i + 1) == Some(&b'*') {
+      i += s[i + 2..].find("*/").map_or(b.len() - i, |n| n + 4);
+      continue;
+    }
+    if matches!(b[i], b'"' | b'\'') {
+      let q = b[i];
+      i += 1;
+      while i < b.len() && b[i] != q {
+        i += 1 + (b[i] == b'\\') as usize
+      }
+      i += (i < b.len()) as usize;
+      continue;
+    }
+    if brackets {
+      match b[i] {
+        b'[' => {
+          if depth == 0 {
+            f(i)
+          }
+          depth += 1;
+          i += 1;
+          continue;
+        }
+        b']' => {
+          depth = depth.saturating_sub(1);
+          i += 1;
+          continue;
+        }
+        b'(' if depth > 0 || s[..i].rsplit("::").next().is_some_and(|n| n.starts_with("view-transition") && word(n) == n) => {
+          depth += 1;
+          i += 1;
+          continue;
+        }
+        b')' if depth > 0 => {
+          depth -= 1;
+          i += 1;
+          continue;
+        }
+        _ => {}
+      }
+    }
+    if depth == 0 && s.is_char_boundary(i) {
+      f(i)
     }
     i += 1;
   }
@@ -178,31 +230,14 @@ fn reaches(src: &str, tags: &[&str]) -> Vec<(String, Pos)> {
     if let Bit::Open(a, t) = b
       && !t.starts_with('@')
     {
-      let (mut depth, mut quote) = (0, None);
-      for (i, _) in t
-        .char_indices()
-        .filter(|(i, c)| {
-          match (quote, c) {
-            (Some(q), c) if q == *c => quote = None,
-            (Some(_), _) => {}
-            (None, '"' | '\'') => quote = Some(*c),
-            (None, '[') => depth += 1,
-            (None, ']') => depth -= 1,
-            (None, '(') if depth > 0 || t[..*i].rsplit("::").next().is_some_and(|n| n.starts_with("view-transition") && word(n) == n) => {
-              depth += 1
-            }
-            (None, ')') if depth > 0 => depth -= 1,
-            _ => {}
+      unmasked(t, true, |i| {
+        if t.as_bytes()[i].is_ascii_lowercase() && !t[..i].ends_with(|p: char| p.is_alphanumeric() || "-_.:#[\"=".contains(p)) {
+          let w = word(&t[i..]);
+          if tags.contains(&w) {
+            out.push((w.into(), Pos::at(src, a + i)))
           }
-          depth == 0 && quote.is_none()
-        })
-        .filter(|(i, c)| c.is_ascii_lowercase() && !t[..*i].ends_with(|p: char| p.is_alphanumeric() || "-_.:#[\"=".contains(p)))
-      {
-        let w = word(&t[i..]);
-        if tags.contains(&w) {
-          out.push((w.into(), Pos::at(src, a + i)))
         }
-      }
+      })
     }
   });
   out
@@ -275,7 +310,8 @@ impl Styles {
     Self::parses(file, src, bad);
     let own = declared(src);
     let mut classes: BTreeMap<String, Class> = BTreeMap::new();
-    let (mut states, mut open): (Vec<_>, Vec<(String, Vec<Set>)>) = (vec![], vec![]);
+    let mut states = vec![];
+    let mut open: Vec<(Option<String>, Vec<Set>)> = vec![];
     scan(src, &mut |bit| {
       let mut fault = |i: usize, text: String, help: Option<String>| bad.push(Fault::new(file, Pos::at(src, i), "style", text, help));
       match bit {
@@ -283,49 +319,54 @@ impl Styles {
           open.pop();
         }
         Bit::Open(a, t) => {
+          let mut bare = None;
           if !t.starts_with('@') {
-            let in_bracket = |idx: usize| {
-              let (mut depth, mut q) = (0usize, None);
-              for b in t.as_bytes()[..idx].iter().copied() {
-                match q {
-                  Some(c) if b == c => q = None,
-                  Some(_) => {}
-                  None if b == b'"' || b == b'\'' => q = Some(b),
-                  None if b == b'[' => depth += 1,
-                  None if b == b']' => depth = depth.saturating_sub(1),
-                  _ => {}
+            let bytes = t.as_bytes();
+            let mut other = false;
+            unmasked(t, true, |i| match bytes[i] {
+              b'.' => {
+                let w = word(&t[i + 1..]);
+                if !w.is_empty() && !w.as_bytes()[0].is_ascii_digit() {
+                  classes.entry(w.into()).or_insert(Class { pos: Pos::at(src, a + i), base: vec![] });
+                  if i == 0 { bare = Some(w) } else { other = true }
+                } else {
+                  other = true
                 }
               }
-              depth > 0
-            };
-            for (i, _) in t.match_indices('.').filter(|x| !in_bracket(x.0) && !(t.contains("::view-transition") && t[..x.0].ends_with('*')))
-            {
-              let w = word(&t[i + 1..]);
-              if !w.is_empty() && !w.as_bytes()[0].is_ascii_digit() {
-                classes.entry(w.into()).or_insert(Class { pos: Pos::at(src, a + i), base: vec![] });
+              b'#' => {
+                other = true;
+                fault(a + i, "an id selector outranks every class".into(), Some("give the element a class".into()))
               }
-            }
-            for (i, _) in t.match_indices('#').filter(|x| !in_bracket(x.0)) {
-              fault(a + i, "an id selector outranks every class".into(), Some("give the element a class".into()))
-            }
-            for (i, _) in t.match_indices("[data-") {
-              let n = word(&t[i + 1..]);
-              if let Some(v) = t[i + 1 + n.len()..].strip_prefix('=') {
-                let said = match v.chars().next() {
-                  Some(q @ ('"' | '\'')) => v[1..].split(q).next().unwrap_or_default(),
-                  _ => word(v),
-                };
-                states.push((n.into(), said.into(), Pos::at(src, a + i)))
+              b'[' => {
+                other = true;
+                if t[i..].starts_with("[data-") {
+                  let n = word(&t[i + 1..]);
+                  if let Some(v) = t[i + 1 + n.len()..].strip_prefix('=') {
+                    let said = match v.chars().next() {
+                      Some(q @ ('"' | '\'')) => v[1..].split(q).next().unwrap_or_default(),
+                      _ => word(v),
+                    };
+                    states.push((n.into(), said.into(), Pos::at(src, a + i)))
+                  }
+                }
               }
+              b => {
+                if bare.is_none_or(|w| i > w.len() && !b.is_ascii_whitespace()) {
+                  other = true
+                }
+              }
+            });
+            if other {
+              bare = None
             }
             if open.is_empty()
-              && let Some(c) = t.strip_prefix('.').filter(|c| word(c) == *c)
+              && let Some(c) = bare
               && classes.get(c).is_some_and(|k| !k.base.is_empty())
             {
               fault(a, format!("`.{c}` is written twice"), Some("put both rules in one".into()))
             }
           }
-          open.push((t.into(), vec![]));
+          open.push((bare.map(String::from), vec![]));
         }
         Bit::Decl(a, t) => {
           let Some((prop, v)) = t.split_once(':') else { return };
@@ -335,9 +376,15 @@ impl Styles {
             return fault(a, "`composes` is refused".into(), Some("give the element both classes".into()));
           }
           let find = |s: &str| start + v.find(s).unwrap_or(0);
-          if v.contains("!important") {
+          let mut important = None;
+          unmasked(v, false, |i| {
+            if important.is_none() && v.as_bytes()[i] == b'!' && word(v[i + 1..].trim_start()).eq_ignore_ascii_case("important") {
+              important = Some(start + i)
+            }
+          });
+          if let Some(at) = important {
             fault(
-              find("!important"),
+              at,
               "`!important` is refused".into(),
               Some("layers already put a component above the base and a utility above a component".into()),
             )
@@ -369,8 +416,8 @@ impl Styles {
             }
             before.push((sets.clone(), prop.into()));
           }
-          if let [(sel, _)] = open.as_slice()
-            && let Some(c) = sel.strip_prefix('.').and_then(|c| classes.get_mut(c))
+          if let [(Some(c), _)] = open.as_slice()
+            && let Some(c) = classes.get_mut(c)
           {
             c.base.push(Decl {
               name: prop.into(),
