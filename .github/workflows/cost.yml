@@ -42,6 +42,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            last=$(gh run list --workflow cost.yml --branch main --commit "$GITHUB_SHA" --status completed --json conclusion,event,url \
+              --jq 'map(select(.event != "pull_request" and (.conclusion | IN("success", "failure"))))[0] // empty | "\(.conclusion) \(.url)"')
+            if [[ -n "$last" ]]; then
+              echo "Nothing has changed since ${last#* }, so this ends as that did." >> "$GITHUB_STEP_SUMMARY"
+              [[ "$last" == success* ]]
+              exit
+            fi
+          fi
           before=${AGAINST:-$(gh run list --workflow cost.yml --branch main --status success --json event,headSha --jq 'map(select(.event != "pull_request"))[0].headSha // empty')}
           if [[ -z "$before" ]]; then
             python scripts/measures/cost.py
