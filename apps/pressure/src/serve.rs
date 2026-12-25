@@ -519,13 +519,9 @@ async fn chaos(State(a): S, ask: Ask, b: Bytes) -> Response {
     (w.delay, w.refuse, w.others, w.asked) = (n("delay"), n("refuse"), n("others"), 0);
   }
   let may = MAY.iter().find(|m| m.0 == form(&b, "may")).map_or("edit", |m| m.0);
-  let back = ask
-    .headers
-    .get(header::REFERER)
-    .and_then(|r| r.to_str().ok())
-    .and_then(|r| r.splitn(4, '/').nth(3))
-    .map_or("/board".into(), |p| format!("/{p}"));
-  ([(header::SET_COOKIE, format!("may={may}; Path=/; SameSite=Lax"))], Redirect::to(&back)).into_response()
+  let from = ask.came_from();
+  let back = from.as_ref().and_then(|u| u.path_and_query()).map_or("/board", |p| p.as_str());
+  ([(header::SET_COOKIE, format!("may={may}; Path=/; SameSite=Lax"))], Redirect::to(back)).into_response()
 }
 async fn others(a: Arc<App>) {
   let mut n = 0u32;

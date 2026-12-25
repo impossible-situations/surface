@@ -56,6 +56,12 @@ impl Session {
   pub fn count(&self) -> u32 {
     self.bag.iter().map(|l| l.1).sum()
   }
+  pub fn full(&self) -> i64 {
+    self.bag.iter().map(|(item, many)| item.price() * *many as i64).sum()
+  }
+  pub fn total(&self) -> i64 {
+    self.bag.iter().map(|(item, many)| self.price(item.price()) * *many as i64).sum()
+  }
   pub fn is_new(&mut self, press: &str) -> bool {
     if press.is_empty() {
       return true;

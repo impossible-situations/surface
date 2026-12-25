@@ -44,10 +44,7 @@ struct Want {
 impl Want {
   fn new(ask: &Ask) -> Want {
     let (from, to) = (ask.query("from").to_string(), ask.query("to").to_string());
-    let kinds = form_urlencoded::parse(ask.address().split_once('?').map_or("", |x| x.1).as_bytes())
-      .filter(|x| x.0 == "kind")
-      .filter_map(|x| KINDS.iter().position(|k| k.0 == x.1))
-      .collect();
+    let kinds = ask.query_all("kind").into_iter().filter_map(|v| KINDS.iter().position(|k| k.0 == v)).collect();
     let day = |d: &str, end: bool| ask.reader.day(d, end).map(|m| m.0);
     let from_on = |t: i64| i64::from(ALL) - (*LAST - t).div_euclid(APART);
     let refusal = if !from.is_empty() && !to.is_empty() && from > to { "The first day is after the last." } else { "" };

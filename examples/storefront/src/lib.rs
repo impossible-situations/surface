@@ -18,8 +18,7 @@ pub fn app() -> App {
     page::<YourPrice>("your-price"),
     page::<Bag>("bag"),
     page::<Account>("account"),
-    page::<BagPage>("bag-page"),
-    page::<AccountPage>("account-page"),
+    page::<Alone>("alone"),
     page::<Missing>("missing").shared(),
   ];
   App::new(env!("CARGO_MANIFEST_DIR"), 4412, pages, serve::routes)

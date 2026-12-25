@@ -77,50 +77,61 @@ impl Room {
     Person { id: format!("{n:x}"), name, tint: (n >> 8) % 6 + 1, program: false, at: None, until: Instant::now() + AWAY }
   }
 
-  fn welcome<'a>(&self, plan: &'a mut Laid, key: &str) -> Option<&'a mut Person> {
-    if !plan.people.contains_key(key) {
+  fn welcome(&self, plan: &mut Laid, key: &str) -> Option<bool> {
+    let added = !plan.people.contains_key(key);
+    if added {
       if key.is_empty() || plan.people.len() >= MOST {
         return None;
       }
       plan.people.insert(key.into(), self.person(key));
-      self.feed.send(Told::Here);
     }
-    let person = plan.people.get_mut(key)?;
-    person.until = Instant::now() + AWAY;
-    Some(person)
+    plan.people.get_mut(key)?.until = Instant::now() + AWAY;
+    Some(added)
   }
   pub fn seen(&self, key: &str) {
-    self.welcome(&mut self.plan(), key);
+    let mut plan = self.plan();
+    if self.welcome(&mut plan, key) == Some(true) {
+      self.feed.send(Told::Here);
+    }
   }
   pub fn point(&self, key: &str, at: Option<(usize, u32, u32)>) {
     let mut plan = self.plan();
     let Some(person) = plan.people.get_mut(key) else { return };
+    person.until = Instant::now() + AWAY;
+    if person.at == at {
+      return;
+    }
     let was = std::mem::replace(&mut person.at, at);
     self.feed.send(if at.is_some() { Told::At(key.into()) } else { Told::Gone(person.id.clone()) });
     if was.map(|x| x.0) != at.map(|x| x.0) {
       self.feed.send(Told::Here);
     }
   }
-  pub fn sit(&self, key: &str, seat: usize, by: &str) -> Result<(), Refused> {
+  pub fn sit(&self, key: &str, seat: usize, by: &str) -> Result<Option<usize>, Refused> {
     let mut plan = self.plan();
-    self.welcome(&mut plan, key).ok_or(Refused::Full)?;
+    let added = self.welcome(&mut plan, key).ok_or(Refused::Full)?;
     if let Some(who) = plan.seats[seat].who.clone() {
-      return if who == key { Ok(()) } else { Err(Refused::Held(plan.people.get(&who).map_or(String::new(), |p| p.name.clone()))) };
+      if added {
+        self.feed.send(Told::Here);
+      }
+      return if who == key { Ok(None) } else { Err(Refused::Held(plan.people.get(&who).map_or(String::new(), |p| p.name.clone()))) };
     }
-    self.stand_up(&mut plan, key, by);
+    let had = self.stand_up(&mut plan, key, by);
     self.set(&mut plan, seat, Some(key.into()), by);
     self.feed.send(Told::Here);
-    Ok(())
+    Ok(had)
   }
-  pub fn stand(&self, key: &str, by: &str) {
+  pub fn stand(&self, key: &str, seat: usize, by: &str) {
     let mut plan = self.plan();
-    self.stand_up(&mut plan, key, by);
-    self.feed.send(Told::Here);
-  }
-  fn stand_up(&self, plan: &mut Laid, key: &str, by: &str) {
-    if let Some(seat) = plan.seat_of(key) {
-      self.set(plan, seat, None, by);
+    if plan.seat_of(key) == Some(seat) {
+      self.set(&mut plan, seat, None, by);
+      self.feed.send(Told::Here);
     }
+  }
+  fn stand_up(&self, plan: &mut Laid, key: &str, by: &str) -> Option<usize> {
+    let seat = plan.seat_of(key)?;
+    self.set(plan, seat, None, by);
+    Some(seat)
   }
   fn set(&self, plan: &mut Laid, seat: usize, who: Option<String>, by: &str) {
     let version = plan.seats[seat].version + 1;
@@ -142,15 +153,22 @@ impl Room {
   }
 }
 
-pub struct Watching(Arc<Room>, String);
+pub struct Watching(Arc<Room>, Option<String>);
 impl Watching {
   pub fn new(room: &Arc<Room>, key: &str) -> Watching {
     let mut plan = room.plan();
-    *plan.open.entry(key.into()).or_default() += 1;
-    room.welcome(&mut plan, key);
-    room.feed.send(Told::Here);
+    let tracked = if let Some(added) = room.welcome(&mut plan, key) {
+      let open = plan.open.entry(key.into()).or_default();
+      *open += 1;
+      if added || *open == 1 {
+        room.feed.send(Told::Here);
+      }
+      Some(key.into())
+    } else {
+      None
+    };
     drop(plan);
-    Watching(room.clone(), key.into())
+    Watching(room.clone(), tracked)
   }
   pub fn room(&self) -> &Room {
     &self.0
@@ -158,16 +176,18 @@ impl Watching {
 }
 impl Drop for Watching {
   fn drop(&mut self) {
+    let Some(key) = &self.1 else { return };
     let mut plan = self.0.plan();
-    if let Some(open) = plan.open.get_mut(&self.1).filter(|n| **n > 1) {
+    if let Some(open) = plan.open.get_mut(key).filter(|n| **n > 1) {
       *open -= 1;
       return;
     }
-    plan.open.remove(&self.1);
-    let Some(person) = plan.people.get_mut(&self.1) else { return };
+    plan.open.remove(key);
+    let Some(person) = plan.people.get_mut(key) else { return };
     person.until = Instant::now() + AWAY;
-    person.at = None;
-    self.0.feed.send(Told::Gone(person.id.clone()));
+    if person.at.take().is_some() {
+      self.0.feed.send(Told::Gone(person.id.clone()));
+    }
     self.0.feed.send(Told::Here);
   }
 }

@@ -34,10 +34,10 @@ fn aud(minor: i64) -> Money {
 }
 
 fn page(ask: &Ask, main: View, d: Document) -> Response {
-  let meta = d.meta.into_iter().chain([("color-scheme", "light dark".into())]).collect();
+  let d = d.meta("color-scheme", "light dark");
   ask.page(
     &[("top", ask.view("top", &Top {})), ("main", main)],
-    Document { title: format!("{} · Lantern Street", d.title), meta, body: ask.view("outer", &Outer {}).to_string(), ..d },
+    Document { title: format!("{} · Lantern Street", d.title), body: ask.view("outer", &Outer {}).to_string(), ..d },
   )
 }
 fn missing(ask: &Ask) -> Response {
@@ -65,7 +65,6 @@ fn product(item: Item) -> Product {
     about: lamp.about.into(),
     shape: lamp.shape,
     finish: FINISHES[item.finish].0,
-    size: SIZES[item.size].1.into(),
     price: aud(item.price()),
     stock: item.stock(),
     finishes: FINISHES.iter().enumerate().map(|(finish, f)| pick(Item { finish, ..item }, f.2)).collect(),
@@ -83,8 +82,7 @@ fn your_price(ask: &Ask, s: &Session, item: Item) -> View {
   ask.view("your-price", &YourPrice { price: aud(s.price(item.price())), trade: s.off() > 0 })
 }
 fn bag(ask: &Ask, s: &Session, id: &str, refusal: &str) -> View {
-  let full: i64 = s.bag.iter().map(|(item, many)| item.price() * *many as i64).sum();
-  let total: i64 = s.bag.iter().map(|(item, many)| s.price(item.price()) * *many as i64).sum();
+  let (full, total) = (s.full(), s.total());
   let lines = s
     .bag
     .iter()
@@ -118,22 +116,33 @@ fn account(ask: &Ask, s: &Session, id: &str, why: &str, then: &str) -> View {
   )
 }
 
-fn redrawn<'a>(ask: &'a Ask, s: &Session, refusal: &str) -> Patch<'a> {
-  let from = ask.came_from();
-  let answer = ask
+fn shell<'a>(ask: &'a Ask, s: &Session, refusal: &str) -> Patch<'a> {
+  ask
     .answer()
     .region("yours", &yours(ask, s))
     .region("bag", &bag(ask, s, "bag", refusal))
-    .region("account", &account(ask, s, "account", "", ""));
-  match from.as_ref().map(|u| u.path()) {
-    Some("/shop/bag") => answer.region("bag-here", &bag(ask, s, "bag-here", refusal)),
-    Some("/shop/account") => answer.region("account-here", &account(ask, s, "account-here", "", "")),
-    Some(path) => match path.strip_prefix("/shop/").and_then(|lamp| shown(lamp, from.as_ref()?.query().unwrap_or(""))) {
-      Some(item) => answer.region("your-price", &your_price(ask, s, item)),
-      None => answer,
-    },
-    None => answer,
+    .region("account", &account(ask, s, "account", "", ""))
+}
+fn with_bag<'a>(ask: &'a Ask, s: &Session, refusal: &str) -> Patch<'a> {
+  let answer = shell(ask, s, refusal);
+  if ask.came_from().is_some_and(|u| u.path() == "/shop/bag") {
+    answer.region("bag-here", &bag(ask, s, "bag-here", refusal))
+  } else {
+    answer
   }
+}
+fn with_page<'a>(ask: &'a Ask, s: &Session) -> Patch<'a> {
+  let answer = shell(ask, s, "");
+  match ask.came_from().as_ref().map(|u| u.path()) {
+    Some("/shop/bag") => answer.region("bag-here", &bag(ask, s, "bag-here", "")),
+    Some("/shop/account") => answer.region("account-here", &account(ask, s, "account-here", "", "")),
+    _ => answer,
+  }
+}
+fn with_price<'a>(answer: Patch<'a>, ask: &'a Ask, s: &Session) -> Patch<'a> {
+  let Some(from) = ask.came_from() else { return answer };
+  let Some(item) = from.path().strip_prefix("/shop/").and_then(|lamp| shown(lamp, from.query().unwrap_or(""))) else { return answer };
+  answer.region("your-price", &your_price(ask, s, item))
 }
 fn shown(lamp: &str, query: &str) -> Option<Item> {
   Item::named(lamp, &field(query.as_bytes(), "finish"), &field(query.as_bytes(), "size"))
@@ -164,7 +173,7 @@ async fn lamp(Path(id): Path<String>, ask: Ask) -> Response {
 }
 
 async fn all_yours(State(shop): S, ask: Ask) -> Response {
-  if ask.patch { redrawn(&ask, &shop.sessions.of(&ask), "").send() } else { Redirect::to("/shop/account").into_response() }
+  if ask.patch { shell(&ask, &shop.sessions.of(&ask), "").send() } else { Redirect::to("/shop/account").into_response() }
 }
 async fn price(State(shop): S, ask: Ask) -> Response {
   let Some(item) = Item::from_key(&ask.query("of")) else { return StatusCode::NOT_FOUND.into_response() };
@@ -175,8 +184,8 @@ async fn price(State(shop): S, ask: Ask) -> Response {
 }
 
 async fn see_bag(State(shop): S, ask: Ask) -> Response {
-  let bag = bag(&ask, &shop.sessions.of(&ask), "bag-here", "");
-  page(&ask, ask.view("bag-page", &BagPage { bag }), Document::titled("Your bag"))
+  let body = bag(&ask, &shop.sessions.of(&ask), "bag-here", "");
+  page(&ask, ask.view("alone", &Alone { key: "bag".into(), title: "Your bag".into(), body }), Document::titled("Your bag"))
 }
 async fn add(State(shop): S, ask: Ask, sent: Bytes) -> Response {
   let Some(item) = Item::from_key(&field(&sent, "item")) else { return StatusCode::BAD_REQUEST.into_response() };
@@ -189,7 +198,7 @@ async fn add(State(shop): S, ask: Ask, sent: Bytes) -> Response {
     }
   });
   let refusal = if fits { String::new() } else { few(item) };
-  let answer = if ask.patch { redrawn(&ask, &s, &refusal).open("bag-drawer").send() } else { Redirect::to("/shop/bag").into_response() };
+  let answer = if ask.patch { with_bag(&ask, &s, &refusal).open("bag-drawer").send() } else { Redirect::to("/shop/bag").into_response() };
   keeping(cookie, answer)
 }
 fn few(item: Item) -> String {
@@ -212,7 +221,7 @@ async fn set_lines(State(shop): S, ask: Ask, sent: Bytes) -> Response {
       }
     }
   });
-  let answer = if ask.patch { redrawn(&ask, &s, &refusal).send() } else { Redirect::to("/shop/bag").into_response() };
+  let answer = if ask.patch { with_bag(&ask, &s, &refusal).send() } else { Redirect::to("/shop/bag").into_response() };
   keeping(cookie, answer)
 }
 async fn order(State(shop): S, ask: Ask) -> Response {
@@ -229,7 +238,7 @@ async fn order(State(shop): S, ask: Ask) -> Response {
     if s.bag.is_empty() {
       return;
     }
-    let total = s.bag.iter().map(|(item, many)| s.price(item.price()) * *many as i64).sum();
+    let total = s.total();
     let number = shop.orders.fetch_add(1, Ordering::Relaxed);
     s.orders.push(Placed { number, at: Reader::now(), count: s.count(), total });
     s.bag.clear();
@@ -237,16 +246,16 @@ async fn order(State(shop): S, ask: Ask) -> Response {
   });
   match placed {
     _ if !ask.patch => Redirect::to("/shop/account").into_response(),
-    Some(n) => redrawn(&ask, &s, "").toast(&format!("Order {n} is placed")).send(),
-    None => redrawn(&ask, &s, "").send(),
+    Some(n) => with_page(&ask, &s).toast(&format!("Order {n} is placed")).send(),
+    None => with_page(&ask, &s).send(),
   }
 }
 const WHY: &str = "Sign in to place your order. Your bag comes with you.";
 
 async fn see_account(State(shop): S, ask: Ask) -> Response {
   let then = ask.query("then") == "bag";
-  let shown = account(&ask, &shop.sessions.of(&ask), "account-here", if then { WHY } else { "" }, if then { "bag" } else { "" });
-  page(&ask, ask.view("account-page", &AccountPage { account: shown }), Document::titled("Your account"))
+  let body = account(&ask, &shop.sessions.of(&ask), "account-here", if then { WHY } else { "" }, if then { "bag" } else { "" });
+  page(&ask, ask.view("alone", &Alone { key: "account".into(), title: "Your account".into(), body }), Document::titled("Your account"))
 }
 async fn sign_in(State(shop): S, ask: Ask, sent: Bytes) -> Response {
   let who = field(&sent, "person");
@@ -255,7 +264,7 @@ async fn sign_in(State(shop): S, ask: Ask, sent: Bytes) -> Response {
   let (s, cookie) = shop.sessions.sign_in(&ask, person);
   let bag_next = field(&sent, "then") == "bag";
   let answer = if ask.patch {
-    let answer = redrawn(&ask, &s, "").toast(&format!("Signed in as {}", person.name));
+    let answer = with_price(with_page(&ask, &s), &ask, &s).toast(&format!("Signed in as {}", person.name));
     if bag_next { answer.open("bag-drawer").send() } else { answer.send() }
   } else {
     Redirect::to(if bag_next { "/shop/bag" } else { "/shop/account" }).into_response()
@@ -264,8 +273,12 @@ async fn sign_in(State(shop): S, ask: Ask, sent: Bytes) -> Response {
 }
 async fn sign_out(State(shop): S, ask: Ask) -> Response {
   let cookie = shop.sessions.sign_out(&ask);
-  let answer =
-    if ask.patch { redrawn(&ask, &Session::default(), "").toast("Signed out").send() } else { Redirect::to("/shop").into_response() };
+  let empty = Session::default();
+  let answer = if ask.patch {
+    with_price(with_page(&ask, &empty), &ask, &empty).toast("Signed out").send()
+  } else {
+    Redirect::to("/shop").into_response()
+  };
   keeping(Some(cookie), answer)
 }
 

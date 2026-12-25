@@ -10,7 +10,7 @@ model! {
     pub struct Plan { pub at: String, pub me: String, pub here: View, pub tables: Vec<Table> }
     pub struct Seat {
         pub id: String, pub place: String, pub version: u32, pub label: String, pub held: Held,
-        pub who: String, pub short: String, pub tint: String, pub mine: View,
+        pub short: String, pub tint: String, pub mine: View,
     }
     pub struct Face { pub id: String, pub name: String, pub short: String, pub tint: String, pub doing: String, pub away: bool, pub program: bool }
     pub struct Here { pub count: u32, pub free: u32, pub faces: Vec<Face> }

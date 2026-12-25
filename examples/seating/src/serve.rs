@@ -47,50 +47,57 @@ fn seat(ask: &Ask, room: &Room, plan: &Laid, n: usize, key: &str) -> View {
     };
     let id = n.to_string();
     let tint = who.tint.to_string();
-    ask.view(
-      "seat",
-      &Seat { id, place: (n % PLACES).to_string(), version, label, held, who: who.name.clone(), short: short(&who.name), tint, mine },
-    )
+    ask.view("seat", &Seat { id, place: (n % PLACES).to_string(), version, label, held, short: short(&who.name), tint, mine })
   };
-  match &now.who {
-    Some(who) if who == key => drawn(Held::Mine, &room.person(key), now.version, View::default()),
-    Some(who) => drawn(Held::Taken, plan.people.get(who).unwrap_or(&room.person(who)), now.version, View::default()),
+  let (held, who) = match now.who.as_deref() {
+    Some(who) if who == key => (Held::Mine, key),
+    Some(who) => (Held::Taken, who),
+    None => (Held::Free, key),
+  };
+  let owned;
+  let person = match plan.people.get(who) {
+    Some(p) => p,
     None => {
-      let person = room.person(key);
-      let mine = drawn(Held::Mine, &person, now.version, View::default());
-      drawn(Held::Free, &person, now.version, mine)
+      owned = room.person(who);
+      &owned
     }
-  }
+  };
+  let mine = if matches!(held, Held::Free) { drawn(Held::Mine, person, now.version, View::default()) } else { View::default() };
+  drawn(held, person, now.version, mine)
 }
 fn pointer(ask: &Ask, p: &Person) -> Option<(usize, View)> {
   let (table, x, y) = p.at?;
   Some((table, ask.view("pointer", &Pointer { id: p.id.clone(), name: p.name.clone(), tint: p.tint.to_string(), x, y })))
 }
 fn here(ask: &Ask, plan: &Laid, key: &str) -> View {
-  let face = |(who, p): (&String, &Person)| Face {
-    id: p.id.clone(),
-    name: if who == key { format!("{} (you)", p.name) } else { p.name.clone() },
-    short: short(&p.name),
-    tint: p.tint.to_string(),
-    doing: match (plan.seat_of(who), p.at) {
-      _ if plan.is_away(who) => "Away".into(),
-      (Some(n), _) => format!("At table {}", n / PLACES + 1),
-      (None, Some((t, ..))) => format!("Looking at table {}", t + 1),
-      _ => "Standing".into(),
-    },
-    away: plan.is_away(who),
-    program: p.program,
+  let face = |(who, p): (&String, &Person)| {
+    let away = who != key && plan.is_away(who);
+    Face {
+      id: p.id.clone(),
+      name: if who == key { format!("{} (you)", p.name) } else { p.name.clone() },
+      short: short(&p.name),
+      tint: p.tint.to_string(),
+      doing: match (plan.seat_of(who), p.at) {
+        _ if away => "Away".into(),
+        (Some(n), _) => format!("At table {}", n / PLACES + 1),
+        (None, Some((t, ..))) => format!("Looking at table {}", t + 1),
+        _ => "Standing".into(),
+      },
+      away,
+      program: p.program,
+    }
   };
   let free = plan.seats.iter().filter(|s| s.who.is_none()).count() as u32;
   ask.view("here", &Here { count: plan.people.len() as u32, free, faces: plan.people.iter().map(face).collect() })
 }
 fn told<'a>(room: &Room, ask: &'a Ask, what: &Told) -> Option<Patch<'a>> {
-  let (plan, key, answer) = (room.plan(), me(ask), ask.answer());
+  let (key, answer) = (me(ask), ask.answer());
   Some(match what {
-    Told::Here => answer.region("here", &here(ask, &plan, key)),
-    Told::Seat(n, by) => answer.by(by).region(&format!("seat-{n}"), &seat(ask, room, &plan, *n, key)),
+    Told::Here => answer.region("here", &here(ask, &room.plan(), key)),
+    Told::Seat(n, by) => answer.by(by).region(&format!("seat-{n}"), &seat(ask, room, &room.plan(), *n, key)),
     Told::At(who) if who == key => return None,
     Told::At(who) => {
+      let plan = room.plan();
       let (table, drawn) = pointer(ask, plan.people.get(who)?)?;
       answer.insert(&format!("over-{table}"), At::End, &drawn)
     }
@@ -103,10 +110,10 @@ async fn supper(State(room): S, ask: Ask) -> Response {
     "" => (new_key(), true),
     key => (key.to_string(), false),
   };
-  let at = room.feed.at();
   room.seen(&key);
   let main = {
     let plan = room.plan();
+    let at = room.feed.at();
     let tables = (0..TABLES)
       .map(|t| Table {
         id: t.to_string(),
@@ -115,7 +122,8 @@ async fn supper(State(room): S, ask: Ask) -> Response {
         pointers: plan.people.iter().filter(|p| *p.0 != key).filter_map(|p| pointer(&ask, p.1)).filter(|p| p.0 == t).map(|p| p.1).collect(),
       })
       .collect();
-    ask.view("plan", &Plan { at, me: room.person(&key).name, here: here(&ask, &plan, &key), tables })
+    let me = plan.people.get(&key).map_or_else(|| room.person(&key).name, |p| p.name.clone());
+    ask.view("plan", &Plan { at, me, here: here(&ask, &plan, &key), tables })
   };
   let document = Document { body: ask.view("outer", &Outer {}).to_string(), ..Document::titled("Supper at the boathouse") };
   let mut r = ask.page(&[("main", main)], document.meta("color-scheme", "light dark"));
@@ -142,24 +150,22 @@ async fn sit(State(room): S, Path(n): Path<usize>, ask: Ask, sent: Bytes) -> Res
     return StatusCode::NOT_FOUND.into_response();
   }
   let (key, by) = (me(&ask), ask.idempotency_key().to_string());
-  let had = room.plan().seat_of(key);
-  let refused = if field(&sent, "leave").is_empty() {
-    room.sit(key, n, &by).err()
+  let done = if field(&sent, "leave").is_empty() {
+    room.sit(key, n, &by)
   } else {
-    if had == Some(n) {
-      room.stand(key, &by);
-    }
-    None
+    room.stand(key, n, &by);
+    Ok(None)
   };
   if !ask.patch {
     return Redirect::to("/supper").into_response();
   }
   let plan = room.plan();
-  let answer = had.into_iter().chain([n]).fold(ask.answer(), |a, n| a.region(&format!("seat-{n}"), &seat(&ask, &room, &plan, n, key)));
-  match refused {
-    None => answer.region("here", &here(&ask, &plan, key)).send(),
-    Some(Refused::Held(who)) => answer.toast(&format!("{who} sat there first.")).refused().send(),
-    Some(Refused::Full) => answer.toast("The room is full. You can still watch.").refused().send(),
+  let freed = done.as_ref().ok().copied().flatten();
+  let answer = freed.into_iter().chain([n]).fold(ask.answer(), |a, n| a.region(&format!("seat-{n}"), &seat(&ask, &room, &plan, n, key)));
+  match done {
+    Ok(_) => answer.region("here", &here(&ask, &plan, key)).send(),
+    Err(Refused::Held(who)) => answer.toast(&format!("{who} sat there first.")).refused().send(),
+    Err(Refused::Full) => answer.toast("The room is full. You can still watch.").refused().send(),
   }
 }
 

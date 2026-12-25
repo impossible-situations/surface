@@ -39,4 +39,14 @@ island("plan-room", (host, _, signal) => {
     },
     { signal },
   );
+  host.addEventListener(
+    "focusout",
+    (e) => {
+      if (!host.contains(e.relatedTarget as Node | null)) {
+        next = {};
+        void send();
+      }
+    },
+    { signal },
+  );
 });

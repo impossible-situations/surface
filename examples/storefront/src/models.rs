@@ -19,7 +19,7 @@ model! {
     pub struct Shelf { pub lamps: Vec<Card> }
     pub struct Pick { pub href: String, pub label: String, pub finish: Finish, pub on: bool }
     pub struct Product {
-        pub id: String, pub name: String, pub about: String, pub shape: Shape, pub finish: Finish, pub size: String,
+        pub id: String, pub name: String, pub about: String, pub shape: Shape, pub finish: Finish,
         pub price: Money, pub stock: Stock, pub finishes: Vec<Pick>, pub sizes: Vec<Pick>, pub facts: Vec<Fact>,
         pub yours: String, pub others: Vec<Card>,
     }
@@ -29,10 +29,9 @@ model! {
 
     pub struct Line { pub key: String, pub name: String, pub detail: String, pub href: String, pub shape: Shape, pub finish: Finish, pub many: u32, pub sum: Money }
     pub struct Bag { pub id: String, pub lines: Vec<Line>, pub refusal: String, pub trade: bool, pub off: Money, pub total: Money }
-    pub struct BagPage { pub bag: View }
 
     pub struct Persona { pub id: String, pub name: String, pub about: String }
     pub struct Order { pub number: String, pub at: Moment, pub count: u32, pub total: Money }
     pub struct Account { pub id: String, pub why: String, pub then: String, pub name: String, pub about: String, pub orders: Vec<Order>, pub people: Vec<Persona> }
-    pub struct AccountPage { pub account: View }
+    pub struct Alone { pub key: String, pub title: String, pub body: View }
 }

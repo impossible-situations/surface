@@ -55,7 +55,11 @@ impl Item {
   }
   pub fn from_key(key: &str) -> Option<Item> {
     let mut parts = key.split('.');
-    Item::named(parts.next()?, parts.next()?, parts.next()?)
+    let (lamp, finish, size) = (parts.next()?, parts.next()?, parts.next()?);
+    if parts.next().is_some() || finish.is_empty() || size.is_empty() {
+      return None;
+    }
+    Item::named(lamp, finish, size)
   }
   pub fn key(&self) -> String {
     format!("{}.{}.{}", self.of().id, FINISHES[self.finish].1, SIZES[self.size].0)
@@ -63,11 +67,12 @@ impl Item {
   pub fn of(&self) -> &'static Lamp {
     &LAMPS[self.lamp]
   }
-  pub fn choice(&self) -> String {
-    format!("finish={}&size={}", FINISHES[self.finish].1, SIZES[self.size].0)
-  }
   pub fn href(&self) -> String {
-    if self.finish == 0 && self.size == 0 { format!("/shop/{}", self.of().id) } else { format!("/shop/{}?{}", self.of().id, self.choice()) }
+    if self.finish == 0 && self.size == 0 {
+      format!("/shop/{}", self.of().id)
+    } else {
+      format!("/shop/{}?finish={}&size={}", self.of().id, FINISHES[self.finish].1, SIZES[self.size].0)
+    }
   }
   pub fn price(&self) -> i64 {
     self.of().price + SIZES[self.size].2
