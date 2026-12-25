@@ -65,20 +65,24 @@ let view = ask.finish(&kept, &known);
 | --- | --- |
 | Left out | A program with no way to hear of changes made elsewhere. A read is kept only as long as `.ttl` says |
 | `Changes::alone()` | One copy that is the only thing changing its data |
-| `Changes::from(Postgres::new(url, tls)?)` | Several copies on one database, from `crates/surface-postgres` |
-| `Changes::from(source)` | Anything else that can say what changed since a `Cursor`, such as a service followed over HTTP. `Log` is what that service would keep |
+| `Changes::from(Memory::default())` | In-process copies sharing one log, from `crates/surface-changes` (`memory` feature) |
+| `Changes::from(Postgres::new(url, tls)?)` | Several copies on one database, from `crates/surface-changes` (`postgres` feature) |
+| `Changes::from(Valkey::new(url, tls)?)` | Several copies coordinating through Valkey Streams, from `crates/surface-changes` (`valkey` feature) |
+| `Changes::from(source)` | Anything else that implements `Source`, such as a service followed over HTTP. `Log` is what that service would keep |
 
-With Postgres, run `surface_postgres::SCHEMA` in the app's own migrations, and announce a change in the transaction that makes it:
+With Postgres, run `surface_changes::postgres::SCHEMA` in the app's own migrations, and announce a change in the transaction that makes it:
 
     select surface_changed('site/12/members', 'site/12/audit');
 
-- A change that rolls back is never told, and one that commits always is.
-- It needs a connection of its own that is not through a transaction pooler.
-- A program that changes data without this framework can run `notify surface_changes` after it commits. Otherwise its change is seen within two seconds.
+- Both `surface_epoch` and `surface_changes` are `UNLOGGED` tables to avoid WAL write overhead. After an unclean crash or standby promotion, Postgres truncates both tables and the next listener mints a fresh epoch, invalidating every copy's cache cleanly.
+- A change that rolls back is never told, and one that commits inserts the topics and notifies listeners via `pg_notify`.
+- It needs a connection of its own to the primary that is not through a transaction pooler.
 - A transaction that stays open holds back news of every change made after it began. Whoever made a change still sees it.
 - Clear old changes with `select surface_clear('1 day')`.
 - Each copy checks what it holds in its own memory, so nothing is asked over the network to find that a page is still right. When a copy stops hearing, it trusts nothing told and reads again.
 - Give every copy the same `Settings::outline_key`, so each knows what the others have sent.
+
+With Valkey, `ask.changed([...]).await` and `surface.changed([...]).await` publish directly to the stream. If Valkey restarts without persistence or evicts keys, a fresh epoch is minted and every copy invalidates its cache cleanly.
 
 Reads are kept in each copy, not in a shared store. An ordinary database query takes about as long as asking a key-value store, so a shared one would pay only for slow reads, and only for the first in each copy.
 

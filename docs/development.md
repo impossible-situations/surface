@@ -44,7 +44,7 @@ Each is a script that takes about a minute or less. `tests/harness.py` compiles 
 | Any TypeScript | `npm run types` and `cargo run -p prebuild -- --check` |
 | `runtime/core/`, `feed.rs`, `stream.rs` or `http/` | `tests/pressure.py` |
 | `held.rs`, `patch.ts`, `patch/` or `draft.ts` | `tests/answers.py` |
-| `changes.rs`, `reads.rs`, `shelf.rs`, `show.rs`, `live.rs`, `follow.ts` or `surface-postgres` | `tests/reads.py`, with a Postgres to use. A line that says `STALE` is a page that was wrong |
+| `changes.rs`, `reads.rs`, `shelf.rs`, `show.rs`, `live.rs`, `follow.ts` or `surface-changes` | `tests/reads.py` and `cargo test -p surface-changes --all-features`, with Postgres and Valkey to use. A line that says `STALE` is a page that was wrong |
 | `behaviours/` or `kit/components/` | `tests/kit.py` in all three engines |
 | `upload.rs`, `upload.ts` or the signature | `tests/uploads.py` |
 | `cargo-surface`, the starter or `site/start.json` | `tests/portable.py` and `tests/start.py` |

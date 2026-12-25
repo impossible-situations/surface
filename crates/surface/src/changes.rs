@@ -54,9 +54,13 @@ pub struct Batch {
     pub topics: Vec<(String, u64)>,
 }
 pub type Told<'a> = Pin<Box<dyn Future<Output = Result<Batch, String>> + Send + 'a>>;
+pub type Published<'a> = Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>>;
 
 pub trait Source: Send + Sync + 'static {
     fn next(&self, order: u64, at: u64, wait: Duration) -> Told<'_>;
+    fn publish<'a>(&'a self, _topics: &'a [String]) -> Published<'a> {
+        Box::pin(async { Ok(()) })
+    }
     fn ring(&self) {}
     fn quiet(&self) -> Duration {
         Duration::from_secs(2)
@@ -204,6 +208,16 @@ impl Changes {
         drop(k);
         self.0.tick.send_modify(|n| *n += 1);
     }
+    pub(crate) async fn announce(&self, names: &[String]) -> Cursor {
+        let hashed: Vec<Topic> = names.iter().map(topic).collect();
+        self.mark(&hashed);
+        if let Some(source) = &self.0.source
+            && let Err(e) = source.publish(names).await
+        {
+            eprintln!("changes could not be published: {e}");
+        }
+        self.catch_up().await
+    }
     pub(crate) async fn catch_up(&self) -> Cursor {
         let Some(s) = &self.0.source else { return self.cursor() };
         let began = self.0.known.lock().unwrap().begun;
@@ -247,7 +261,7 @@ impl Changes {
         let k = self.0.known.lock().unwrap();
         since.order == k.order && since.at >= k.floor && topics.into_iter().all(|t| k.last.get(&t).is_none_or(|l| *l < since.at))
     }
-    pub(crate) fn watch(&self) -> watch::Receiver<u64> {
+    pub fn watch(&self) -> watch::Receiver<u64> {
         self.0.tick.subscribe()
     }
 }
@@ -323,6 +337,12 @@ impl Log {
 impl Source for Log {
     fn next(&self, order: u64, at: u64, wait: Duration) -> Told<'_> {
         Box::pin(async move { Ok(self.after(order, at, wait).await) })
+    }
+    fn publish<'a>(&'a self, topics: &'a [String]) -> Published<'a> {
+        Box::pin(async move {
+            self.tell(topics);
+            Ok(())
+        })
     }
 }
 
