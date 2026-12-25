@@ -6,6 +6,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tests"))
 from engine import browser
 from harness import ROOT, App, built
 
+SHOWN = ROOT / "apps/site/measures.json"
+NEAR = 0.05
 SENT = """(own) => {
     const sent = { page: performance.getEntriesByType("navigation")[0].encodedBodySize, styles: 0, scripts: 0, fonts: 0 };
     const kinds = { css: "styles", js: "scripts", woff2: "fonts" };
@@ -38,11 +40,25 @@ def pages(app):
         page.context.close()
 
 
+def figures(said):
+    kinds = ("page", "styles", "scripts", "fonts")
+    return {f"{p['site']} {kind}": p[kind] for p in said["pages"] for kind in kinds} | said["files"]
+
+
+def both(was, now):
+    was, now = figures(was), figures(now)
+    return {name: (was.get(name, 0), now.get(name, 0)) for name in was | now}
+
+
 if __name__ == "__main__":
-    with built("site", release=True) as program, program.serve() as server, browser() as b:
+    with built("site") as program, program.serve() as server, browser() as b:
         app = App(b, server)
         sent = sorted(pages(app), key=lambda p: p["page"] + p["styles"] + p["scripts"] + p["fonts"])
         files = scripts(app, program.at / "build")
-    (ROOT / "apps/site/measures.json").write_text(json.dumps({"pages": sent, "files": files}, indent=1) + "\n")
+    now = {"pages": sent, "files": files}
+    if sys.argv[1:] == ["--check"]:
+        stale = [name for name, (was, is_) in both(json.loads(SHOWN.read_text()), now).items() if abs(is_ - was) > max(NEAR * was, 40)]
+        sys.exit(f"run {sys.argv[0]}, because the measures page is out of date for {', '.join(stale)}" if stale else 0)
+    SHOWN.write_text(json.dumps(now, indent=1) + "\n")
     for p in sent:
         print(f"{p['site']:10} {p['page']:>7} html {p['styles']:>6} css {p['scripts']:>6} js {p['fonts']:>6} fonts")

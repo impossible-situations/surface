@@ -45,6 +45,7 @@ jobs:
       - run: cargo deny check
       - run: cargo test --workspace --locked
       - run: cargo run -p xtask --locked -- prebuild --check
+      - run: cargo run -p xtask --locked -- sizes
       - run: cargo run -p site --locked -- check
       - run: npm run types
 
@@ -126,8 +127,8 @@ jobs:
           cargo test -p surface-changes --all-features --locked
       - name: Run the suites
         env:
-          EVERYWHERE: tests/browser.py tests/kit.py tests/pressure.py tests/answers.py tests/uploads.py tests/site.py examples/workshop/checks.py
-          ONCE: ${{ matrix.browser == 'chrome' && 'tests/release.py tests/dev.py tests/layout.py tests/portable.py tests/start.py tests/reads.py' || '' }}
+          EVERYWHERE: tests/browser.py tests/kit.py tests/pressure.py tests/answers.py tests/uploads.py tests/site.py examples/seating/checks.py examples/storefront/checks.py examples/workshop/checks.py
+          ONCE: ${{ matrix.browser == 'chrome' && 'tests/release.py tests/dev.py tests/layout.py tests/portable.py tests/start.py tests/reads.py tests/leaks.py' || '' }}
         run: |
           failed=()
           for suite in $EVERYWHERE $ONCE; do
@@ -139,8 +140,41 @@ jobs:
             echo "::group::tests/layout.py site"
             python tests/layout.py site || failed+=("tests/layout.py site")
             echo "::endgroup::"
+            echo "::group::scripts/measures/weight.py --check"
+            python scripts/measures/weight.py --check || failed+=("scripts/measures/weight.py --check")
+            echo "::endgroup::"
           fi
           if ((${#failed[@]})); then echo "::error::failed: ${failed[*]}"; exit 1; fi
+
+  cost:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: before
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install --upgrade pip && pip install --group dev
+      - name: Compare what it costs to run with the branch it merges into
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          python scripts/measures/cost.py --against before ||
+            gh pr view "$PR" --json labels --jq '.labels[].name' | grep -qx costs-more
 
   image:
     runs-on: ubuntu-24.04-arm
