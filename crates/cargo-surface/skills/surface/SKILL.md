@@ -9,7 +9,7 @@ Surface draws pages on the server from views and typed data. A view is HTML in a
 
 ## Starting an app
 
-Rust 1.97 or later is needed. Node is not.
+Rust 1.98 or later is needed. Node is not.
 
 ```sh
 cargo install --git https://github.com/impossible-situations/surface cargo-surface
@@ -76,7 +76,7 @@ Use the first of these that does the job.
 3. `draft="/address"` on a form posts it on each change and draws it again. Use it when fields depend on each other.
 4. `guess` on a form shows the expected result before the answer. Never guess a total or a price.
 5. A live view, which runs in the browser. Use it when the page has to respond without the server.
-6. An island: a `.ts` file beside the view, for pointer, focus or drawing work. It needs esbuild, from `npm install --save-dev esbuild`.
+6. An island: a `.ts` file beside the view, for pointer, focus or drawing work.
 
 Links and forms work with no script. Keep it that way: write the form and its handler first.
 

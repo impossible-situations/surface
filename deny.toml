@@ -19,6 +19,7 @@ allow-wildcard-paths = true
 deny = [
     { crate = "surface-kit", wrappers = ["pressure", "site", "workbench", "workshop", "xtask"], reason = "The kit is opt-in, so no framework crate may depend on it." },
     { crate = "lightningcss", wrappers = ["surface-view"], reason = "Only the checker reads styles, and a deployed app is built without the checker." },
+    { crate = "rolldown", wrappers = ["surface"], reason = "Only the build bundles scripts, and a deployed app is built without tools." },
     { crate = "rustls", reason = "An app chooses its TLS stack and hands surface-changes the connector." },
     { crate = "native-tls", reason = "An app chooses its TLS stack and hands surface-changes the connector." },
     { crate = "openssl-sys", reason = "An app chooses its TLS stack and hands surface-changes the connector." },
@@ -28,7 +29,10 @@ deny = [
 allow = [
     "MIT",
     "Apache-2.0",
+    "BSD-2-Clause",
     "BSD-3-Clause",
+    "BSL-1.0",
+    "ISC",
     "Unicode-3.0",
     "Zlib",
 ]

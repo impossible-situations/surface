@@ -3,16 +3,26 @@ use crate::{
     config::{ALWAYS, WANTED},
     places::FRAMEWORK,
 };
+use futures_util::future::try_join_all;
+use rolldown::{
+    Bundler, BundlerOptions, BundlerTransformOptions, CodeSplittingMode, Either, InputItem, IsExternal, LogLevel, ModuleType, OutputFormat,
+    Platform, RawMinifyOptions, ResolveOptions, TsConfig,
+};
+use rolldown_common::Output;
+use rolldown_error::{BuildDiagnostic, EventKind};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
+    future::Future,
     path::{Path, PathBuf},
-    process::Command,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 use surface_view::digest;
 
-const TARGET: &str = "--target=chrome123,firefox128,safari17.5";
+const TARGETS: [&str; 3] = ["chrome123", "firefox128", "safari17.5"];
 const COPIED: &str = "island";
 const BUILT: &str = "built.json";
 
@@ -32,6 +42,15 @@ pub struct Wanted {
     pub framework: BTreeMap<String, PathBuf>,
     pub app: BTreeMap<String, PathBuf>,
 }
+
+struct ChunkMeta {
+    inputs: Vec<PathBuf>,
+    imports: Vec<String>,
+}
+
+type Bundle = (Code, BTreeMap<String, ChunkMeta>);
+type Alias = Vec<(String, Vec<Option<String>>)>;
+type External = Arc<dyn Fn(&str) -> bool + Send + Sync>;
 
 fn core() -> PathBuf {
     Path::new(FRAMEWORK).join("runtime/core")
@@ -112,14 +131,14 @@ pub fn make(c: &Config, p: &Places, want: &Wanted, work: &Path) -> Result<Code, 
             left.app.insert(n.clone(), at.clone());
         }
     }
-    let home = std::fs::canonicalize(&p.source).unwrap_or(p.source.clone());
-    code.extend(framework(&home, &left, work)?.0);
-    code.extend(app(&home, &left.app, &c.modules.wanted, own.as_deref(), work)?.0);
+    code.extend(framework(&left, work)?.0);
+    code.extend(app(&left.app, &c.modules.wanted, own.as_deref(), work)?.0);
     Ok(code)
 }
 
-fn framework(home: &Path, want: &Wanted, work: &Path) -> Result<(Code, Meta), String> {
-    let (mut code, mut meta) = esbuild(home, &want.framework, &["--external:@surface/*".into()], work)?;
+fn framework(want: &Wanted, work: &Path) -> Result<Bundle, String> {
+    let any_surface: External = Arc::new(|s: &str| s.starts_with("@surface/"));
+    let (mut code, mut meta) = bundle(&want.framework, any_surface, Vec::new(), work)?;
     if !want.cores.is_empty() {
         let mut entries = BTreeMap::new();
         for (n, always) in &want.cores {
@@ -131,30 +150,25 @@ fn framework(home: &Path, want: &Wanted, work: &Path) -> Result<(Code, Meta), St
             std::fs::write(&at, all).map_err(|e| e.to_string())?;
             entries.insert(n.clone(), at);
         }
-        let mut args = vec![format!("--alias:@surface/core={}", module("core").display())];
+        let alias = vec![("@surface/core$".into(), vec![Some(module("core").display().to_string())])];
+        let mut others = BTreeSet::new();
         for f in std::fs::read_dir(core()).map_err(|e| e.to_string())?.flatten() {
             if let Some(n) = f.file_name().to_str().and_then(|s| s.strip_suffix(".ts"))
                 && n != "core"
             {
-                args.push(format!("--external:@surface/{n}"));
+                others.insert(n.to_string());
             }
         }
-        let (c, m) = esbuild(home, &entries, &args, work)?;
+        let ext: External = Arc::new(move |s: &str| s.strip_prefix("@surface/").is_some_and(|n| others.contains(n)));
+        let (c, m) = bundle(&entries, ext, alias, work)?;
         code.extend(c);
-        meta.outputs.extend(m.outputs);
+        meta.extend(m);
     }
     Ok((code, meta))
 }
 
-fn app(
-    home: &Path,
-    entries: &BTreeMap<String, PathBuf>,
-    shared: &[String],
-    own: Option<&Path>,
-    work: &Path,
-) -> Result<(Code, Meta), String> {
-    let mut args: Vec<String> =
-        std::iter::once("core").chain(shared.iter().map(String::as_str)).map(|n| format!("--external:@surface/{n}")).collect();
+fn app(entries: &BTreeMap<String, PathBuf>, shared: &[String], own: Option<&Path>, work: &Path) -> Result<Bundle, String> {
+    let allowed: BTreeSet<String> = std::iter::once("core".to_string()).chain(shared.iter().cloned()).collect();
     let mut at: BTreeMap<String, PathBuf> = BTreeMap::from([(COPIED.to_string(), module(COPIED))]);
     for dir in [Some(Path::new(FRAMEWORK).join("runtime/behaviours")), own.map(Path::to_path_buf)].into_iter().flatten() {
         for f in std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten().map(|f| f.path()) {
@@ -165,90 +179,121 @@ fn app(
             }
         }
     }
-    args.extend(at.into_iter().filter(|(n, _)| !shared.contains(n)).map(|(n, f)| format!("--alias:@surface/{n}={}", f.display())));
-    esbuild(home, entries, &args, work)
+    let alias: Alias = at
+        .into_iter()
+        .filter(|(n, _)| !allowed.contains(n))
+        .map(|(n, f)| (format!("@surface/{n}$"), vec![Some(f.display().to_string())]))
+        .collect();
+    let ext: External = Arc::new(move |s: &str| s.strip_prefix("@surface/").is_some_and(|n| allowed.contains(n)));
+    bundle(entries, ext, alias, work)
 }
 
-#[derive(Deserialize, Default)]
-struct Meta {
-    outputs: BTreeMap<String, Output>,
-}
-#[derive(Deserialize)]
-struct Output {
-    inputs: BTreeMap<String, serde::de::IgnoredAny>,
-    imports: Vec<Import>,
-}
-#[derive(Deserialize)]
-struct Import {
-    path: String,
-}
-
-fn find(home: &Path) -> Option<PathBuf> {
-    let name = if cfg!(windows) { "esbuild.cmd" } else { "esbuild" };
-    let beside = |from: &Path| from.ancestors().map(|d| d.join("node_modules/.bin").join(name)).find(|f| f.is_file());
-    std::env::var_os("ESBUILD")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| beside(home))
-        .or_else(|| beside(Path::new(FRAMEWORK)))
-        .or_else(|| std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|f| f.is_file()))
+fn run_async<F, T>(future: F) -> T
+where
+    F: Future<Output = T> + Send,
+    T: Send,
+{
+    if let Ok(handle) = tokio::runtime::Handle::try_current()
+        && handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread
+    {
+        return tokio::task::block_in_place(|| handle.block_on(future));
+    }
+    std::thread::scope(|s| {
+        s.spawn(|| tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio runtime").block_on(future))
+            .join()
+            .expect("bundler thread")
+    })
 }
 
-fn esbuild(home: &Path, entries: &BTreeMap<String, PathBuf>, args: &[String], work: &Path) -> Result<(Code, Meta), String> {
+fn bundle(entries: &BTreeMap<String, PathBuf>, external: External, alias: Alias, work: &Path) -> Result<Bundle, String> {
     if entries.is_empty() {
         return Ok(Default::default());
     }
-    let own = || entries.keys().cloned().collect::<Vec<_>>().join(", ");
-    let program = find(home).ok_or_else(|| {
-        format!(
-            "esbuild is not installed, and it builds the scripts written here: {}. Run `npm install --save-dev esbuild` in {}",
-            own(),
-            home.display()
-        )
-    })?;
-    let (out, meta) = (work.join("out"), work.join("meta.json"));
-    let o = Command::new(&program)
-        .current_dir(work)
-        .args(entries.iter().map(|(n, f)| format!("{n}={}", f.display())))
-        .args([
-            "--bundle",
-            "--minify",
-            "--format=esm",
-            "--loader:.js=ts",
-            "--log-level=error",
-            "--color=false",
-            TARGET,
-            &format!("--outdir={}", out.display()),
-            &format!("--metafile={}", meta.display()),
-        ])
-        .args(args)
-        .output()
-        .map_err(|e| format!("{} did not start: {e}", program.display()))?;
-    if !o.status.success() {
-        return Err(explained(&String::from_utf8_lossy(&o.stderr)));
+    let work = work.to_path_buf();
+    let tasks: Vec<(String, PathBuf)> = entries.iter().map(|(n, p)| (n.clone(), p.clone())).collect();
+    let built = run_async(try_join_all(tasks.into_iter().map(|(name, entry)| {
+        let external = Arc::clone(&external);
+        let alias = alias.clone();
+        let work = work.clone();
+        async move { bundle_one(name, entry, external, alias, work).await }
+    })))?;
+    let mut code = Code::new();
+    let mut meta = BTreeMap::new();
+    for (name, text, chunk) in built {
+        code.insert(name.clone(), text);
+        meta.insert(name, chunk);
     }
-    let code = entries
-        .keys()
-        .map(|n| std::fs::read_to_string(out.join(format!("{n}.js"))).map(|t| (n.clone(), t)))
-        .collect::<Result<_, _>>()
-        .map_err(|e| e.to_string())?;
-    let meta = std::fs::read(&meta).map_err(|e| e.to_string()).and_then(|b| serde_json::from_slice(&b).map_err(|e| e.to_string()))?;
     Ok((code, meta))
 }
 
-fn explained(said: &str) -> String {
-    let lost: BTreeSet<&str> = said.split("Could not resolve \"@surface/").skip(1).filter_map(|s| s.split('"').next()).collect();
-    let help: String = lost
+async fn bundle_one(
+    name: String,
+    entry: PathBuf,
+    external: External,
+    alias: Alias,
+    work: PathBuf,
+) -> Result<(String, String, ChunkMeta), String> {
+    let mut bundler = Bundler::new(BundlerOptions {
+        input: Some(vec![InputItem { name: Some(name.clone()), import: entry.display().to_string() }]),
+        cwd: Some(work),
+        platform: Some(Platform::Browser),
+        format: Some(OutputFormat::Esm),
+        minify: Some(RawMinifyOptions::Bool(true)),
+        code_splitting: Some(CodeSplittingMode::Bool(false)),
+        log_level: Some(LogLevel::Silent),
+        tsconfig: Some(TsConfig::Auto(false)),
+        module_types: Some([(".js".into(), ModuleType::Ts)].into_iter().collect()),
+        transform: Some(BundlerTransformOptions {
+            target: Some(Either::Right(TARGETS.iter().map(|t| (*t).into()).collect())),
+            ..Default::default()
+        }),
+        external: Some(IsExternal::Fn(Some(Arc::new(move |spec, _, _| {
+            let yes = external(spec);
+            Box::pin(async move { Ok(yes) })
+        })))),
+        resolve: Some(ResolveOptions { alias: (!alias.is_empty()).then_some(alias), ..Default::default() }),
+        ..Default::default()
+    })
+    .map_err(|e| explained(&e.into_vec()))?;
+
+    let output = bundler.generate().await.map_err(|e| explained(&e.into_vec()))?;
+    let unresolved: Vec<BuildDiagnostic> =
+        output.warnings.into_iter().filter(|w| matches!(w.kind(), EventKind::UnresolvedImport)).collect();
+    if !unresolved.is_empty() {
+        return Err(explained(&unresolved));
+    }
+    let chunk = output
+        .assets
         .into_iter()
-        .map(|n| {
-            if module(n).exists() {
-                format!("\nadd \"{n}\" to modules.wanted in surface.json")
-            } else {
-                format!("\nthere is no @surface/{n}")
-            }
+        .find_map(|a| match a {
+            Output::Chunk(c) => Some(c),
+            Output::Asset(_) => None,
         })
-        .collect();
-    format!("{}{help}", said.trim())
+        .ok_or_else(|| format!("rolldown emitted no chunk for {name}"))?;
+    let inputs = chunk.modules.keys.iter().map(|id| PathBuf::from(id.as_str())).collect();
+    let imports = chunk.imports.iter().chain(&chunk.dynamic_imports).map(|s| s.to_string()).collect();
+    Ok((name, chunk.code.clone(), ChunkMeta { inputs, imports }))
+}
+
+fn explained(diagnostics: &[BuildDiagnostic]) -> String {
+    let mut lines = Vec::new();
+    let mut lost = BTreeSet::new();
+    for d in diagnostics {
+        lines.push(d.to_string());
+        if let Some(exp) = d.exporter()
+            && let Some(n) = exp.strip_prefix("@surface/")
+        {
+            lost.insert(n.to_string());
+        }
+    }
+    for n in lost {
+        if module(&n).exists() {
+            lines.push(format!("add \"{n}\" to modules.wanted in surface.json"));
+        } else {
+            lines.push(format!("there is no @surface/{n}"));
+        }
+    }
+    lines.join("\n")
 }
 
 static PREBUILD_ID: AtomicU64 = AtomicU64::new(0);
@@ -281,10 +326,10 @@ fn built(libraries: &[Library], work: &Path) -> Result<Vec<(PathBuf, Built)>, St
         .chain(libraries.iter().map(|l| std::fs::canonicalize(l.at).map(|p| (l.name.to_string(), p))))
         .collect::<Result<_, _>>()
         .map_err(|e| e.to_string())?;
-    let from = |o: &Output| -> BTreeMap<String, String> {
-        o.inputs
-            .keys()
-            .filter_map(|f| std::fs::canonicalize(work.join(f)).ok())
+    let from = |m: &ChunkMeta| -> BTreeMap<String, String> {
+        m.inputs
+            .iter()
+            .filter_map(|f| std::fs::canonicalize(f).ok())
             .filter_map(|f| {
                 let (n, r) = roots.iter().filter(|r| f.starts_with(&r.1)).max_by_key(|r| r.1.as_os_str().len())?;
                 let rel = f.strip_prefix(r).ok()?.to_string_lossy().replace('\\', "/");
@@ -292,18 +337,13 @@ fn built(libraries: &[Library], work: &Path) -> Result<Vec<(PathBuf, Built)>, St
             })
             .collect()
     };
-    let ready = |(code, meta): (Code, Meta), keys: &BTreeMap<String, String>| -> Built {
+    let ready = |(code, meta): Bundle, keys: &BTreeMap<String, String>| -> Built {
         code.into_iter()
             .map(|(n, code)| {
-                let o = meta
-                    .outputs
-                    .iter()
-                    .find(|(k, _)| Path::new(k).file_name().is_some_and(|f| *f == *format!("{n}.js")))
-                    .expect("esbuild names every output")
-                    .1;
+                let m = meta.get(&n).expect("rolldown names every output");
                 let needs =
-                    o.imports.iter().filter_map(|i| i.path.strip_prefix("@surface/")).filter(|n| *n != "core").map(String::from).collect();
-                (keys.get(&n).cloned().unwrap_or(n), Ready { from: from(o), needs, code })
+                    m.imports.iter().filter_map(|i| i.strip_prefix("@surface/")).filter(|n| *n != "core").map(String::from).collect();
+                (keys.get(&n).cloned().unwrap_or(n), Ready { from: from(m), needs, code })
             })
             .collect()
     };
@@ -322,7 +362,7 @@ fn built(libraries: &[Library], work: &Path) -> Result<Vec<(PathBuf, Built)>, St
         framework: framework_files,
         app: BTreeMap::new(),
     };
-    let mut all = vec![(home.join("runtime"), ready(framework(&home, &want, work)?, &keys))];
+    let mut all = vec![(home.join("runtime"), ready(framework(&want, work)?, &keys))];
     let shared: Vec<String> = WANTED.iter().map(|s| s.to_string()).collect();
     for (_, root) in &roots[1..] {
         let files = surface_view::Files::load(std::slice::from_ref(root)).map_err(|f| crate::check::list(&f))?;
@@ -336,7 +376,7 @@ fn built(libraries: &[Library], work: &Path) -> Result<Vec<(PathBuf, Built)>, St
             })
             .collect::<Result<_, _>>()
             .map_err(|e| e.to_string())?;
-        all.push((root.clone(), ready(app(&home, &entries, &shared, None, work)?, &BTreeMap::new())));
+        all.push((root.clone(), ready(app(&entries, &shared, None, work)?, &BTreeMap::new())));
     }
     Ok(all)
 }

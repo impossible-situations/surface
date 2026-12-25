@@ -1,9 +1,3 @@
-FROM node:26-trixie-slim@sha256:d1bc497dd8ceb2b022365a924f667bca16d1cfe64079911ede70f426a8346818 AS scripts
-WORKDIR /src
-COPY package.json package-lock.json ./
-RUN --mount=type=cache,target=/root/.npm,sharing=locked \
-    npm ci --no-audit --no-fund
-
 FROM rust:1.100.1-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f AS chef
 ENV RUSTUP_AUTO_INSTALL=0
 RUN apt-get update \
@@ -31,7 +25,6 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
 
 FROM cook AS build-site
 COPY . .
-COPY --from=scripts /src/node_modules node_modules
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     cargo auditable build --release --locked --target "$(uname -m)-unknown-linux-musl" -p site \
     && install -D -m 0555 "target/$(uname -m)-unknown-linux-musl/release/site" /out/site \
@@ -39,7 +32,6 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
 
 FROM cook AS build-workshop
 COPY . .
-COPY --from=scripts /src/node_modules node_modules
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     cargo run --locked -p workshop -- build \
     && cargo auditable build --release --locked --target "$(uname -m)-unknown-linux-musl" -p workshop --no-default-features \
