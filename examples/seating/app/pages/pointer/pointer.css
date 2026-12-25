@@ -1,0 +1,13 @@
+.root {
+  --tint: var(--tint-1);
+  overflow: visible;
+  fill: light-dark(var(--tint), color-mix(in oklab, var(--tint), white 45%));
+  transition: x var(--slow) linear, y var(--slow) linear;
+}
+.root[data-tint="2"] { --tint: var(--tint-2); }
+.root[data-tint="3"] { --tint: var(--tint-3); }
+.root[data-tint="4"] { --tint: var(--tint-4); }
+.root[data-tint="5"] { --tint: var(--tint-5); }
+.root[data-tint="6"] { --tint: var(--tint-6); }
+.arrow, .name { stroke: var(--floor); stroke-width: var(--size-outline); paint-order: stroke; stroke-linejoin: round; }
+.name { font-size: var(--text-small); font-weight: 600; }

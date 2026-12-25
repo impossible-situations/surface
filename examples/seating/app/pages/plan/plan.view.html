@@ -1,0 +1,14 @@
+<main id="main" class="root" stream="/supper/live?at={at}">
+  <header class="head">
+    <h1 class="title">Supper at the boathouse</h1>
+    <p>You are <strong>{me}</strong>. Take a seat, and open this page in a second window to see it change there.</p>
+  </header>
+  <plan-room class="room" data-to="/supper/at">
+    <section class="table" each="t in tables" data-key="{t.id}" data-table="{t.id}" aria-label="{t.name}">
+      <span class="top" aria-hidden="true">{t.name}</span>
+      {t.seats}
+      <svg id="over-{t.id}" class="over" aria-hidden="true">{t.pointers}</svg>
+    </section>
+  </plan-room>
+  {here}
+</main>

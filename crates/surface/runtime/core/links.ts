@@ -13,7 +13,6 @@ if (touch) idle(() => void (doc.querySelector("[data-guess]") ? import("@surface
 nav?.addEventListener("navigate", (event) => {
   if (page.leaving || event.navigationType === "reload" || !event.canIntercept || event.hashChange || event.downloadRequest !== null || event.formData || event.sourceElement?.closest("a[data-native]")) return;
   if (page.guard(event)) return;
-  const { url } = event.destination;
   const quiet = event.info === "quiet";
   const over = doc.querySelectorAll("dialog[open],:popover-open");
   const move = quiet ? "manual" : "after-transition";
@@ -21,10 +20,10 @@ nav?.addEventListener("navigate", (event) => {
     focusReset: move,
     scroll: move,
     handler: async () => {
-      const landed = await patch().then((m) => m.visit(url, event.signal, quiet, over)).catch(() => 0);
+      const landed = await patch().then((m) => m.visit(event.destination.url, event.signal, quiet, over)).catch(() => 0);
       if (landed || event.signal.aborted) return;
       page.leaving = true;
-      location.href = url;
+      location.reload();
     },
   });
 });

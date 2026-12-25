@@ -61,6 +61,8 @@ struct Around {
     seen: Vec<(String, bool)>,
 }
 
+const MOST_WORK: usize = 200_000;
+
 #[derive(Clone, Copy, PartialEq)]
 enum Mode {
     Reader,
@@ -92,6 +94,9 @@ struct Comp<'a> {
     labelled: Vec<Expr>,
     unlabelled: Vec<(Option<Expr>, Fault)>,
     paragraph: bool,
+    inside: Vec<String>,
+    braces: Vec<Pos>,
+    work: usize,
     ids: usize,
     fresh: usize,
     depth: usize,
@@ -193,6 +198,9 @@ impl Set {
             labelled: vec![],
             unlabelled: vec![],
             paragraph: false,
+            inside: vec![],
+            braces: vec![],
+            work: 0,
             ids: 0,
             fresh: 0,
             depth: 0,
@@ -204,7 +212,7 @@ impl Set {
     }
 }
 
-fn close_brace(s: &str) -> Option<usize> {
+pub(crate) fn close_brace(s: &str) -> Option<usize> {
     let mut quoted = false;
     for (i, c) in s.char_indices().skip(1) {
         if c == '\'' {
@@ -330,8 +338,16 @@ impl Comp<'_> {
     fn sub(&mut self, e: Expr, a: &Args, pos: Pos) -> Option<Expr> {
         let Some(map) = &a.map else { return Some(e) };
         let mut bad: Option<(String, Option<String>)> = None;
+        let (room, mut size) = (MOST_WORK.saturating_sub(self.work), 0);
         let out = subst(&e, &mut |p| {
+            if size > room {
+                return None;
+            }
             if let Some(x) = map.get(&p[0]) {
+                size += x.size();
+                if size > room {
+                    return None;
+                }
                 return Some(match x {
                     Expr::Path(q) => Expr::Path(q.iter().chain(&p[1..]).cloned().collect()),
                     x if p.len() == 1 => x.clone(),
@@ -352,7 +368,7 @@ impl Comp<'_> {
                 let asks = p.get(1).is_some_and(|x| x == "parts");
                 return match a.outer.get(&p[0]) {
                     Some(Some(s)) if asks => one(&s.parts, 2),
-                    Some(Some(s)) => s.map.get(p.get(1)?).cloned().or_else(|| {
+                    Some(Some(s)) => s.map.get(p.get(1)?).cloned().inspect(|x| size += x.size()).or_else(|| {
                         bad = Some((format!("<{}> has no `{}`", p[0], p[1]), hint(&p[1], s.map.keys())));
                         None
                     }),
@@ -376,6 +392,7 @@ impl Comp<'_> {
             self.fault(pos, "component", b);
             return None;
         }
+        self.spend(pos, size)?;
         Some(out)
     }
 
@@ -389,6 +406,18 @@ impl Comp<'_> {
                 }
             }
         })
+    }
+    fn spend(&mut self, pos: Pos, n: usize) -> Option<()> {
+        let within = self.work <= MOST_WORK;
+        self.work += n;
+        if within && self.work > MOST_WORK {
+            self.fault(
+                pos,
+                "component",
+                ("this view is worked out from too many pieces".into(), Some("use fewer components inside one another".into())),
+            )
+        }
+        (self.work <= MOST_WORK).then_some(())
     }
     fn typed(&mut self, e: Expr, pos: Pos, env: &Env) -> Option<(Expr, Ty, bool)> {
         let t = self.try_(pos, env.ty(&e))?;
@@ -419,9 +448,11 @@ impl Comp<'_> {
     }
 
     fn value(&mut self, s: &str, pos: Pos, env: &Env, a: &Args, mode: Mode) -> Option<(Expr, Ty, bool)> {
-        let mut segs = vec![];
+        let mut braces = std::mem::take(&mut self.braces).into_iter();
+        let (mut segs, mut at) = (vec![], vec![]);
         let mut rest = s;
         while let Some(i) = rest.find('{') {
+            let pos = braces.next().unwrap_or(pos);
             if i > 0 {
                 segs.push(Expr::Str(rest[..i].into()))
             }
@@ -431,41 +462,55 @@ impl Comp<'_> {
             };
             let e = self.try_(pos, expr::parse(&rest[i + 1..i + j]))?;
             segs.push(self.sub(e, a, pos)?);
+            at.resize(segs.len(), pos);
             rest = &rest[i + j + 1..];
         }
         if !rest.is_empty() {
             segs.push(Expr::Str(rest.into()))
         }
-        let mode = if segs.len() > 1 && mode == Mode::Keep { Mode::Reader } else { mode };
-        if mode != Mode::Keep {
-            for x in &mut segs {
-                let (t, live) = (self.try_(pos, env.ty(x))?, self.try_(pos, env.live(x))?);
-                let form = match t {
-                    Ty::Moment | Ty::Money if live => {
-                        self.fault(pos, "reader", on_the_server(&t));
-                        return None;
-                    }
-                    Ty::Moment => Form::Moment(if mode == Mode::Reader { Look::Usual } else { Look::Iso }),
-                    Ty::Money => Form::Money,
-                    Ty::Int if mode == Mode::Reader && !live && !matches!(x, Expr::Int(_)) => Form::Number,
-                    _ => continue,
-                };
-                *x = Expr::Show(x.clone().into(), form);
+        if segs.len() > 1 || mode != Mode::Keep {
+            at.resize(segs.len(), pos);
+            for (x, pos) in segs.iter_mut().zip(at) {
+                self.shown(x, pos, env, mode)?
             }
         }
         let e = if segs.len() == 1 { segs.pop().unwrap() } else { Expr::Concat(segs) };
         self.typed(e, pos, env)
     }
 
+    fn shown(&mut self, x: &mut Expr, pos: Pos, env: &Env, mode: Mode) -> Option<()> {
+        if let Expr::Concat(v) = x {
+            return v.iter_mut().try_for_each(|x| self.shown(x, pos, env, mode));
+        }
+        let (t, live) = (self.try_(pos, env.ty(x))?, self.try_(pos, env.live(x))?);
+        let form = match t {
+            Ty::Moment | Ty::Money if live => {
+                self.fault(pos, "reader", on_the_server(&t));
+                return None;
+            }
+            Ty::Moment => Form::Moment(if mode == Mode::Machine { Look::Iso } else { Look::Usual }),
+            Ty::Money => Form::Money,
+            Ty::Int if mode == Mode::Reader && !live && !matches!(x, Expr::Int(_)) => Form::Number,
+            _ => return Some(()),
+        };
+        *x = Expr::Show(x.clone().into(), form);
+        Some(())
+    }
+
     fn nodes(&mut self, ns: &[Node], env: &mut Env, a: &Args, pick: Option<&Picked>) -> Vec<Ir> {
         let mut out = vec![];
         for n in ns {
+            let (Node::Text(_, pos, _) | Node::El(El { pos, .. })) = n;
+            if self.spend(*pos, 1).is_none() {
+                break;
+            }
             match n {
-                Node::Text(t, pos) => {
+                Node::Text(t, pos, braces) => {
                     if !t.contains('{') {
                         out.push(Ir::Text(t.clone()));
                         continue;
                     }
+                    self.braces.clone_from(braces);
                     let Some((e, t, l)) = self.value(t, *pos, env, a, Mode::Reader) else { continue };
                     if t == Ty::View {
                         out.push(Ir::Drawn(e));

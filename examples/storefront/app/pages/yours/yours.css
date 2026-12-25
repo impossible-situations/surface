@@ -1,0 +1,12 @@
+.root { display: flex; gap: var(--space-1); }
+.count {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: var(--size-dot);
+  block-size: var(--size-dot);
+  border-radius: var(--radius-large);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--text-small);
+}
+.who { max-inline-size: var(--size-who); overflow: clip; text-overflow: ellipsis; }

@@ -310,10 +310,10 @@ local seq = tonumber(redis.call('GET', KEYS[2]) or '0')
 local floor = tonumber(redis.call('GET', KEYS[3]) or '1')
 local upto = seq + 1
 local want_at = tonumber(ARGV[2])
-if epoch ~= ARGV[1] or want_at < floor or want_at > upto then
+if epoch ~= ARGV[1] or want_at > upto then
   return {epoch, upto, floor, {}}
 end
-local rows = redis.call('XRANGE', KEYS[4], tostring(want_at) .. '-0', '+')
+local rows = redis.call('XRANGE', KEYS[4], tostring(math.max(want_at, floor)) .. '-0', '+')
 return {epoch, upto, floor, rows}
 ";
 
@@ -396,7 +396,11 @@ impl<T: MakeTls> Valkey<T> {
         for t in topics {
             args.push(t.as_bytes());
         }
-        conn.cmd(&args).await?;
+        let limit = self.config.connect_timeout;
+        if !matches!(timeout(limit, conn.cmd(&args)).await, Ok(Ok(_))) {
+            conn = self.connect().await?;
+            timeout(limit, conn.cmd(&args)).await.map_err(|_| "valkey did not answer".to_string())??;
+        }
         Self::put(&self.writer, conn).await;
         Ok(())
     }

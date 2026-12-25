@@ -45,12 +45,13 @@ Each is a script that takes about a minute or less. `tests/harness.py` compiles 
 | `runtime/core/`, `feed.rs`, `stream.rs` or `http/` | `tests/pressure.py` |
 | `held.rs`, `patch.ts`, `patch/` or `draft.ts` | `tests/answers.py` |
 | `changes.rs`, `reads.rs`, `shelf.rs`, `show.rs`, `live.rs`, `follow.ts` or `surface-changes` | `tests/reads.py` and `cargo test -p surface-changes --all-features`, with Postgres and Valkey to use. A line that says `STALE` is a page that was wrong |
-| `behaviours/` or `kit/components/` | `tests/kit.py` in all three engines |
+| `behaviours/` or `kit/components/` | `tests/kit.py` in all three engines, and `cargo xtask sizes` |
 | `upload.rs`, `upload.ts` or the signature | `tests/uploads.py` |
 | `cargo-surface`, the starter or `apps/site/start.json` | `tests/portable.py` and `tests/start.py` |
 | `apps/site/` | `tests/site.py` and `tests/layout.py site` |
 | A component's guide or example | `cargo test -p surface-kit` and `tests/site.py` |
 | An example | Its own `checks.py` |
+| Anything that listens, observes or keeps a list in the browser | `tests/leaks.py` |
 
 Before a change is done, run `tests/browser.py`, `tests/release.py`, `tests/dev.py` and `tests/layout.py`.
 
@@ -62,13 +63,27 @@ docker run -d --rm --name surface-try-pg -e POSTGRES_HOST_AUTH_METHOD=trust -p 1
 
 ## Measures
 
-The scripts in `scripts/measures/` print figures and pass no judgement. They use release builds and Chrome. Naming parts of one runs only those.
+The scripts in `scripts/measures/` print figures. `drawing.py` and `serving.py` use release builds, and naming parts of one runs only those.
 
 | Script | What it measures |
 | --- | --- |
 | `scripts/measures/drawing.py` | How long a browser takes to show a change, on a fast and a slow processor and over a network |
 | `scripts/measures/serving.py` | How many requests, open pages and uploads one server carries, and the memory it uses |
 | `scripts/measures/weight.py` | What each section of the site sends. It writes `apps/site/measures.json`, which the measures page shows |
+| `scripts/measures/cost.py` | The processor time, memory, build time and program size of everyday requests |
+
+Four checks fail when something grows:
+
+| Check | What it holds |
+| --- | --- |
+| `cargo xtask sizes` | Each kit component, block and runtime module stays inside its step in `sizes.json`, compressed. A new one has to be given a step. Move one up a step only when what it gained is worth the bytes |
+| `scripts/measures/cost.py --against <checkout>` | This checkout costs no more than another one |
+| `scripts/measures/weight.py --check` | The measures page is within 5% of what the site sends |
+| `tests/leaks.py` | Elements, listeners and memory stay level while someone moves between pages, uses live views and menus, and follows streams |
+
+`cost.py` counts processor time, so other work on the machine changes it little. It takes the lowest of several rounds and measures again before it fails.
+
+The `Cost` workflow runs it when a pull request is ready for review, and compares it with the branch it merges into. It also runs on `main` whenever someone starts it, and every day that `main` has changed. A day with no change repeats the last result and builds nothing. There it compares with the last commit on `main` that passed, so a rise keeps failing until it is fixed or accepted. To accept one, start the workflow with `against` set to the commit that brought it. The table is in the run's summary.
 
 ## An example
 

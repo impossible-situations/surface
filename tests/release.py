@@ -73,7 +73,7 @@ def pages_open_through_a_release(releases, b, first, port):
     check("a second release is published over the first", published.returncode == 0, told(published))
     app.server = releases.serve("b", port=port)
     typed.evaluate("import('@surface/patch').then(m=>{m.refresh()})")
-    typed.wait_for_timeout(1200)
+    typed.wait_for_function("()=>window.__doc===undefined&&document.querySelector('#client')?.dataset.unsaved==='yes'")
     check(
         "what was half typed is still there once the new release has replaced the page",
         typed.evaluate("window.__doc") is None
@@ -87,17 +87,17 @@ def pages_open_through_a_release(releases, b, first, port):
         typed.get_attribute("#client", "data-unsaved"),
     )
     parts.click("#release-checks-tab")
-    parts.wait_for_timeout(400)
+    parts.wait_for_selector("#release-checks")
     check(
         "an open page still loads the module it was built with",
         parts.locator("#release-checks").is_visible() and parts.evaluate("document.querySelector('ui-tabs').dataset.release") is None,
     )
     fresh = page("/parts")
     fresh.click("#release-checks-tab")
-    fresh.wait_for_timeout(300)
+    fresh.wait_for_function("()=>document.querySelector('ui-tabs').dataset.release")
     check("a new page gets the new module", fresh.evaluate("document.querySelector('ui-tabs').dataset.release") == "b")
     link.click("text=gateway")
-    link.wait_for_timeout(500)
+    link.wait_for_function("()=>window.__doc===undefined&&document.readyState==='complete'")
     check(
         "a link from an old page loads in full",
         link.url.endswith("/gateway")
@@ -105,7 +105,7 @@ def pages_open_through_a_release(releases, b, first, port):
         and link.locator("html").get_attribute("data-build") == releases.ids("b")["id"],
     )
     refused.locator("input[name=name]").press("Enter")
-    refused.wait_for_timeout(700)
+    refused.wait_for_selector("main .alert_root")
     check(
         "a refused save from an old page shows the new page with what was typed",
         refused.locator("main .alert_root").inner_text().startswith("That name")
@@ -114,7 +114,7 @@ def pages_open_through_a_release(releases, b, first, port):
         refused.inner_text("main")[:200],
     )
     saved.locator("input[name=name]").press("Enter")
-    saved.wait_for_timeout(700)
+    saved.wait_for_function("()=>window.__doc===undefined&&document.readyState==='complete'")
     check(
         "a good save from an old page is kept and shown on the new one",
         saved.input_value("input[name=name]") == "Renamed" and saved.evaluate("window.__doc") is None,

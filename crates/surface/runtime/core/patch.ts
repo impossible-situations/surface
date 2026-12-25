@@ -1,13 +1,14 @@
 /// <reference path="../env.d.ts" />
-import { page, scan } from "@surface/core";
+import { scan } from "@surface/core";
 import { formKey } from "./shared/form.ts";
+import { load, natively } from "./shared/load.ts";
 import { calm } from "./shared/slide.ts";
 import { fields, redraw, settle, value } from "./patch/fields.ts";
-import { match, morph, older, place } from "./patch/match.ts";
+import { match, morph, older, place, takeOut } from "./patch/match.ts";
 import { toast } from "./patch/toast.ts";
 
 export { edited, settle, ticks, value } from "./patch/fields.ts";
-export { place, put } from "./patch/match.ts";
+export { place, put, takeOut } from "./patch/match.ts";
 export { toast };
 
 const asking = new Map<object, number>();
@@ -42,13 +43,15 @@ const early = new Map<string, { at: number; answer: Promise<Response> }>();
 const elsewhere = new Set<string>();
 export const guesses = { off: (_html: string) => {}, on: () => {} };
 
+const streams = (url: string) => `data-stream="${url.replaceAll("&", "&amp;")}"`;
 const heard: [at: number, of: string, html: string][] = [];
 const parseTemplates = (html: string) => {
   const box = doc.createElement("template");
   box.innerHTML = policy.createHTML(html) as string;
   return box;
 };
-export const hear = (html: string) => {
+export const hear = (html: string, stream?: string) => {
+  fetched.clear();
   const first = asking.size ? Math.min(...asking.values()) : Infinity;
   while (heard.length && heard[0]![0] < first) heard.shift();
   if (asking.size) {
@@ -57,7 +60,7 @@ export const hear = (html: string) => {
       const { toast: t, open, location: path, title } = part.dataset;
       if (t !== undefined || open !== undefined || path !== undefined || title !== undefined) part.remove();
     }
-    if (box.content.children.length) heard.push([performance.now(), location.href, box.innerHTML]);
+    if (box.content.children.length) heard.push([performance.now(), stream ? streams(stream) : location.href, box.innerHTML]);
   }
   apply(html);
 };
@@ -65,8 +68,9 @@ export const hear = (html: string) => {
 export const apply = (html: string, asked = Infinity) => {
   early.clear();
   tag = null;
-  const here = location.href;
-  const box = parseTemplates(html + heard.flatMap(([at, of, late]) => (at > asked && of === here ? late : [])).join(""));
+  const open = html.includes("data-stream=") ? html : [...doc.querySelectorAll<HTMLElement>("[data-stream]")].map((el) => streams(el.dataset.stream!)).join();
+  const mine = (of: string) => of === location.href || open.includes(of);
+  const box = parseTemplates(html + heard.flatMap(([at, of, late]) => (at > asked && mine(of) ? late : [])).join(""));
   guesses.off(html);
   const focus = doc.activeElement as HTMLElement | null;
   let to: string | undefined;
@@ -111,7 +115,7 @@ export const apply = (html: string, asked = Infinity) => {
     } else if (gone) {
       const el = doc.getElementById(gone);
       if (el) touched(el);
-      el?.remove();
+      if (el) takeOut(el);
     } else if (tone !== undefined) toast(words, tone);
     else if (title !== undefined) doc.title = words;
     else if (path) to = path;
@@ -137,9 +141,17 @@ export const apply = (html: string, asked = Infinity) => {
   if (to) {
     const dest = new URL(to, location.href);
     if (nav && dest.origin === location.origin) return nav.navigate(to, { info: "leave" });
-    page.leaving = true;
-    location.href = to;
+    load(to);
   }
+};
+
+export const here = () => location.pathname + location.search;
+export const deliver = (html: string, asked: number, from: string) => {
+  fetched.clear();
+  if (here() === from) return apply(html, asked);
+  const said = [...parseTemplates(html).content.children].filter((part) => (part as HTMLElement).dataset.toast !== undefined);
+  apply(said.map((part) => part.outerHTML).join(""));
+  void refresh();
 };
 
 let tag: string | null = null;
@@ -181,8 +193,7 @@ const from = (answer: Response) => answer.headers.get("surface-build");
 export const outdated = (answer: Response) => from(answer) !== doc.documentElement.dataset.build;
 export const failed = (answer: Response) => !answer.ok && (!from(answer) || (answer.status >= 500 && outdated(answer)));
 const leave = (url: string) => {
-  page.leaving = true;
-  location.href = url;
+  load(url);
   return new Promise<never>(() => {});
 };
 
@@ -268,7 +279,7 @@ for (const type of ["contextmenu", "dragstart"]) addEventListener(type, () => dr
 doc.addEventListener("visibilitychange", () => dropPointers());
 export const unpressed = () => (pointers.size ? (release ??= Promise.withResolvers<void>()).promise : Promise.resolve());
 
-export const address = (form: HTMLFormElement, by: HTMLElement | null) => (by?.hasAttribute("formaction") ? (by as HTMLButtonElement).formAction : form.action);
+export const address = (form: HTMLFormElement, by: HTMLElement | null) => (by?.hasAttribute("formaction") ? (by as HTMLButtonElement).formAction : new URL(form.getAttribute("action") ?? "", location.href).href);
 export const undelivered = (error: unknown) => {
   toast("That did not go through. Nothing was lost, so try again.", "bad");
   reportError(error);
@@ -291,6 +302,7 @@ export const send = async (form: HTMLFormElement, by: HTMLElement | null) => {
   form.inert = true;
   const wrong = () => [...form.querySelectorAll<HTMLElement>('[aria-invalid="true"]')];
   const known = focus?.matches("input,select,textarea") ? wrong() : [];
+  const from = here();
   let saved = false;
   let refused = false;
   try {
@@ -304,16 +316,13 @@ export const send = async (form: HTMLFormElement, by: HTMLElement | null) => {
         return await leave(to ?? location.href);
       }
       form.inert = false;
-      form.dataset.native = "";
-      page.leaving = true;
-      return form.requestSubmit(by);
+      return natively(form, by);
     }
     const html = await answer.text();
     const box = parseTemplates(html);
     if (over && answer.ok && ![...box.content.children].some((el) => (el as HTMLElement).dataset.region === over.id)) over.close();
     if (answer.ok) for (const el of form.elements) settle(el, value(el));
-    fetched.clear();
-    apply(html, asked);
+    deliver(html, asked, from);
     const status = answer.status;
     if (status < 500) attempts.delete(form);
     saved = status < 400;

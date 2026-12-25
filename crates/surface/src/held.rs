@@ -108,15 +108,23 @@ impl Held {
         if html.len() < SMALL {
             return (small && !moves(html)).then(|| Sent { is: format!("{:x}", self.by.hash_one(html)), short: None });
         }
-        let outline = d.outline.get_or_init(|| if moves(html) { None } else { self.outline(html, None).map(|o| Arc::new(o.0)) }).clone()?;
         let had = had.and_then(|h| u64::from_str_radix(h, 16).ok()).and_then(|h| self.kept.lock().unwrap().find(&h));
+        let mut first = None;
+        let outline = d
+            .outline
+            .get_or_init(|| {
+                let (outline, short) = (!moves(html)).then(|| self.outline(html, had.as_deref()))??;
+                first = Some(short);
+                Some(Arc::new(outline))
+            })
+            .clone()?;
         self.kept.lock().unwrap().keep(outline.whole, outline.clone(), outline.marks.len());
         let short = had.and_then(|had| {
             let mut last = d.short.lock().unwrap();
             if let Some((_, s)) = last.as_ref().filter(|l| l.0 == had.whole) {
                 return Some(s.clone());
             }
-            let s: Arc<str> = self.outline(html, Some(&had))?.1.into();
+            let s: Arc<str> = first.map_or_else(|| Some(self.outline(html, Some(&had))?.1), Some)?.into();
             *last = Some((had.whole, s.clone()));
             Some(s)
         });

@@ -7,13 +7,14 @@ use std::{
 pub const FACES: &str = "faces.css";
 pub const LAYERED: [&str; 3] = ["reset.css", "tokens.css", "base.css"];
 
+#[derive(Clone)]
 pub struct File {
     pub path: PathBuf,
     pub bytes: Vec<u8>,
     pub over: Option<PathBuf>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Files(pub BTreeMap<String, File>);
 
 impl Files {

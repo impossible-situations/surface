@@ -12,7 +12,7 @@ use axum::{
 use std::{
     collections::HashMap,
     path::PathBuf,
-    sync::LazyLock,
+    sync::{LazyLock, OnceLock},
     time::{Duration, Instant},
 };
 use surface::{
@@ -20,7 +20,7 @@ use surface::{
     guide::{self, Guide},
     model, page,
     theme::Theme,
-    view::{Fault, Pos, View},
+    view::{Fault, Files, Pos, View},
 };
 use surface_kit::{
     BLOCKS, KIT,
@@ -53,13 +53,24 @@ model! {
 const GROUPS: [&str; 7] = ["Buttons and menus", "Fields", "Choices", "Over the page", "Lists and records", "Status and messages", "Layout"];
 const SKILL: &str = include_str!("../../../crates/cargo-surface/skills/surface-kit/SKILL.md");
 const MIXED: &str = include_str!("../kit/app/pages/components/mixed-example.view.html");
-const MOST: usize = 12_000;
+const MOST: usize = 100_000;
 const SHOWN: usize = 4;
 
 static ALL: LazyLock<Vec<Guide>> = LazyLock::new(|| {
     let dirs = [KIT.at, BLOCKS.at].map(PathBuf::from);
     guide::read(&dirs).unwrap_or_else(|f| panic!("{}", f[0]))
 });
+
+fn offered(parts: &[PathBuf]) -> Result<Files, Vec<Fault>> {
+    static KEPT: OnceLock<Files> = OnceLock::new();
+    if cfg!(debug_assertions) {
+        return Files::load(parts);
+    }
+    if let Some(f) = KEPT.get() {
+        return Ok(f.clone());
+    }
+    Files::load(parts).map(|f| KEPT.get_or_init(|| f).clone())
+}
 
 fn groups(here: &str) -> Vec<Group> {
     GROUPS
@@ -89,7 +100,9 @@ fn tried(ask: &Ask, source: &str) -> Tried {
         Err(wrong("this is longer than an example can be", "take some of it out"))
     } else {
         let own = [("theme.json", "{\"language\":1}"), ("schema.json", SCHEMA), ("example.view.html", source)];
-        Theme::read(&ask.surface.offer(), own.map(|(n, t)| (n.into(), t.into())).into(), "example").and_then(|t| {
+        let offer = ask.surface.offer();
+        tokio::task::block_in_place(|| {
+            let t = Theme::over(offered(&offer.parts)?, &offer, own.map(|(n, t)| (n.into(), t.into())).into(), "example")?;
             let given = serde_json::to_value(Given::default()).expect("it is plain data");
             t.view(&given, &ask.surface.anyone()).map_err(|_| wrong("this takes too much work to draw", "take some of it out"))
         })
@@ -184,10 +197,10 @@ fn index() -> String {
 
 fn people(q: &str) -> Vec<Person> {
     [
-        ("ana", "Ana Ruiz", "Chooses the winter shelf. Reads about the sea."),
-        ("ben", "Ben Okafor", "Looks after the harbour branch."),
-        ("chloe", "Chloé Martin", "Mends the books that come back damaged."),
-        ("dev", "Dev Shah", "Runs the reading group on Tuesdays."),
+        ("matilda", "Matilda Reid", "Chooses the winter shelf. Reads about the sea."),
+        ("angus", "Angus Doyle", "Looks after the harbour branch."),
+        ("chloe", "Chloe Martin", "Mends the books that come back damaged."),
+        ("imogen", "Imogen Walsh", "Runs the reading group on Tuesdays."),
         ("ella", "Ella Nguyen", "Buys the new books."),
     ]
     .into_iter()

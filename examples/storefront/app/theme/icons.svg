@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+<!-- Lucide icons, ISC licence, https://lucide.dev -->
+<symbol id="user-round" viewBox="0 0 24 24"><circle cx="12" cy="8" r="5" /><path d="M20 21a8 8 0 0 0-16 0" /></symbol>
+<symbol id="shopping-bag" viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" /><path d="M3 6h18" /><path d="M16 10a4 4 0 0 1-8 0" /></symbol>
+<symbol id="trash-2" viewBox="0 0 24 24"><path d="M3 6h18" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /><path d="M10 11v6" /><path d="M14 11v6" /></symbol>
+<symbol id="lamp-canal" viewBox="0 0 200 200"><circle cx="100" cy="112" r="62" opacity="0.35" /><path fill="none" stroke="currentColor" d="M72 66a28 28 0 0 1 56 0" /><path fill="currentColor" d="M66 66h68l6 16H60z" /><path d="M66 82h68v62H66z" /><path fill="none" stroke="currentColor" d="M83 82v62M117 82v62" /><path fill="currentColor" d="M58 144h84v14a6 6 0 0 1-6 6H64a6 6 0 0 1-6-6z" /></symbol>
+<symbol id="lamp-stair" viewBox="0 0 200 200"><circle cx="100" cy="82" r="58" opacity="0.35" /><path d="M84 74h32v6a16 16 0 0 1-32 0z" /><path fill="currentColor" d="M56 74a44 44 0 0 1 88 0z" /><path fill="none" stroke="currentColor" d="M100 96v68" /><path fill="currentColor" d="M70 164h60v8H70z" /></symbol>
+<symbol id="lamp-reading" viewBox="0 0 200 200"><circle cx="66" cy="96" r="54" opacity="0.35" /><path fill="none" stroke="currentColor" d="M128 164V104L84 60" /><path d="M50 92l28-28 8 8-28 28z" /><path fill="currentColor" d="M58 48h32l12 12-46 46-12-12z" /><path fill="currentColor" d="M98 164h60v8H98z" /><circle fill="currentColor" cx="128" cy="104" r="6" /></symbol>
+</svg>

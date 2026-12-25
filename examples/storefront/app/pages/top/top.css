@@ -1,0 +1,15 @@
+.root {
+  position: sticky;
+  z-index: 1;
+  inset-block-start: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-block-size: var(--size-top);
+  padding-inline: var(--space-4);
+  border-block-end: 1px solid var(--line);
+  background: var(--ground);
+}
+.name { color: var(--ink); font-size: var(--text-large); font-weight: 600; text-decoration: none; }
+.yours { display: flex; gap: var(--space-1); }

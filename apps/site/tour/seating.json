@@ -1,0 +1,40 @@
+{
+  "site": "seating",
+  "name": "Seating",
+  "about": "A seating plan that several people change at once, with who is here and where they point",
+  "href": "/supper",
+  "from": "In examples/seating. Your name is invented for you, and the guests marked Program are run by the server.",
+  "unlocks": [
+    "People, pointers and seats arrive on one stream, each drawn by the server for the person looking.",
+    "The script that follows a pointer is one short file."
+  ],
+  "stops": [
+    {
+      "path": "/supper",
+      "name": "Supper",
+      "about": "Thirty-six seats, and everyone who has the page open.",
+      "notes": [
+        {
+          "title": "Who is here",
+          "text": "Opening the page’s stream puts you on the list. Closing it shows you as away, and after a minute your seat is free again.",
+          "code": "impl Drop for Watching"
+        },
+        {
+          "title": "Pointers",
+          "text": "Your pointer is sent about eight times a second, as a place on a table, so it lands in the right spot on a phone too. Moving between seats with the keyboard counts.",
+          "code": "answer.insert(\"over-3\", At::End, &pointer)"
+        },
+        {
+          "title": "Taking a seat",
+          "text": "The seat is yours on the page before the server answers. If someone else was first, it goes back and says who.",
+          "code": "<template region=\"seat-{id}\">{mine}</template>"
+        },
+        {
+          "title": "Late news",
+          "text": "Each seat has a version, so an older copy that arrives late is dropped.",
+          "code": "version=\"{version}\""
+        }
+      ]
+    }
+  ]
+}

@@ -136,6 +136,7 @@ impl Speaker for Live {
         let quiet = Instant::now() + QUIET;
         let mut soonest = Instant::now();
         loop {
+            let mut failed = false;
             self.news.borrow_and_update();
             let stale = self.stale();
             if !stale.is_empty() {
@@ -152,15 +153,105 @@ impl Speaker for Live {
                         return None;
                     }
                     Drew::Same => {}
-                    Drew::Failed => soonest += Duration::from_secs(2),
+                    Drew::Failed => {
+                        soonest += Duration::from_secs(2);
+                        failed = true
+                    }
                 }
             }
-            let due = self.due().map_or(quiet, |d| d.max(soonest)).min(quiet).min(self.until);
+            let due = if failed { Some(soonest) } else { self.due() }.map_or(quiet, |d| d.max(soonest)).min(quiet).min(self.until);
             tokio::select! {
                 _ = sleep_until(due) => { let now = Instant::now(); if now >= self.until { return None }; if now >= quiet { return Some(STILL_HERE.into()) } }
                 r = self.news.changed() => r.ok()?,
                 _ = self.ask.surface.stopped() => return None,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Changes, Document, Settings, http::tests::surface_with};
+    use axum::{Router, body::Body, extract::Request, routing::get};
+    use futures_util::{StreamExt, future::join_all};
+    use std::{
+        convert::Infallible,
+        sync::atomic::{AtomicBool, AtomicU32},
+    };
+    use surface_view::View;
+    use tower::ServiceExt;
+
+    #[derive(Default)]
+    struct Goods {
+        drawn: AtomicU32,
+        fails: AtomicBool,
+        personal: AtomicBool,
+    }
+    fn goods() -> (crate::Surface, Arc<Goods>, Router) {
+        let (s, g) = (surface_with(Settings::new(".").changes(Changes::alone())), Arc::new(Goods::default()));
+        let had = g.clone();
+        let page = async move |ask: Ask| -> Response {
+            if had.fails.swap(false, Relaxed) {
+                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+            }
+            let (ask, had) = (&ask, &had);
+            let part = async || {
+                let read = ask.read("goods").told("goods");
+                let read = if had.personal.load(Relaxed) { read } else { read.shared() };
+                read.get(|| async { Ok::<_, Infallible>(()) }).await?;
+                let n = had.drawn.fetch_add(1, Relaxed);
+                tokio::time::sleep(Duration::from_millis(20)).await;
+                Ok(View::kept(&format!("<p id=\"goods\">{n}</p>")))
+            };
+            ask.show::<Infallible>(Document::titled("Goods")).part_of("goods", (), part).shared().live().send().await.unwrap()
+        };
+        let app = s.around(Router::new().route("/goods", get(page)));
+        (s, g, app)
+    }
+    async fn body(app: &Router, at: &str) -> Body {
+        app.clone().oneshot(Request::builder().uri(at).body(Body::empty()).unwrap()).await.unwrap().into_body()
+    }
+    async fn follow(app: &Router) -> impl StreamExt<Item = String> + Unpin {
+        let page = axum::body::to_bytes(body(app, "/goods?_format=patch").await, 1 << 20).await.unwrap();
+        let page = String::from_utf8(page.to_vec()).unwrap();
+        let is = page.split_once("data-is=\"").unwrap().1.split_once('"').unwrap().0;
+        let q = form_urlencoded::Serializer::new(String::new())
+            .append_pair("of", "/goods")
+            .append_pair("holds", &format!("goods={is}"))
+            .finish();
+        let mut said = body(app, &format!("{AT}?{q}")).await.into_data_stream().map(|b| String::from_utf8(b.unwrap().to_vec()).unwrap());
+        said.next().await;
+        said
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_shared_part_is_drawn_once_for_everyone_watching_it() {
+        let (s, g, app) = goods();
+        let mut watching = join_all((0..50).map(|_| follow(&app))).await;
+        let before = g.drawn.load(Relaxed);
+        s.changed(["goods"]).await;
+        let told = join_all(watching.iter_mut().map(|w| w.next())).await;
+        assert!(told.iter().all(|t| t.as_ref().unwrap().contains(&format!(">{before}</p>"))), "{told:?}");
+        assert_eq!(g.drawn.load(Relaxed) - before, 1);
+    }
+    #[tokio::test(start_paused = true)]
+    async fn a_part_wrongly_marked_shared_does_not_make_people_queue() {
+        let (_, g, app) = goods();
+        g.personal.store(true, Relaxed);
+        let began = Instant::now();
+        join_all((0..50).map(|_| body(&app, "/goods?_format=patch"))).await;
+        assert_eq!(g.drawn.load(Relaxed), 50);
+        assert!(began.elapsed() < Duration::from_millis(100), "{:?}", began.elapsed());
+    }
+    #[tokio::test(start_paused = true)]
+    async fn a_page_that_could_not_be_drawn_is_tried_again_soon() {
+        let (s, g, app) = goods();
+        let mut page = follow(&app).await;
+        g.fails.store(true, Relaxed);
+        let began = Instant::now();
+        s.changed(["goods"]).await;
+        assert!(page.next().await.unwrap().contains("</p>"));
+        assert!(began.elapsed() < Duration::from_secs(4), "{:?}", began.elapsed());
     }
 }

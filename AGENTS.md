@@ -37,7 +37,7 @@ surface/
     site/                  the public site, and the bar over every example
     pressure/              an app for testing streams, guesses, races and long lists
     workbench/             an app for testing the framework and the kit
-  examples/workshop/       an app with invented content
+  examples/                small apps with invented content, shown on the site: storefront · workshop · seating
   tests/                   the browser and release suites
   scripts/
     measures/              scripts that print sizes, speeds and memory

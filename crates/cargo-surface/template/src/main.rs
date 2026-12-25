@@ -29,7 +29,7 @@ struct Changed {
 
 fn main() {
     let books = [
-        ("The Tide Tables", "Ana Ruiz"),
+        ("The Tide Tables", "Matilda Reid"),
         ("Salt and Timber", "Jonas Berg"),
         ("Snow Diaries", "Mira Holt"),
     ];

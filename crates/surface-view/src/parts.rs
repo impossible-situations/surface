@@ -162,6 +162,15 @@ pub fn read(file: &str, stem: &str, nodes: &[Node], out: &mut BTreeMap<String, R
                         }
                     };
                     let default = p.text("default").map(String::from).or((takes == Takes::Bool).then(|| "false".into()));
+                    let reads = match (&takes, &default) {
+                        (_, Some(d)) if d.contains('{') => true,
+                        (Takes::Number, Some(d)) => d.parse::<i64>().is_ok(),
+                        (Takes::Bool, Some(d)) => d == "true" || d == "false",
+                        _ => true,
+                    };
+                    if !reads {
+                        fault(p.pos, format!("the default is not {}", takes.name()), None)
+                    }
                     if let (Takes::Values(vs), Some(d)) = (&takes, &default)
                         && !d.contains('{')
                         && !vs.contains(d)

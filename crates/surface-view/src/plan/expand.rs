@@ -236,7 +236,7 @@ impl Comp<'_> {
                 continue;
             };
             let x = if default.contains('{') {
-                self.worked_out(default, p.pos, d, env, &map, b).map(|x| x.0)
+                self.worked_out(default, p.pos, d, env, &mut map, b).map(|x| x.0)
             } else {
                 Some(match &p.takes {
                     Takes::Bool => Expr::Bool(default == "true"),
@@ -249,7 +249,7 @@ impl Comp<'_> {
             map.extend(x.map(|x| (p.name.clone(), x)));
         }
         for (n, v, pos) in &d.lets {
-            let x = self.worked_out(v, *pos, d, env, &map, b);
+            let x = self.worked_out(v, *pos, d, env, &mut map, b);
             ok &= x.is_some();
             map.extend(x.map(|(x, t)| {
                 let x = if matches!(t, Ty::Enum(..)) { Expr::As(x.into(), t) } else { x };
@@ -258,9 +258,11 @@ impl Comp<'_> {
         }
         ok.then_some((map, on))
     }
-    fn worked_out(&mut self, v: &str, pos: Pos, d: &Def, env: &Env, map: &HashMap<String, Expr>, b: &mut Args) -> Option<(Expr, Ty)> {
-        b.map = Some(Rc::new(map.clone()));
-        self.in_file(&d.file, |c| c.value(v, pos, env, b, Mode::Keep)).map(|x| (x.0, x.1))
+    fn worked_out(&mut self, v: &str, pos: Pos, d: &Def, env: &Env, map: &mut HashMap<String, Expr>, b: &mut Args) -> Option<(Expr, Ty)> {
+        b.map = Some(Rc::new(std::mem::take(map)));
+        let made = self.in_file(&d.file, |c| c.value(v, pos, env, b, Mode::Keep)).map(|x| (x.0, x.1));
+        *map = b.map.take().map(Rc::unwrap_or_clone).unwrap_or_default();
+        made
     }
 }
 

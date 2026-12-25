@@ -17,7 +17,7 @@ multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true
 deny = [
-    { crate = "surface-kit", wrappers = ["pressure", "site", "workbench", "workshop", "xtask"], reason = "The kit is opt-in, so no framework crate may depend on it." },
+    { crate = "surface-kit", wrappers = ["pressure", "seating", "site", "storefront", "workbench", "workshop", "xtask"], reason = "The kit is opt-in, so no framework crate may depend on it." },
     { crate = "lightningcss", wrappers = ["surface-view"], reason = "Only the checker reads styles, and a deployed app is built without the checker." },
     { crate = "rolldown", wrappers = ["surface"], reason = "Only the build bundles scripts, and a deployed app is built without tools." },
     { crate = "rustls", reason = "An app chooses its TLS stack and hands surface-changes the connector." },

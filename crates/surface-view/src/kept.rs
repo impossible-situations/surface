@@ -151,7 +151,7 @@ pub(crate) fn set_aside(pieces: &mut Vec<Piece>, o: &mut String, n: &Ir, v: &Var
 
 pub fn keep(p: &Plan, model: &Value, reader: &Reader, work: u64) -> Result<Kept, Stopped> {
     let mut v = Vars { names: model.as_object().into_iter().flatten().map(|(k, v)| (k.as_str(), v)).collect(), reader };
-    let mut out = Out { markdown: p.markdown, name: &p.name, o: String::with_capacity(8 * 1024), left: work, kept: Some(vec![]) };
+    let mut out = Out { markdown: p.markdown, name: &p.name, o: String::with_capacity(8 * 1024), left: work, spent: 0, kept: Some(vec![]) };
     out.all(&p.ir, &mut v, false)?;
     let mut pieces = out.kept.take().unwrap_or_default();
     pieces.push(Piece::Html(out.o));
@@ -188,6 +188,7 @@ impl Kept {
             name: &self.view,
             o: String::with_capacity(self.pieces.iter().map(|p| if let Piece::Html(h) = p { h.len() } else { 64 }).sum()),
             left: work,
+            spent: 0,
             kept: None,
         };
         for p in &self.pieces {

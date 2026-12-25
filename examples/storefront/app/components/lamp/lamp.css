@@ -1,0 +1,13 @@
+.root {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  color: var(--brass);
+  fill: var(--glow);
+  stroke-width: var(--size-stroke);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: color var(--slow), fill var(--slow);
+}
+.root[data-finish="moss"] { color: var(--moss); }
+.root[data-finish="ink"] { color: var(--ink-paint); }

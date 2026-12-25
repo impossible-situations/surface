@@ -32,7 +32,7 @@ pub struct Tour {
 
 macro_rules! tours { ($($n:literal),+ $(,)?) => { [$(($n, include_str!(concat!("../tour/", $n, ".json")))),+] } }
 pub static TOURS: LazyLock<Vec<Tour>> = LazyLock::new(|| {
-    tours!["home", "kit", "workshop", "pressure"]
+    tours!["home", "kit", "storefront", "workshop", "seating"]
         .into_iter()
         .map(|(n, t)| serde_json::from_str(t).unwrap_or_else(|e| panic!("tour/{n}.json: {e}")))
         .collect()

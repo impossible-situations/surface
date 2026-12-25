@@ -12,10 +12,12 @@ const attributes = (from: Element, to: Element) => {
       from.removeAttribute(name);
 };
 
-const keyOf = (node: Node) => (node as Element).id || (node as HTMLElement).dataset?.key;
+export const takeOut = (el: ChildNode) => el.parentNode?.removeChild(el);
+const keyOf = (node: Node) => (node as Element).getAttribute?.("id") || (node as HTMLElement).dataset?.key;
 const own = (node: Node) => (node as HTMLElement).dataset?.own;
+const runs = (node: Node) => (node as HTMLElement).dataset?.island;
 const same = (a: Node, b: Node) =>
-  a.nodeName === b.nodeName && keyOf(a) === keyOf(b) && !(own(a) && (b as HTMLElement).dataset.from && own(a) !== (b as HTMLElement).dataset.from);
+  a.nodeName === b.nodeName && keyOf(a) === keyOf(b) && (runs(a) === runs(b) || (b as HTMLElement).dataset.same !== undefined) && !(own(a) && (b as HTMLElement).dataset.from && own(a) !== (b as HTMLElement).dataset.from);
 export const match = { whole: false, lost: false };
 export const older = (a: Element, b: Element) => !match.whole && +(a as HTMLElement).dataset.version! < +(b as HTMLElement).dataset.version!;
 
@@ -99,7 +101,7 @@ const children = (from: Element, to: ParentNode) => {
   for (const child of [...from.children]) {
     const key = keyOf(child);
     if (key && wanted.has(key)) keyed.set(key, child);
-    else if (key) child.remove();
+    else if (key) takeOut(child);
   }
   let at = from.firstChild;
   for (const next of [...to.childNodes]) {
@@ -121,7 +123,7 @@ const children = (from: Element, to: ParentNode) => {
   }
   while (at) {
     const next: ChildNode | null = at.nextSibling;
-    at.remove();
+    takeOut(at);
     at = next;
   }
 };

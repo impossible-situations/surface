@@ -10,13 +10,13 @@ use std::{
     future::Future,
     hash::{BuildHasher, Hash, RandomState},
     sync::{
-        Arc, Mutex,
+        Arc, Mutex, Weak,
         atomic::{AtomicU64, Ordering::Relaxed},
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use surface_view::Moment;
-use tokio::sync::OnceCell;
+use tokio::sync::{OnceCell, OwnedMutexGuard};
 
 type Value = Arc<dyn Any + Send + Sync>;
 pub(crate) fn clock() -> u64 {
@@ -94,6 +94,7 @@ impl Counts {
 pub(crate) struct Reads {
     by: [RandomState; 2],
     shelf: Mutex<Shelf<u128, Arc<Record>>>,
+    drawing: Mutex<HashMap<u128, Weak<tokio::sync::Mutex<()>>>>,
     pub changes: Changes,
     pub counts: Counts,
 }
@@ -158,7 +159,13 @@ const SKEW: u64 = 2_000;
 
 impl Reads {
     pub(crate) fn new(changes: Changes, most: usize) -> Reads {
-        Reads { by: [RandomState::new(), RandomState::new()], shelf: Mutex::new(Shelf::new(most)), changes, counts: Counts::default() }
+        Reads {
+            by: [RandomState::new(), RandomState::new()],
+            shelf: Mutex::new(Shelf::new(most)),
+            drawing: Mutex::default(),
+            changes,
+            counts: Counts::default(),
+        }
     }
     pub(crate) fn key(&self, x: impl Hash) -> u128 {
         (self.by[0].hash_one(&x) as u128) << 64 | self.by[1].hash_one(&x) as u128
@@ -198,6 +205,22 @@ impl Reads {
         let r = Arc::new(Record { since: self.changes.cursor(), born: clock(), used: used.clone(), cell: OnceCell::new() });
         shelf.keep(key, r.clone(), weight);
         r
+    }
+    pub(crate) async fn turn(&self, key: u128) -> Option<OwnedMutexGuard<()>> {
+        let gate = {
+            let mut drawing = self.drawing.lock().unwrap();
+            drawing.retain(|_, g| g.strong_count() > 0);
+            drawing.get(&key).and_then(Weak::upgrade).unwrap_or_else(|| {
+                let gate = Arc::default();
+                drawing.insert(key, Arc::downgrade(&gate));
+                gate
+            })
+        };
+        if let Ok(turn) = gate.clone().try_lock_owned() {
+            return Some(turn);
+        }
+        drop(gate.lock().await);
+        None
     }
     pub(crate) fn made<T: Send + Sync + 'static>(&self, key: u128, mine: Option<&Mine>) -> Option<(Arc<T>, Used, Cursor)> {
         let r = self.find(key, mine)?;

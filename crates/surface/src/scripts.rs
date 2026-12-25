@@ -1,5 +1,6 @@
 use crate::{
     Config, Library, Places,
+    build::brotli,
     config::{ALWAYS, WANTED},
     places::FRAMEWORK,
 };
@@ -299,6 +300,16 @@ fn explained(diagnostics: &[BuildDiagnostic]) -> String {
 static PREBUILD_ID: AtomicU64 = AtomicU64::new(0);
 
 #[doc(hidden)]
+pub fn weight(code: &str) -> usize {
+    brotli(code.as_bytes()).len()
+}
+
+#[doc(hidden)]
+pub fn ready(root: &Path) -> BTreeMap<String, String> {
+    read(root).into_iter().map(|(name, r)| (name.trim_end().to_string(), r.code)).collect()
+}
+
+#[doc(hidden)]
 pub fn prebuild(libraries: &[Library], write: bool) -> Result<Vec<PathBuf>, String> {
     let id = PREBUILD_ID.fetch_add(1, Ordering::Relaxed);
     let work = std::env::temp_dir().join(format!("surface-prebuild-{}-{id}", std::process::id()));
@@ -337,7 +348,7 @@ fn built(libraries: &[Library], work: &Path) -> Result<Vec<(PathBuf, Built)>, St
             })
             .collect()
     };
-    let ready = |(code, meta): Bundle, keys: &BTreeMap<String, String>| -> Built {
+    let made = |(code, meta): Bundle, keys: &BTreeMap<String, String>| -> Built {
         code.into_iter()
             .map(|(n, code)| {
                 let m = meta.get(&n).expect("rolldown names every output");
@@ -347,7 +358,8 @@ fn built(libraries: &[Library], work: &Path) -> Result<Vec<(PathBuf, Built)>, St
             })
             .collect()
     };
-    let sets: [Vec<String>; 3] = [vec![], ["links", "forms"].map(String::from).into(), ALWAYS.map(String::from).into()];
+    let sets: [Vec<String>; 4] =
+        [vec![], vec!["back".into()], ["links", "forms"].map(String::from).into(), ALWAYS.map(String::from).into()];
     let keys: BTreeMap<String, String> = sets.iter().enumerate().map(|(i, s)| (format!("set{i}"), named(s))).collect();
     let mut framework_files: BTreeMap<String, PathBuf> = std::fs::read_dir(core())
         .map_err(|e| e.to_string())?
@@ -362,7 +374,7 @@ fn built(libraries: &[Library], work: &Path) -> Result<Vec<(PathBuf, Built)>, St
         framework: framework_files,
         app: BTreeMap::new(),
     };
-    let mut all = vec![(home.join("runtime"), ready(framework(&want, work)?, &keys))];
+    let mut all = vec![(home.join("runtime"), made(framework(&want, work)?, &keys))];
     let shared: Vec<String> = WANTED.iter().map(|s| s.to_string()).collect();
     for (_, root) in &roots[1..] {
         let files = surface_view::Files::load(std::slice::from_ref(root)).map_err(|f| crate::check::list(&f))?;
@@ -376,7 +388,7 @@ fn built(libraries: &[Library], work: &Path) -> Result<Vec<(PathBuf, Built)>, St
             })
             .collect::<Result<_, _>>()
             .map_err(|e| e.to_string())?;
-        all.push((root.clone(), ready(app(&entries, &shared, None, work)?, &BTreeMap::new())));
+        all.push((root.clone(), made(app(&entries, &shared, None, work)?, &BTreeMap::new())));
     }
     Ok(all)
 }

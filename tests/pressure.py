@@ -240,6 +240,25 @@ def thread(d):
         and q.locator("#lines >> text=from the train").count() == 1,
         (waits, note, d.truth()["lines"].count("from the train")),
     )
+    d.chaos(delay=400)
+    q.click("[name=words]")
+    q.evaluate("document.querySelector('form[action=\"/thread\"]').removeAttribute('action')")
+    leaving = [f"leaving {i}" for i in range(3)]
+    for w in leaving:
+        q.keyboard.type(w)
+        q.keyboard.press("Enter")
+    q.click("#sidebar >> text=Table")
+    q.wait_for_url("**/table*")
+    for _ in range(100):
+        q.wait_for_timeout(100)
+        got = [w for w in d.truth()["lines"] if w.startswith("leaving")]
+        if len(got) == len(leaving):
+            break
+    check("messages still waiting their turn are sent after the page is left", got == leaving, got)
+    d.chaos()
+    q.goto("/thread")
+    q.click("[name=words]")
+    q.wait_for_timeout(300)
     q.evaluate(
         "()=>{const real=fetch;let lost=0;window.fetch=async(url,how)=>{const answer=await real(url,how);if(how?.method!=='POST'||lost++)return answer;await answer.text();throw new TypeError('lost')}}"
     )
@@ -483,6 +502,34 @@ def sale(d):
         q.url.endswith("/bowl") and "Hello Ada" in q.inner_text("#yours") and q.input_value("[name=mug]") == "40",
         q.inner_text("main"),
     )
+    d.chaos()
+    for name in ("ada", "cy"):
+        d.ask("/yours", urlencode({"mug": 0, "bowl": 0}).encode(), cookie=f"name={name}; may=edit")
+    m = d.person()
+    m.goto("/sale/mug")
+    m.hover("h1")
+    m.wait_for_timeout(300)
+    bowls = d.ask("/sale/bowl").read().decode()
+    m.evaluate(
+        "()=>{const real=fetch;window.fetch=async(url,how)=>{const answer=await real(url,how);if(String(url).includes('/sale/bowl'))await new Promise((r)=>setTimeout(r,700));return answer}}"
+    )
+    m.click("text=See the bowl")
+    m.wait_for_timeout(200)
+    d.ask("/yours", urlencode({"mug": 3, "bowl": 0}).encode(), cookie="name=zed; may=edit")
+    m.wait_for_selector("h1 >> text=bowl")
+    m.wait_for_timeout(300)
+    check("news of one page is not shown on the next", m.inner_text("#stock") in bowls, m.inner_text("#stock"))
+    m = d.person()
+    m.goto("/sale/mug")
+    m.hover("h1")
+    m.wait_for_timeout(300)
+    m.evaluate("()=>{const real=requestAnimationFrame;window.requestAnimationFrame=(f)=>setTimeout(()=>real(f),900)}")
+    d.ask("/yours", urlencode({"mug": 5, "bowl": 0}).encode(), cookie="name=zed; may=edit")
+    m.wait_for_timeout(200)
+    m.click("text=See the bowl")
+    m.wait_for_selector("h1 >> text=bowl")
+    m.wait_for_timeout(1200)
+    check("nor is news that was still waiting to be shown", m.inner_text("#stock") in bowls, m.inner_text("#stock"))
 
 
 ROWS = "()=>[...document.querySelectorAll('#entries li')].map(x=>+x.id.slice(6))"
@@ -578,6 +625,8 @@ def ledger(d):
     q.add_init_script(
         "window.moved=0;if(PerformanceObserver.supportedEntryTypes.includes('layout-shift'))new PerformanceObserver(l=>{for(const e of l.getEntries())moved+=e.value}).observe({type:'layout-shift',buffered:true})"
     )
+    slow = []
+    q.route("**/ledger/totals*", slow.append)
     at = time.time()
     q.goto("/ledger")
     y = q.locator("#entries").bounding_box()["y"]
@@ -588,6 +637,8 @@ def ledger(d):
         ready,
     )
     print(f"   page in {ready:.0f} ms, its totals take 700 or more")
+    slow[0].continue_()
+    q.unroute("**/ledger/totals*")
     q.wait_for_function(got)
     check(
         "the slow part arrives by itself, and adds up a million entries",

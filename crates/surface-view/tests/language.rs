@@ -211,8 +211,8 @@ fn a_live_view_does_only_what_a_browser_can() {
         format!("<div each=\"r in rows\"><input type=\"hidden\" bind=\"r.id\"><button type=\"button\" on-click=\"{act}\">x</button></div>")
     };
     let made = |act: &str| surface_view::script::module(&live(&press(act)).unwrap());
-    assert!(made("rows.move(r, -1)").contains("move(rows,r,-1)"));
-    assert!(made("n = n - -1").contains("n=(n-(-1))"));
+    assert!(made("rows.move(r, -1)").contains("move(_3,_4,-1)"));
+    assert!(made("n = n - -1").contains("_1=(_1-(-1))"));
     for act in ["rows.push() rows.push()", "n = 1 2", "n 1 = 2", "add(r) r"] {
         assert!(says(&press(act)).contains("more after the end"), "{act}\n{}", says(&press(act)))
     }
@@ -362,4 +362,104 @@ fn a_letter_has_nothing_left_to_look_up() {
     for word in ["var(", "oklch", "light-dark", "rem", "@layer", "red"] {
         assert!(!css.contains(word), "{word} in {css}");
     }
+}
+
+#[test]
+fn a_number_in_a_joined_parameter_is_written_for_where_it_lands() {
+    let card = "<part name=\"Card\"><param name=\"href\"><param name=\"label\"><a href=\"{href}\" id=\"row-{label}\">{label}</a></part>";
+    let set = Set::read(&files(&[("card.view.html", card), ("page.view.html", "<Card href=\"/orders/{n}\" label=\"{n} of {n}\" />")]), &[]);
+    let plan = set.unwrap_or_else(|f| panic!("{}", f[0])).plan("page", &ty()).unwrap_or_else(|f| panic!("{}", f[0]));
+    let out = render::render(&plan, &json!({"n": 1284}), &Reader::new("en-AU", "UTC", None, Moment(0)));
+    assert_eq!(out, "<a href=\"/orders/1284\" id=\"row-1284 of 1284\">1,284 of 1,284</a>");
+}
+
+#[test]
+fn money_and_records_are_never_compared() {
+    refuses("<p if=\"cost == cost\">x</p>", "cannot be compared");
+}
+
+#[test]
+fn a_mistake_a_browser_would_hide_is_refused() {
+    refuses("<form action=\"/a\"><form action=\"/b\"></form></form>", "a <form> cannot be inside a <form>");
+    refuses("<a href=\"/a\"><a href=\"/b\">x</a></a>", "a <a> cannot be inside a <a>");
+    refuses("<a href=\"/a\"><button>x</button></a>", "a <button> cannot be inside a <a>");
+    let part = |p: &str| {
+        let part = format!("<part name=\"Odd\">{p}<p>x</p></part>");
+        Set::read(&files(&[("odd.view.html", &part), ("page.view.html", "<Odd />")]), &[])
+            .err()
+            .map(|f| f[0].to_string())
+            .unwrap_or_default()
+    };
+    assert!(part("<param name=\"many\" takes=\"number\" default=\"three\">").contains("the default is not a number"));
+    assert!(part("<param name=\"many\" takes=\"bool\" default=\"yes\">").contains("the default is not"));
+    assert_eq!(part("<param name=\"many\" takes=\"number\" default=\"3\">"), "");
+}
+
+#[test]
+fn text_that_keeps_its_lines_keeps_them_in_any_element_inside() {
+    assert_eq!(html("<pre><code>a\n  b</code></pre>"), "<pre><code>a\n  b</code></pre>");
+}
+
+#[test]
+fn a_button_may_be_named_by_a_picture_or_another_element() {
+    assert!(plan("<button aria-labelledby=\"x\"></button>").is_ok());
+    assert!(plan("<button><img src=\"/a.png\" alt=\"Close\"></button>").is_ok());
+    refuses("<button><img src=\"/a.png\" alt=\"\"></button>", "has no name");
+}
+
+#[test]
+fn an_attribute_that_needs_a_word_is_given_one() {
+    assert_eq!(html("<p draggable=\"{n == 1}\" hidden=\"{n == 1}\">x</p>"), "<p draggable=\"false\">x</p>");
+}
+
+#[test]
+fn a_stylesheet_says_where_it_is_broken() {
+    let css = |name: &str, text: &str| {
+        Set::read(&files(&[("page.view.html", "<p>x</p>"), (name, text)]), &[]).err().map(|f| f[0].to_string()).unwrap_or_default()
+    };
+    assert!(css("base.css", "body { margin: 0; }\np { margin: 0;").contains("base.css:2:1"), "{}", css("base.css", "body {} p {"));
+    assert!(css("card.css", ".root { composes: other; }").contains("`composes` is refused"));
+    assert_eq!(css("card.css", ".root[title=\"the button\"] { display: flex; }"), "");
+    assert_eq!(css("card.css", "::view-transition-group(button) { display: flex; }"), "");
+    assert!(css("card.css", ".root button { display: flex; }").contains("this reaches into <button>"));
+}
+
+#[test]
+fn a_view_cannot_hold_the_checker() {
+    let mut part = String::from("<part name=\"Odd\"><let name=\"a0\" value=\"xxxxxxxx\">");
+    for i in 0..40 {
+        part += &format!("<let name=\"a{}\" value=\"{{a{i}}}{{a{i}}}\">", i + 1);
+    }
+    part += "<p>{a40}</p></part>";
+    let began = std::time::Instant::now();
+    let set = Set::read(&files(&[("odd.view.html", &part), ("page.view.html", "<Odd />")]), &[]).unwrap_or_else(|f| panic!("{}", f[0]));
+    let said = set.plan("page", &ty()).err().unwrap();
+    assert!(said.iter().any(|f| f.text.contains("too many pieces")), "{}", said[0]);
+    assert!(began.elapsed().as_secs() < 5, "{:?}", began.elapsed());
+
+    let twice = |i: usize| format!("<part name=\"P{i}\"><P{n} /><P{n} /></part>", n = i + 1);
+    let mut all: Vec<_> = (0..40).map(|i| (format!("p{i}.view.html"), twice(i))).collect();
+    all.push(("p40.view.html".into(), "<part name=\"P40\"><p>x</p></part>".into()));
+    all.push(("page.view.html".into(), "<P0 />".into()));
+    let set = Set::read(&Files::given(all), &[]).unwrap_or_else(|f| panic!("{}", f[0]));
+    assert!(set.plan("page", &ty()).err().unwrap().iter().any(|f| f.text.contains("too many pieces")));
+}
+
+#[test]
+fn a_live_field_may_have_any_name() {
+    let ty = Ty::read("Page", &json!({"new": "number", "count": "number", "rows": [{"id": "text", "name": "text"}]})).unwrap();
+    let src = "<form live=\"new, count, rows\"><p>{count.count('lamp', 'lamps')}</p><p>{new.count('a', 'b')}</p><p each=\"count in rows\"><input type=\"hidden\" bind=\"count.id\"><span>{count.name}</span></p></form>";
+    let set = Set::read(&files(&[("page.view.html", src)]), &["live".to_string()]).unwrap_or_else(|f| panic!("{}", f[0]));
+    let made = surface_view::script::module(&set.plan("page", &ty).unwrap_or_else(|f| panic!("{}", f[0])));
+    for says in ["(_0,_1,_2)=>count(_1,\"lamp\",\"lamps\")", "(_0,_1,_2)=>count(_0,\"a\",\"b\")", "(_0,_1,_2,_3)=>_3.name"] {
+        assert!(made.contains(says), "{made}")
+    }
+}
+
+#[test]
+fn a_mistake_in_a_long_text_is_named_where_it_is() {
+    refuses("<p>\n  One {name}\n  and {'{'} two\n  and {nobody}</p>", "page.view.html:4:7");
+    let md = Set::read(&files(&[("page.view.md", "# {name}\n\nIt costs {cost}.\n\nAsk {nobody}.\n")]), &[])
+        .unwrap_or_else(|f| panic!("{}", f[0]));
+    assert!(md.text("page", &ty()).err().unwrap()[0].to_string().contains("page.view.md:5:5"));
 }

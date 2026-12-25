@@ -36,7 +36,7 @@
       <section class="sample"><h3><a class="part" href="/kit/date-range">Dates</a></h3><DateRange start="2027-03-04" end="2027-03-11" today="2027-03-02" /></section>
       <section class="sample">
         <h3><a class="part" href="/kit/picker">Picking from a list</a></h3>
-        <Field><Field.Label>Readers</Field.Label><Picker name="readers" many><Picker.Chosen><Picker.Choice value="ana" words="Ana Ruiz" /></Picker.Chosen><Picker.Input placeholder="Type a name" /><Picker.List label="People"><Picker.Option value="ana" words="Ana Ruiz" /><Picker.Option value="ben" words="Ben Okafor" /><Picker.Option value="chloe" words="Chloé Martin" /><Picker.Option value="dev" words="Dev Shah" /></Picker.List></Picker></Field>
+        <Field><Field.Label>Readers</Field.Label><Picker name="readers" many><Picker.Chosen><Picker.Choice value="matilda" words="Matilda Reid" /></Picker.Chosen><Picker.Input placeholder="Type a name" /><Picker.List label="People"><Picker.Option value="matilda" words="Matilda Reid" /><Picker.Option value="angus" words="Angus Doyle" /><Picker.Option value="chloe" words="Chloe Martin" /><Picker.Option value="imogen" words="Imogen Walsh" /></Picker.List></Picker></Field>
         <Field><Field.Label>Copies</Field.Label><NumberField name="copies" value="3" min="0" max="50" /></Field>
         <Slider label="Pages" max="{900}" from="{100}" to="{450}"><Slider.Thumb name="least" value="{100}" label="Fewest pages" step="50" /><Slider.Thumb name="most" value="{450}" label="Most pages" step="50" /></Slider>
         <Switch name="remind" on>Remind me before a book is due</Switch>
@@ -55,7 +55,7 @@
     <div class="begin"><Listing name="Terminal" text="{begin}" wrap="{true}" /><p class="acts"><a kind="plain" href="/start#by-hand">Follow the steps</a> <a kind="plain" href="/start#agent">Give it to an agent</a></p></div>
   </Chapter>
 
-  <Chapter id="sites" title="Examples" text="Workshop is an app with invented content. Pressure tests live pages, large tables and slow connections. The bar at the foot of each page moves between them and explains the page you are on.">
+  <Chapter id="sites" title="Examples" text="A shop, a workshop’s records and a shared seating plan, each a small app with invented content. The bar at the foot of each page moves between them and explains the page you are on.">
     <ol class="sites">
       <li each="s in sites" class="site">
         <a class="name" href="{s.href}">{s.name}</a>

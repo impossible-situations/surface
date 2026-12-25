@@ -15,8 +15,9 @@ fn main() {
         .add("bar", bar::app())
         .add("home", home::app())
         .add("kit", kit::app())
+        .add("storefront", storefront::app())
         .add("workshop", workshop::app())
-        .add("pressure", pressure::app())
+        .add("seating", seating::app())
         .chrome(bar::frame)
         .run(4400);
 }

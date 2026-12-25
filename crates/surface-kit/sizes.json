@@ -1,0 +1,26 @@
+{
+  "scripts": {
+    "500": ["ui-copyable", "ui-password"],
+    "1000": ["ui-check-all", "ui-code", "ui-side-toggle", "ui-signature", "ui-slider", "ui-tabs", "ui-tip", "ui-toolbar"],
+    "1500": ["ui-combobox", "ui-finder", "ui-hover-card", "ui-split", "ui-tree"],
+    "2000": ["ui-date-range", "ui-menu", "ui-number-field", "ui-reorder", "ui-tags"],
+    "3000": ["ui-picker"]
+  },
+  "styles": {
+    "100": ["alert", "check", "copyable", "empty", "facts", "field", "filter", "icon", "late", "more", "sent"],
+    "250": ["chip", "code", "combobox", "finder", "fold", "hover-card", "narrowed", "notices", "number-field", "password", "popover", "reorder", "scroll", "segments", "signature", "skeleton", "switch", "tip", "toolbar", "tree"],
+    "500": ["button", "date-range", "dialog", "input", "menu", "page", "panel", "picker", "select", "slider", "split", "table", "tabs", "tags"],
+    "750": ["side"],
+    "1500": ["theme"],
+    "7500": ["everything"]
+  },
+  "runtime": {
+    "250": ["back", "commands", "filter", "zone"],
+    "500": ["ahead", "forms", "refresh", "shortcuts", "stream"],
+    "1000": ["core", "draft", "fill", "follow", "keep", "later", "links", "overlay", "unsaved", "upload"],
+    "1500": ["core back", "core forms links"],
+    "2000": ["core ahead commands forms links shortcuts zone", "guess", "live", "surface.dev"],
+    "3000": ["surface.sheet"],
+    "5000": ["patch"]
+  }
+}

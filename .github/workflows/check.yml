@@ -25,6 +25,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: rustup toolchain install
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
@@ -45,6 +46,7 @@ jobs:
       - run: cargo deny check
       - run: cargo test --workspace --locked
       - run: cargo run -p xtask --locked -- prebuild --check
+      - run: cargo run -p xtask --locked -- sizes
       - run: cargo run -p site --locked -- check
       - run: npm run types
 
@@ -126,8 +128,8 @@ jobs:
           cargo test -p surface-changes --all-features --locked
       - name: Run the suites
         env:
-          EVERYWHERE: tests/browser.py tests/kit.py tests/pressure.py tests/answers.py tests/uploads.py tests/site.py examples/workshop/checks.py
-          ONCE: ${{ matrix.browser == 'chrome' && 'tests/release.py tests/dev.py tests/layout.py tests/portable.py tests/start.py tests/reads.py' || '' }}
+          EVERYWHERE: tests/browser.py tests/kit.py tests/pressure.py tests/answers.py tests/uploads.py tests/site.py examples/seating/checks.py examples/storefront/checks.py examples/workshop/checks.py
+          ONCE: ${{ matrix.browser == 'chrome' && 'tests/release.py tests/dev.py tests/layout.py tests/portable.py tests/start.py tests/reads.py tests/leaks.py' || '' }}
         run: |
           failed=()
           for suite in $EVERYWHERE $ONCE; do
@@ -138,6 +140,9 @@ jobs:
           if [[ "$BROWSER" == chrome ]]; then
             echo "::group::tests/layout.py site"
             python tests/layout.py site || failed+=("tests/layout.py site")
+            echo "::endgroup::"
+            echo "::group::scripts/measures/weight.py --check"
+            python scripts/measures/weight.py --check || failed+=("scripts/measures/weight.py --check")
             echo "::endgroup::"
           fi
           if ((${#failed[@]})); then echo "::error::failed: ${failed[*]}"; exit 1; fi

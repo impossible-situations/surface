@@ -131,6 +131,10 @@ A program that is asked to stop leaves in three steps, so a balancer can move pe
 
 Give the first step longer than the balancer takes to notice, and let the platform wait longer than both together before it kills the program. `/healthz/alive` answers 200 throughout, so a stopping program is not restarted. The dev server skips the first step.
 
+## A session cookie
+
+Name it `__Host-session` and set it with `Path=/; Secure; HttpOnly; SameSite=Lax`. A browser accepts that name only from a secure address, for that host alone. `ask.is_secure()` says whether the reader's address is one, so an app can use a plain name on a developer's machine. Give someone a new id when they sign in, and forget the old one. `examples/storefront/src/sessions.rs` does this, and keeps the bag they filled before.
+
 ## When a session ends
 
 Answer a patch with `ask.answer().open("signed-out").signed_out().send()`, and a page with a redirect to sign in. A link or a page someone goes to is then loaded in full, which reaches the redirect. A form, a menu or a draft opens the dialog and leaves the page as it is, with everything that was typed. `<SignedOut href="/login">` is that dialog.

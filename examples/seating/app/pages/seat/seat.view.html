@@ -1,0 +1,5 @@
+<div id="seat-{id}" class="root" version="{version}" data-place="{place}">
+  <div if="held == 'taken'" class="taken" role="img" aria-label="{label}"><Face tint="{tint}">{short}</Face></div>
+  <form if="held == 'mine'" method="post" action="/supper/seats/{id}"><button type="submit" kind="bare" class="mine" data-key="seat" name="leave" value="yes" aria-label="{label}"><Face tint="{tint}">{short}</Face></button></form>
+  <form if="held == 'free'" method="post" action="/supper/seats/{id}" guess><template region="seat-{id}">{mine}</template><button type="submit" kind="bare" class="free" data-key="seat" aria-label="{label}"><Icon name="plus" /></button></form>
+</div>

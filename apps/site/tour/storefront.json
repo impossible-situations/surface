@@ -1,0 +1,80 @@
+{
+  "site": "storefront",
+  "name": "Storefront",
+  "about": "A lamp shop with product pages, a sign-in, trade prices and a bag",
+  "href": "/shop/canal",
+  "from": "In examples/storefront. The shop and its customers are invented, and nobody has a password.",
+  "unlocks": [
+    "A product page is kept for everyone, and each person’s bag and price are filled in afterwards.",
+    "Choosing, signing in and ordering all work with no script."
+  ],
+  "stops": [
+    {
+      "path": "/shop",
+      "name": "Lamps",
+      "about": "The shelf. The same page goes to everyone.",
+      "notes": [
+        {
+          "title": "One page for everyone",
+          "text": "The page holds nothing about you, so a cache can keep it. Your name and your bag come in a second request.",
+          "code": "<nav id=\"yours\" from=\"/shop/yours\">"
+        }
+      ]
+    },
+    {
+      "path": "/shop/*",
+      "name": "Product",
+      "about": "One lamp, in three finishes and two sizes.",
+      "href": "/shop/canal",
+      "notes": [
+        {
+          "title": "Finishes and sizes",
+          "text": "Each choice is a link with its own address, price and stock, so it can be shared and Back undoes it.",
+          "code": "/shop/canal?finish=moss&size=table"
+        },
+        {
+          "title": "Trade prices",
+          "text": "Sign in as someone who buys for a trade. Your price appears beside the public one, on a page that stays the same for everyone else.",
+          "code": "<span id=\"your-price\" from=\"{yours}\">"
+        },
+        {
+          "title": "Adding to the bag",
+          "text": "One answer redraws the bag and its count, and opens the drawer. Pressing twice on a slow connection adds one lamp.",
+          "code": "answer.region(\"bag\", &bag).open(\"bag-drawer\")"
+        },
+        {
+          "title": "The session",
+          "text": "The cookie holds a random id and nothing else. Scripts cannot read it, it is held to this host over HTTPS, and signing in replaces it.",
+          "code": "__Host-session; Secure; HttpOnly; SameSite=Lax"
+        }
+      ]
+    },
+    {
+      "path": "/shop/bag",
+      "name": "Bag",
+      "about": "The bag as a page of its own, for a link or a browser with no script.",
+      "notes": [
+        {
+          "title": "Totals",
+          "text": "Change a count. The form is posted, and the server works out the total and says when there are not enough.",
+          "code": "<form draft=\"/shop/bag/lines\">"
+        },
+        {
+          "title": "Ordering signed out",
+          "text": "The account opens, says why, and brings you back to the same bag."
+        }
+      ]
+    },
+    {
+      "path": "/shop/account",
+      "name": "Account",
+      "about": "Who you are in this shop, and what you have ordered.",
+      "notes": [
+        {
+          "title": "The same view twice",
+          "text": "The account is drawn once and used in this page and in the drawer."
+        }
+      ]
+    }
+  ]
+}

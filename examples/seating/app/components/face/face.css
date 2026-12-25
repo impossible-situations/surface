@@ -1,0 +1,16 @@
+.root {
+  display: grid;
+  place-items: center;
+  inline-size: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--tint-1);
+  color: var(--on-tint);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+.root[data-tint="2"] { background: var(--tint-2); }
+.root[data-tint="3"] { background: var(--tint-3); }
+.root[data-tint="4"] { background: var(--tint-4); }
+.root[data-tint="5"] { background: var(--tint-5); }
+.root[data-tint="6"] { background: var(--tint-6); }

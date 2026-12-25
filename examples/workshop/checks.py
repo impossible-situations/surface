@@ -14,7 +14,7 @@ def typed(q, at, words):
 def answer(q):
     q.check('[name="approval.agreed"]')
     typed(q, '[name="approval.signed_by"]', "Ida Example")
-    q.select_option('[name="treatment.conservator"]', "bram")
+    q.select_option('[name="treatment.conservator"]', "stuart")
     q.check('[name="treatment.kind"][value=object]')
     q.check('[name="treatment.photographed"]')
     q.select_option('[name="treatment.reason"]', "loan")
@@ -40,7 +40,7 @@ def run(app):
     q.wait_for_url("**/jobs/j1")
     q.wait_for_selector("#job")
     q.wait_for_timeout(300)
-    q.select_option('[name="treatment.conservator"]', "noor")
+    q.select_option('[name="treatment.conservator"]', "kylie")
     q.wait_for_function("()=>document.querySelector('output[name=\"treatment.bench\"]').value==='Long table'")
     check("an answer fills in what is worked out from it", said("bench") == "Long table")
     q.check('[name="treatment.kind"][value=textile]')

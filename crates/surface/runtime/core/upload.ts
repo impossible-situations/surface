@@ -10,14 +10,12 @@ export const fits = (form: HTMLFormElement) => {
   return form.reportValidity();
 };
 
-export const post = (form: HTMLFormElement) => (to: URL, { body, headers, signal }: RequestInit) =>
+export const post = (form: HTMLFormElement) => (to: URL, { body, headers }: RequestInit) =>
   new Promise<Response>((done, fail) => {
     const bars = [...form.querySelectorAll<HTMLProgressElement>("progress[data-sent]")];
     const ask = new XMLHttpRequest();
     ask.open("POST", to);
     for (const [name, value] of Object.entries((headers ?? {}) as Record<string, string>)) ask.setRequestHeader(name, value);
-    const cancel = () => ask.abort();
-    signal?.addEventListener("abort", cancel, { once: true });
     ask.upload.onprogress = ({ loaded, total }) => {
       for (const bar of bars) loaded < total ? (bar.value = loaded / total) : bar.removeAttribute("value");
     };
@@ -31,9 +29,6 @@ export const post = (form: HTMLFormElement) => (to: URL, { body, headers, signal
       done(new Response(empty ? null : ask.responseText, { status: ask.status, headers: heads }));
     };
     ask.onerror = ask.onabort = () => fail(TypeError("the upload was cut off"));
-    ask.onloadend = () => {
-      signal?.removeEventListener("abort", cancel);
-      bars.forEach((bar) => (bar.value = 0));
-    };
+    ask.onloadend = () => bars.forEach((bar) => (bar.value = 0));
     ask.send(body as FormData);
   });

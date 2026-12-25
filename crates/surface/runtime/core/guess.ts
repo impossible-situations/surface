@@ -1,5 +1,5 @@
 import { page } from "@surface/core";
-import { address, apply, request, edited, guesses, holding, outdated, place, put, refresh, toast } from "@surface/patch";
+import { address, deliver, request, edited, guesses, here, holding, outdated, place, put, refresh, takeOut, toast } from "@surface/patch";
 import { formParams } from "./shared/form.ts";
 
 type Guess = { key: string; parts: HTMLTemplateElement[]; undo: (() => void)[]; adds: boolean; saved: boolean };
@@ -30,16 +30,16 @@ const play = ({ parts, undo }: Guess) => {
       el.dataset.state = "pending";
       el.inert = true;
       place(list, el, at);
-      undo.push(() => el.remove());
+      undo.push(() => takeOut(el));
     } else if (now && (list || gone || next)) {
       const { parentElement, nextSibling } = now;
       const back = () => parentElement!.isConnected && put(parentElement!, now, nextSibling?.parentNode === parentElement ? nextSibling : null);
       if (list) place(list, now, at);
-      else if (gone) now.remove();
+      else if (gone) takeOut(now);
       else {
         const el = next!.cloneNode(true) as HTMLElement;
         now.replaceWith(el);
-        undo.push(() => el.remove());
+        undo.push(() => takeOut(el));
       }
       undo.push(back);
       if (list) {
@@ -77,9 +77,8 @@ const answered = (form: HTMLFormElement, saved: boolean) => {
 const lines = new Map<string, Promise<void>>();
 let told = false;
 
-const sent = async (to: string, body: BodyInit, key: string, here: string) => {
+const sent = async (to: string, body: BodyInit, key: string) => {
   for (let wait = 500; ; wait = Math.min(wait * 2, 10_000)) {
-    if (location.href !== here) return null;
     try {
       const answer = await request(to, { method: "POST", body, headers: { ...(flying === 1 ? holding() : {}), "idempotency-key": key } });
       if (answer.status < 502 || answer.status > 504) {
@@ -103,7 +102,7 @@ const sent = async (to: string, body: BodyInit, key: string, here: string) => {
 
 export const guess = async (form: HTMLFormElement, by: HTMLElement | null) => {
   if (form.dataset.guess !== "change" && form.closest('[data-state="pending"]')) return;
-  const here = location.href;
+  const from = here();
   const data = new FormData(form, by);
   const to = address(form, by);
   const body = form.enctype.startsWith("multipart") ? data : formParams(data);
@@ -133,13 +132,8 @@ export const guess = async (form: HTMLFormElement, by: HTMLElement | null) => {
       return guesses.on();
     }
     const asked = performance.now();
-    const answer = await sent(to, body, made.key, here);
+    const answer = await sent(to, body, made.key);
     flying--;
-    if (!answer) {
-      drop(made);
-      if (choice) answered(form, false);
-      return;
-    }
     const html = await answer.text();
     const mine = html.startsWith("<template");
     if (outdated(answer) && answer.headers.has("surface-build")) {
@@ -153,7 +147,7 @@ export const guess = async (form: HTMLFormElement, by: HTMLElement | null) => {
     else made.saved = true;
     if (!answer.ok && !mine) toast("That did not go through, so it was put back.", "bad");
     const missed = choice && !answered(form, answer.ok);
-    apply(mine ? html : "", asked);
+    deliver(mine ? html : "", asked, from);
     if (!answer.ok && made.adds) for (const [el, value] of typed) el.value = el.value ? `${value}${el.localName === "textarea" ? "\n" : " "}${el.value}` : value;
     if (missed || (!flying && unsure)) {
       unsure = false;

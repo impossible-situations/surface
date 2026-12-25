@@ -155,6 +155,9 @@ impl Ask {
     pub fn is_safe(&self) -> bool {
         self.get
     }
+    pub fn is_secure(&self) -> bool {
+        self.surface.public(&self.headers)
+    }
     pub fn in_timezone(mut self, zone: &str) -> Ask {
         self.reader = self.reader.at_place(zone, false);
         self

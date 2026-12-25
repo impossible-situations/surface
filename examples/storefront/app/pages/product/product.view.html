@@ -1,0 +1,31 @@
+<main id="main" class="root">
+  <figure class="picture">
+    <Lamp shape="{shape}" finish="{finish}" />
+    <figcaption class="lit"><Switch name="lit" on>Light it</Switch></figcaption>
+  </figure>
+  <section class="words">
+    <header class="head">
+      <h1 class="title">{name}</h1>
+      <p class="price"><strong>{price}</strong> <Chip tone="{stock == 'in' ? 'good' : stock == 'low' ? 'warn' : 'plain'}">{stock == 'in' ? 'In stock' : stock == 'low' ? 'Only a few left' : 'Sold out'}</Chip> <span id="your-price" from="{yours}"></span></p>
+      <p>{about}</p>
+    </header>
+    <nav class="picks" aria-label="Finish">
+      <a class="swatch" each="f in finishes" data-key="{f.finish}" href="{f.href}" data-finish="{f.finish}" aria-current="{f.on}"><span class="dot"></span>{f.label}</a>
+    </nav>
+    <nav class="picks" aria-label="Size">
+      <a class="swatch" each="s in sizes" data-key="{s.label}" href="{s.href}" aria-current="{s.on}">{s.label}</a>
+    </nav>
+    <form class="buy" method="post" action="/shop/bag">
+      <input type="hidden" name="item" value="{id}">
+      <NumberField name="many" value="1" min="1" max="99" label="How many" />
+      <button type="submit" kind="primary" disabled="{stock == 'out'}">{stock == 'out' ? 'Sold out' : 'Add to bag'}</button>
+    </form>
+    <div>
+      <Fold open><Fold.Title>Details</Fold.Title><Fold.Body><dl class="facts"><div class="fact" each="f in facts"><dt>{f.name}</dt><dd class="value">{f.value}</dd></div></dl></Fold.Body></Fold>
+      <Fold><Fold.Title>Delivery</Fold.Title><Fold.Body><p>Three to five days. A lamp can come back within 60 days, lit or not.</p></Fold.Body></Fold>
+    </div>
+  </section>
+  <nav class="others" aria-label="Other lamps">
+    <a class="other" each="o in others" data-key="{o.href}" href="{o.href}"><span class="small"><Lamp shape="{o.shape}" finish="{o.finish}" /></span><span><strong>{o.name}</strong><br>from {o.from}</span></a>
+  </nav>
+</main>

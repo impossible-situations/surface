@@ -1,9 +1,13 @@
-use crate::{Pos, ir::VOID, plan::Scope};
-use std::rc::Rc;
+use crate::{
+    Pos,
+    ir::VOID,
+    plan::{Scope, close_brace},
+};
+use std::{cell::Cell, rc::Rc};
 
 #[derive(Clone)]
 pub enum Node {
-    Text(String, Pos),
+    Text(String, Pos, Vec<Pos>),
     El(El),
 }
 #[derive(Clone)]
@@ -36,16 +40,18 @@ const DECLARES: &[&str] = &["param", "let"];
 const DEEP: usize = 60;
 
 struct Src<'a> {
+    last: Cell<(usize, Pos)>,
     s: &'a [u8],
     t: &'a str,
     i: usize,
     raw: bool,
     depth: usize,
+    kept: usize,
 }
 type R<T> = Result<T, (Pos, String)>;
 
 pub fn parse(t: &str, raw: bool) -> R<Vec<Node>> {
-    let mut p = Src { s: t.as_bytes(), t, i: 0, raw, depth: 0 };
+    let mut p = Src { last: Cell::new((0, Pos::START)), s: t.as_bytes(), t, i: 0, raw, depth: 0, kept: 0 };
     let n = p.nodes(None)?;
     if p.i < p.s.len() {
         return Err((p.at(p.i), "this closing tag opens nothing".into()));
@@ -80,7 +86,15 @@ const ENTITIES: &[(&str, char)] = &[
 
 impl Src<'_> {
     fn at(&self, i: usize) -> Pos {
-        Pos::at(self.t, i)
+        let (from, before) = match self.last.get() {
+            (n, p) if n <= i => (n, p),
+            _ => (0, Pos::START),
+        };
+        let step = Pos::at(&self.t[from..], i - from);
+        let col = if step.line == 1 { before.col + step.col - 1 } else { step.col };
+        let pos = Pos { line: before.line + step.line - 1, col };
+        self.last.set((i, pos));
+        pos
     }
     fn opens(&self) -> bool {
         self.s[self.i] == b'<' && self.s.get(self.i + 1).is_some_and(|c| c.is_ascii_alphabetic() || *c == b'/' || *c == b'!')
@@ -124,16 +138,24 @@ impl Src<'_> {
                 self.i += 1
             }
             let raw = &self.t[a..self.i];
-            let keep = self.raw || parent.is_some_and(|(t, _)| matches!(t, "pre" | "textarea"));
+            let keep = self.raw || self.kept > 0;
             let lead = raw.len() - raw.trim_start().len();
             if keep {
-                out.push(Node::Text(if self.raw { raw.into() } else { self.said(raw, a)? }, self.at(a)))
+                out.push(Node::Text(if self.raw { raw.into() } else { self.said(raw, a)? }, self.at(a), self.braces(a)))
             } else if !raw.trim().is_empty() {
-                out.push(Node::Text(self.said(&squeeze(raw), a + lead)?, self.at(a + lead)))
+                out.push(Node::Text(self.said(&squeeze(raw), a + lead)?, self.at(a + lead), self.braces(a)))
             } else if !raw.contains('\n') {
-                out.push(Node::Text(" ".into(), self.at(a)))
+                out.push(Node::Text(" ".into(), self.at(a), vec![]))
             }
         }
+    }
+    fn braces(&self, from: usize) -> Vec<Pos> {
+        let (mut at, mut out) = (from, vec![]);
+        while let Some(i) = self.t[at..self.i].find('{') {
+            out.push(self.at(at + i));
+            at += i + close_brace(&self.t[at + i..self.i]).unwrap_or(1);
+        }
+        out
     }
     fn said(&self, text: &str, from: usize) -> R<String> {
         if self.raw || !text.contains('&') {
@@ -192,19 +214,19 @@ impl Src<'_> {
         }
     }
     fn el(&mut self) -> R<El> {
-        let start = self.i;
+        let (start, pos) = (self.i, self.at(self.i));
         self.i += 1;
         let tag = self.word();
         let mut attrs = vec![];
         loop {
             self.space();
             if self.i >= self.s.len() {
-                return Err((self.at(start), format!("<{tag}> is never closed")));
+                return Err((pos, format!("<{tag}> is never closed")));
             }
             if self.t[self.i..].starts_with("/>") {
                 self.i += 2;
                 self.line(start);
-                return Ok(El { tag, attrs, kids: Rc::default(), pos: self.at(start) });
+                return Ok(El { tag, attrs, kids: Rc::default(), pos });
             }
             if self.s[self.i] == b'>' {
                 self.i += 1;
@@ -239,16 +261,19 @@ impl Src<'_> {
         } else {
             self.line(start);
             if self.depth == DEEP {
-                return Err((self.at(start), format!("<{tag}> is inside {DEEP} others, which is as deep as a view goes")));
+                return Err((pos, format!("<{tag}> is inside {DEEP} others, which is as deep as a view goes")));
             }
             self.depth += 1;
+            let keeps = matches!(tag.as_str(), "pre" | "textarea") as usize;
+            self.kept += keeps;
             let k = self.nodes(Some((&tag, start)))?;
+            self.kept -= keeps;
             self.depth -= 1;
             let c = self.i;
             self.i += 2;
             let t = self.word();
             if t != tag {
-                return Err((self.at(c), format!("</{t}> closes <{tag}>, opened at line {}", self.at(start).line)));
+                return Err((self.at(c), format!("</{t}> closes <{tag}>, opened at line {}", pos.line)));
             }
             self.space();
             if self.s.get(self.i) != Some(&b'>') {
@@ -258,7 +283,7 @@ impl Src<'_> {
             self.line(c);
             k
         };
-        Ok(El { tag, attrs, kids: Rc::new(kids), pos: self.at(start) })
+        Ok(El { tag, attrs, kids: Rc::new(kids), pos })
     }
 }
 

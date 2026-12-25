@@ -3,7 +3,7 @@ import random
 import re
 import time
 
-from engine import NAME, OFFLINE, clipboard, faults, phone, stopped
+from engine import NAME, OFFLINE, clipboard, faults, phone, stopped, write
 from harness import check, on_a_server, skipped, suite
 
 R = random.Random(7)
@@ -1207,7 +1207,146 @@ def shop(app):
     check("no page error in the shop", not faults(app.errors), app.errors[:4])
 
 
+SLOW = """([path, ms]) => {
+    const real = window.fetch;
+    window.fetch = async (url, how) => {
+        const answer = await real(url, how);
+        if (how?.method === "POST" && String(url).includes(path)) await new Promise((done) => setTimeout(done, ms));
+        return answer;
+    };
+}"""
+LINK = """(to) => {
+    const link = Object.assign(document.createElement("a"), { href: to, id: "try", textContent: "try" });
+    document.querySelector("main").prepend(link);
+}"""
+
+
+def leaving(app):
+    def at(path, new_release=False):
+        q = app.watched()
+        q.goto(path)
+        q.hover("h1")
+        q.wait_for_timeout(300)
+        q.evaluate("window.kept=1")
+        new_release and q.evaluate("document.documentElement.dataset.build='old'")
+        return q
+
+    def whole(q):
+        q.wait_for_function("()=>window.kept===undefined&&document.readyState==='complete'")
+        return True
+
+    q = at("/services", new_release=True)
+    q.evaluate(LINK, "/client#facts")
+    q.click("#try")
+    check("after a release, a link to a place in a page still loads the page", whole(q) and q.inner_text("h1") == "Reader portal")
+    q.context.close()
+
+    q = at("/client")
+    q.evaluate(LINK, "/shop/tide-mug#facts")
+    q.click("#try")
+    check("so does one to another kind of page", whole(q) and "Tide mug" in q.title())
+    q.go_back()
+    q.wait_for_selector("h1 >> text=Reader portal")
+    check("and Back returns to the page before it", q.url.endswith("/client"))
+    q.context.close()
+
+    q = at("/client#facts", new_release=True)
+    write(q.locator("input[name=name]"), "Reading room")
+    q.click("main button[data-kind=primary]")
+    check(
+        "a save on an address with a place in it loads the new release",
+        whole(q) and not q.evaluate("document.querySelector('#client').inert"),
+    )
+    q.context.close()
+
+    q = at("/ship", new_release=True)
+    q.check("input[value=live_north]")
+    whole(q)
+    check("so does a draft with a required field still empty", q.is_checked("input[value=live_north]") and q.input_value("textarea") == "")
+    q.context.close()
+
+    q = at("/ship")
+    q.evaluate(SLOW, ["/ship?", 700])
+    q.fill("textarea", "why")
+    q.evaluate("document.querySelector('#ship').requestSubmit()")
+    q.wait_for_timeout(150)
+    q.evaluate("document.querySelector('#ship').removeAttribute('data-unsaved')")
+    q.click("nav >> text=Findings")
+    if q.locator("dialog[data-leave][open]").count():
+        q.locator("dialog[data-leave] button").last.click()
+    q.wait_for_url("**/findings*")
+    q.wait_for_timeout(1200)
+    check("an answer that comes after the person has gone elsewhere leaves them there", q.url.split("?")[0].endswith("/findings"), q.url)
+    q.context.close()
+
+    q = at("/client")
+    write(q.locator("input[name=name]"), "Half typed")
+    q.evaluate("()=>import('@surface/patch').then((m)=>m.refresh())")
+    check("asking for the page again keeps what is half typed in a live view", q.input_value("input[name=name]") == "Half typed")
+    q.evaluate("()=>document.querySelector('#client').reset()")
+    q.context.close()
+
+    q = at("/parts")
+    q.locator("ui-number-field input").first.focus()
+    q.wait_for_selector("ui-number-field:defined")
+    names = q.evaluate(
+        """() => {
+          const one = document.querySelector("ui-number-field");
+          const form = document.createElement("form");
+          form.append(Object.assign(document.createElement("input"), { type: "checkbox", name: "many" }));
+          for (const n of ["1", "2,345", "3"]) {
+            const copy = one.cloneNode(true);
+            Object.assign(copy.querySelector("input"), { name: "many", value: n });
+            form.append(copy);
+          }
+          document.querySelector("main").append(form);
+          return new Promise((done) => setTimeout(() => done(new FormData(form).getAll("many")), 300));
+        }"""
+    )
+    check("number fields that share a name each send their own", names == ["1", "2345", "3"], names)
+    q.evaluate(
+        """() => {
+          const form = document.querySelector('form[action="/toast"]');
+          for (const name of ["id", "action", "method", "target", "remove"]) form.append(Object.assign(document.createElement("input"), { type: "hidden", name }));
+        }"""
+    )
+    q.locator("form[action='/toast'] button[name=say]").first.click()
+    q.wait_for_selector("[data-toasts] >> text=Saved")
+    check("a form whose fields are named after its own properties is still sent and answered", q.evaluate("window.kept") == 1)
+    picker = q.locator("ui-picker[data-ask='/parts/people']").first
+    chosen = "()=>[...document.querySelectorAll(\"ui-picker[data-ask='/parts/people'] [data-part=chips] input\")].map((x)=>x.value).join()"
+    picker.locator("[data-part=input]").click()
+    q.wait_for_timeout(400)
+    q.keyboard.press("ArrowDown")
+    q.wait_for_timeout(400)
+    q.keyboard.type("Chl", delay=40)
+    q.keyboard.press("Enter")
+    q.wait_for_timeout(900)
+    check("Enter straight after typing chooses from the list for those words", q.evaluate(chosen) == "ana,chloe", q.evaluate(chosen))
+    q.context.close()
+    q = at("/ship")
+    q.click("text=Try it drawn in the browser")
+    q.wait_for_selector("text=Try it drawn by the server")
+    n = q.locator(".ship-live_build").count()
+    q.click("[aria-label='Leave out identity']")
+    q.wait_for_function("n=>document.querySelectorAll('.ship-live_build').length===n", arg=n - 1)
+    check("a form with the same id on the next page runs its own scripts", q.get_attribute("#ship", "data-unsaved") == "yes")
+    q.context.close()
+
+    q = at("/ship")
+    q.click("text=Try it drawn in the browser")
+    q.wait_for_selector("text=Try it drawn by the server")
+    q.hover("#ship")
+    q.click("nav >> text=Services")
+    q.wait_for_selector("h1 >> text=Services")
+    check("and leaving it untouched asks nothing", q.locator("dialog[open]").count() == 0)
+    q.context.close()
+
+    check("no page error while leaving", not faults(app.errors), app.errors[:4])
+
+
 SECTIONS = {
+    "leaving": leaving,
     "parity-client": lambda app: parity(app, "client"),
     "parity-ship": lambda app: parity(app, "ship-live"),
     "forms": forms,
