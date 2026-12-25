@@ -3,7 +3,7 @@
   "name": "Overview",
   "about": "What Surface is, how it works and what it weighs",
   "href": "/",
-  "from": "In site/.",
+  "from": "In apps/site/.",
   "stops": [
     {
       "path": "/",
@@ -35,7 +35,7 @@
         {
           "title": "Tested steps",
           "text": "The steps are data. A test makes the app, does each one and uses the result.",
-          "code": "site/start.json"
+          "code": "apps/site/start.json"
         },
         {
           "title": "Copy buttons",
@@ -66,7 +66,7 @@
         },
         {
           "title": "Charts",
-          "text": "The bars are SVG drawn on the server, from figures that measures/weight.py writes."
+          "text": "The bars are SVG drawn on the server, from figures that scripts/measures/weight.py writes."
         }
       ]
     }

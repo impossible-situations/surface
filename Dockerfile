@@ -59,7 +59,7 @@ CMD ["serve"]
 FROM runtime AS site
 COPY --from=build-site /src/crates/surface-kit/kit /src/crates/surface-kit/kit
 COPY --from=build-site /src/crates/surface-kit/blocks /src/crates/surface-kit/blocks
-COPY --from=build-site /src/site/build /app/build
+COPY --from=build-site /src/apps/site/build /app/build
 COPY --from=build-site /out/site /usr/local/bin/site
 ENTRYPOINT ["/usr/local/bin/site"]
 CMD ["serve"]

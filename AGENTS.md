@@ -19,6 +19,7 @@ A page framework for Rust services: it checks HTML views against typed data when
 surface/
   AGENTS.md · CLAUDE.md (symlink to AGENTS.md) · README.md · LICENSE
   Cargo.toml · Cargo.lock  one workspace; rust-toolchain.toml, deny.toml and .cargo/ apply to every crate
+  pyproject.toml           Python dev dependencies and ruff rules
   package.json             TypeScript and esbuild, for work on the runtime and the kit
   Dockerfile               static musl builds of the site and the example, each on scratch
   .agents/skills/          overview · prose-sweep · pull-request · surface · surface-kit (.claude/skills links here)
@@ -32,12 +33,16 @@ surface/
     surface-kit/           kit/ has the components, blocks/ has page frames made of them
     surface-changes/       tells every copy of an app what changed (memory, Postgres and Valkey)
     cargo-surface/         the `cargo surface` command; template/ is the starter app, skills/ the two shipped skills
-    prebuild/              compiles the runtime and the kit's scripts, so an app needs no Node
+  apps/
+    site/                  the public site, and the bar over every example
+    pressure/              an app for testing streams, guesses, races and long lists
+    workbench/             an app for testing the framework and the kit
   examples/workshop/       an app with invented content
-  site/                    the public site, and the bar over every example
-  tests/                   the suites; apps/ has pressure and workbench, two apps made to be tested
-  measures/                scripts that print sizes, speeds and memory
-  tools/                   cut-font.py · draw-brand.py · stamp.py
+  tests/                   the browser and release suites
+  scripts/
+    measures/              scripts that print sizes, speeds and memory
+    tools/                 cut-font.py · draw-brand.py · stamp.py
+  xtask/                   workspace tasks, including prebuilding the runtime and kit scripts
 ```
 
 ## Commands
@@ -46,7 +51,7 @@ From the repo root:
 
 - `cargo fmt --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo test --workspace`, `cargo deny check`
 - `cargo run -p site -- check` reads every view, and `cargo run -p site -- dev` serves the site on port 4400
-- `npm run types`, and `cargo run -p prebuild -- --check`
+- `npm run types`, and `cargo xtask prebuild --check`
 - `actionlint`
 - `ruff format --check` and `ruff check`, from `.venv/bin`
 - The browser suites are in `tests/`. `docs/development.md` says which one each change needs.

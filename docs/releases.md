@@ -39,10 +39,10 @@ The icon file holds only the icons a view uses. An icon chosen by data is a valu
 
 ## Typefaces
 
-A whole typeface can weigh more than the rest of a page. `tools/cut-font.py` keeps the weights and letters that are used, and prints a `faces.css` for them:
+A whole typeface can weigh more than the rest of a page. `scripts/tools/cut-font.py` keeps the weights and letters that are used, and prints a `faces.css` for them:
 
 ```bash
-uv run --with fonttools --with brotli tools/cut-font.py AlloVariable.ttf allo app/theme wght=400:600 opsz=14 ROND=50
+uv run --with fonttools --with brotli scripts/tools/cut-font.py AlloVariable.ttf allo app/theme wght=400:600 opsz=14 ROND=50
 ```
 
 `allo.woff2` holds what a page in English needs. `allo-more.woff2` holds other Latin letters and symbols, and a browser fetches it only for a page that shows one. Text is drawn in Arial until the face arrives, set to the same size and line height so that little moves.
@@ -73,7 +73,7 @@ pub fn app() -> App {
 }
 ```
 
-`surface::run(app())` runs it by itself. `Sites` runs several as one program, as `site/src/main.rs` does:
+`surface::run(app())` runs it by itself. `Sites` runs several as one program, as `apps/site/src/main.rs` does:
 
 ```rust
 Sites::new(env!("CARGO_MANIFEST_DIR")).add("home", home::app()).add("workshop", workshop::app()).chrome(bar::frame).run(4400);

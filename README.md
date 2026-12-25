@@ -5,7 +5,7 @@ Surface is a page framework for Rust services: it checks HTML views against type
 - `surface` is the library an axum server calls. It holds the server's side, the build, the checker and the browser runtime.
 - `surface-view` is the view language, and `surface-derive` describes a model to it.
 - `surface-kit` is a set of components and page frames, kept as source to use or to copy.
-- `surface-postgres` tells every copy of an app what has changed, through Postgres.
+- `surface-changes` tells every copy of an app what has changed, in memory, through Postgres, or through Valkey.
 - `cargo-surface` starts, runs, checks and builds an app, and writes the skills a coding agent follows.
 
 Surface is a prototype, and no product runs on it.

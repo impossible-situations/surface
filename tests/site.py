@@ -5,7 +5,7 @@ from playwright.sync_api import TimeoutError as TimedOut
 from engine import NAME, faults
 from harness import ROOT, App, check, on_a_server, suite
 
-TOUR = [json.loads(f.read_text()) for f in sorted((ROOT / "site/tour").glob("*.json"))]
+TOUR = [json.loads(f.read_text()) for f in sorted((ROOT / "apps/site/tour").glob("*.json"))]
 
 
 class Visit(App):

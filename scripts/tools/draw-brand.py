@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 BRAND = ROOT / "docs/brand"
 ALLO = ROOT / "crates/surface-kit/kit/theme/allo.woff2"
 

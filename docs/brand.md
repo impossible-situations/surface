@@ -44,7 +44,7 @@ Eight turns make a loop. The last column gives the quarter turns each tile has m
 - The loop starts halfway through a hold, so a page opens on a still mark.
 - The site's home page and the head of a document may show the loop. An app shows the mark at rest.
 - A reader who asks for less motion sees the mark at rest.
-- `cargo surface check` does not read the durations inside an SVG. After changing `--slow` or `--ease`, change `TURN_SECONDS` and `EASE` in `tools/draw-brand.py`, draw the files again, and change the times in this section.
+- `cargo surface check` does not read the durations inside an SVG. After changing `--slow` or `--ease`, change `TURN_SECONDS` and `EASE` in `scripts/tools/draw-brand.py`, draw the files again, and change the times in this section.
 
 ## Colour
 
@@ -73,7 +73,7 @@ Allo is the kit's typeface. [Typefaces](releases.md#typefaces) has the command t
 | Body | 400 | `--text-body` | 0 | 1.5 |
 | Control or label | 500 | `--text-body` | 0 | 1.5 |
 
-The first three sizes are the site's tokens, in `site/app/theme/tokens.css`.
+The first three sizes are the site's tokens, in `apps/site/app/theme/tokens.css`.
 
 ## Misuse
 
@@ -86,7 +86,7 @@ The first three sizes are the site's tokens, in `site/app/theme/tokens.css`.
 
 ## Files
 
-`tools/draw-brand.py` draws every file in `docs/brand/` except `book-template.html`, which is the source of the book.
+`scripts/tools/draw-brand.py` draws every file in `docs/brand/` except `book-template.html`, which is the source of the book.
 
 | File | Holds |
 | --- | --- |
@@ -97,7 +97,7 @@ The first three sizes are the site's tokens, in `site/app/theme/tokens.css`.
 | `book.html` | The brand book, with Allo inside it |
 
 ```sh
-python3 tools/draw-brand.py --png
+python3 scripts/tools/draw-brand.py --png
 ```
 
 `--png` draws the two PNGs as well, and needs `rsvg-convert`.

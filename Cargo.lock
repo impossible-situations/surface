@@ -1022,14 +1022,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "prebuild"
-version = "0.0.0"
-dependencies = [
- "surface",
- "surface-kit",
-]
-
-[[package]]
 name = "precomputed-hash"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1732,6 +1724,14 @@ dependencies = [
  "mimalloc",
  "serde",
  "serde_json",
+ "surface",
+ "surface-kit",
+]
+
+[[package]]
+name = "xtask"
+version = "0.0.0"
+dependencies = [
  "surface",
  "surface-kit",
 ]

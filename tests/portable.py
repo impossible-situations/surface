@@ -53,7 +53,8 @@ class Corner:
 def written(corner, cargo_surface):
     ignore = shutil.ignore_patterns("target", "tests", "build")
     shutil.copytree(ROOT / "crates", corner.framework / "crates", ignore=ignore)
-    (corner.framework / "tests/apps").mkdir(parents=True)
+    shutil.copytree(ROOT / "xtask", corner.framework / "xtask", ignore=ignore)
+    (corner.framework / "apps").mkdir(parents=True)
     for file in ("Cargo.toml", "Cargo.lock"):
         shutil.copy(ROOT / file, corner.framework)
 

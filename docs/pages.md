@@ -31,7 +31,7 @@ The kit's colours follow the device. `data-scheme="light"` or `"dark"` on `<html
 
 Every page then has `data-scheme` before it is painted, if the cookie holds one of those values. A page drawn with `shared: true` is the same for everyone, so a small script in its head reads the cookie. Any other page has the attribute from the server.
 
-To change the choice, set the cookie and the attribute, or remove both to follow the device. `site/bar/app/dock/scheme-pick.ts` does this. A form whose handler sets the cookie and redirects also works on pages that are not shared, with no script.
+To change the choice, set the cookie and the attribute, or remove both to follow the device. `apps/site/bar/app/dock/scheme-pick.ts` does this. A form whose handler sets the cookie and redirects also works on pages that are not shared, with no script.
 
 Add `("color-scheme", "light dark")` to a `Document`'s `meta`, so the empty page is the right colour while its styles load.
 
