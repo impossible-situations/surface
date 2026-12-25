@@ -11,8 +11,9 @@ const any = () => [...doc.querySelectorAll<HTMLFormElement>("form[data-unsaved]"
 const mark = (form: HTMLFormElement) => (form.dataset.unsaved = changed(form) ? "yes" : "");
 const asServed = (form: HTMLFormElement) => {
   const copy = form.cloneNode(true) as HTMLFormElement;
-  if (form.id) {
-    for (const el of doc.querySelectorAll(`[form="${CSS.escape(form.id)}"]`)) {
+  const id = form.getAttribute("id");
+  if (id) {
+    for (const el of doc.querySelectorAll(`[form="${CSS.escape(id)}"]`)) {
       if (!form.contains(el)) {
         const clone = el.cloneNode(true) as HTMLElement;
         clone.removeAttribute("form");

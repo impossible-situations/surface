@@ -75,7 +75,6 @@ struct Known {
     heard: Option<Instant>,
     head: u64,
     begun: u64,
-    done: u64,
 }
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
@@ -110,7 +109,7 @@ impl Changes {
         let trust = source.as_ref().map_or(Duration::MAX, |s| s.quiet() * 3);
         let order = RandomState::new().hash_one(0) >> 16;
         Changes(Arc::new(Inner {
-            known: Mutex::new(Known { order, at: 1, floor: 0, last: HashMap::new(), heard: None, head: 1, begun: 0, done: 0 }),
+            known: Mutex::new(Known { order, at: 1, floor: 0, last: HashMap::new(), heard: None, head: 1, begun: 0 }),
             tick: watch::channel(0).0,
             kind,
             source,
@@ -185,7 +184,6 @@ impl Changes {
         }
         k.at = b.upto;
         k.head = b.head.max(b.upto);
-        k.done = turn;
         k.heard = Some(Instant::now());
         k.trim();
         drop(k);
@@ -332,6 +330,11 @@ impl Log {
         }
         let _ = timeout(wait, news).await;
         self.now(order, at)
+    }
+}
+impl Default for Log {
+    fn default() -> Log {
+        Log::new(10_000)
     }
 }
 impl Source for Log {

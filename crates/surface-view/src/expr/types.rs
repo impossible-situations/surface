@@ -93,7 +93,7 @@ impl Env {
                 need(t, &Ty::Int)?;
                 self.want(b, &Ty::Int).map(|()| Ty::Int)
             }
-            (BinOp::Eq | BinOp::Ne, t @ (Ty::List(_) | Ty::Struct(_))) => err(format!("{} cannot be compared", t.name())),
+            (BinOp::Eq | BinOp::Ne, t @ (Ty::List(_) | Ty::Struct(_) | Ty::Money)) => err(format!("{} cannot be compared", t.name())),
             (BinOp::Eq | BinOp::Ne, Ty::Str) if matches!(a, Expr::Str(_)) => {
                 let u = self.ty(b)?;
                 match u {
@@ -128,6 +128,9 @@ impl Env {
             }
             (Ty::Wrong, "at", [f]) => self.all(&[f], &Ty::Str, Ty::Str),
             (Ty::Int, "count", [one, many]) => self.all(&[one, many], &Ty::Str, Ty::Str),
+            (Ty::List(t), "contains", _) if matches!(*t, Ty::List(_) | Ty::Struct(_) | Ty::Money) => {
+                err(format!("{} cannot be compared", t.name()))
+            }
             (Ty::List(t), "contains", [x]) => self.all(&[x], &t, Ty::Bool),
             (Ty::Money, "above", [x]) => self.all(&[x], &Ty::Money, Ty::Bool),
             (Ty::Str, "len", []) => Err((TEXT_LENGTH.into(), Some("use is_empty(), or compute it in the handler".into()))),

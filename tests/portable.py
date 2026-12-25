@@ -110,8 +110,9 @@ def used(corner):
         page.wait_for_url("**/books/4")
         page.fill("textarea", "A house of tides")
         page.check("[name=read]")
-        page.click("text=Save")
-        page.wait_for_timeout(200)
+        with page.expect_response(lambda r: r.request.method == "POST") as sent:
+            page.click("text=Save")
+        sent.value.finished()
         page.reload()
         check("and it is saved", page.input_value("textarea") == "A house of tides" and page.is_checked("[name=read]"))
         errors = faults(app.errors, "422", "favicon.ico")

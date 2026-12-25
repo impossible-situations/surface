@@ -91,6 +91,23 @@ async fn postgres_backend_propagates_and_recovers_after_epoch_reset() {
     client.batch_execute("truncate surface_epoch, surface_changes; select pg_notify('surface_changes', '')").await.unwrap();
     wait_invalidated(&peer, topic("untouched"), before_crash).await;
     assert_ne!(peer.cursor().order, before_crash.order, "truncated unlogged epoch must mint a new order");
+
+    let name = "surface_wait";
+    let line = surface_changes::Postgres::connect_no_tls(&format!("{url}?application_name={name}")).unwrap();
+    let began = async || {
+        client
+            .query_one("select max(backend_start)::text, count(*) from pg_stat_activity where application_name = $1", &[&name])
+            .await
+            .map(|r| (r.get::<_, String>(0), r.get::<_, i64>(1)))
+            .unwrap()
+    };
+    let now = line.next(0, 0, Duration::ZERO).await.unwrap();
+    let first = began().await;
+    for ms in 0..20 {
+        let _ = timeout(Duration::from_millis(ms), line.next(now.order, now.upto, Duration::from_secs(2))).await;
+    }
+    assert!(line.next(now.order, now.upto, Duration::ZERO).await.is_ok());
+    assert_eq!(began().await, first, "a wait that is given up keeps its connection");
 }
 
 #[cfg(feature = "valkey")]
@@ -124,4 +141,14 @@ async fn valkey_backend_propagates_trims_and_recovers_after_flush() {
     ready(&late).await;
     assert!(!late.untouched([topic("never")], before_trim), "trimmed floor must invalidate older cursor");
     assert!(late.untouched([topic("never")], late.cursor()));
+
+    let read = writer.next(0, 0, Duration::ZERO).await.unwrap();
+    let after = writer.next(read.order, 1, Duration::ZERO).await.unwrap();
+    assert!(after.from > 1 && after.topics.iter().any(|t| t.0 == "t7"), "what is still held is told to a copy that fell behind: {after:?}");
+
+    let at = url.split("://").nth(1).unwrap().split('/').next().unwrap();
+    let mut other = tokio::net::TcpStream::connect(at).await.unwrap();
+    tokio::io::AsyncWriteExt::write_all(&mut other, b"CLIENT KILL TYPE normal\r\n").await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    writer.tell(&["after".to_string()]).await.expect("a closed connection is opened again");
 }

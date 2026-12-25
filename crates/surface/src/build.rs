@@ -33,7 +33,7 @@ impl Entries {
         self.claim(name, at)
     }
 }
-fn brotli(bytes: &[u8]) -> Vec<u8> {
+pub(crate) fn brotli(bytes: &[u8]) -> Vec<u8> {
     let mut out = vec![];
     brotli::BrotliCompress(
         &mut &*bytes,
@@ -94,7 +94,9 @@ pub(crate) fn build(c: &Config, p: &Places, b: &Checked, dev: bool) -> Result<(R
         std::iter::once(("core".to_string(), &c.modules.always)).chain(c.modules.kinds.iter().map(|(k, a)| (format!("core.{k}"), a)))
     {
         entries.claim(&kind, module("core").with_extension(&kind))?;
-        entries.want.cores.insert(kind, always.clone());
+        let links = |names: &[String]| names.iter().any(|n| n == "links");
+        let back = (links(&c.modules.always) && !links(always)).then(|| "back".to_string());
+        entries.want.cores.insert(kind, always.iter().cloned().chain(back).collect());
     }
     let mut imports = BTreeMap::from([("@surface/core".to_string(), "core.js".to_string())]);
     for n in &c.modules.wanted {

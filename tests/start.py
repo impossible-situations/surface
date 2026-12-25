@@ -73,11 +73,12 @@ def the_release(shelf):
         page = App(b, server).page()
         page.goto("/")
         page.click("text=Snow Diaries")
-        page.fill("[name=lent]", "Priya")
-        page.click("text=Save")
-        page.wait_for_timeout(300)
+        page.fill("[name=lent]", "Narelle")
+        with page.expect_response(lambda r: r.request.method == "POST") as sent:
+            page.click("text=Save")
+        sent.value.finished()
         page.click("text=Reading list")
-        page.wait_for_selector("text=Lent to Priya")
+        page.wait_for_selector("text=Lent to Narelle")
         check("and the new field does what the page says", True)
 
 

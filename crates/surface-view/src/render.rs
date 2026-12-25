@@ -25,6 +25,7 @@ pub(crate) struct Out<'p> {
     pub(crate) name: &'p str,
     pub(crate) o: String,
     pub(crate) left: u64,
+    pub(crate) spent: usize,
     pub(crate) kept: Option<Vec<Piece>>,
 }
 type R = Result<(), Stopped>;
@@ -65,7 +66,9 @@ pub(crate) fn attr(n: &str, x: &str, o: &mut String) {
 fn put(n: &str, e: &Expr, v: &Vars<'_>, o: &mut String) {
     let x = eval(e, v);
     match x.flag() {
-        Some(b) if n.starts_with("aria-") || n.starts_with("data-") => attr(n, if b { "true" } else { "false" }, o),
+        Some(b) if n.starts_with("aria-") || n.starts_with("data-") || matches!(n, "draggable" | "spellcheck") => {
+            attr(n, if b { "true" } else { "false" }, o)
+        }
         Some(false) => {}
         Some(true) => attr(n, "", o),
         None => attr(n, &x.text(), o),
@@ -82,7 +85,7 @@ pub fn draw(p: &Plan, model: &Value, reader: &Reader) -> View {
 
 pub fn within(p: &Plan, model: &Value, reader: &Reader, work: u64) -> Result<String, Stopped> {
     let mut v = Vars { names: model.as_object().into_iter().flatten().map(|(k, v)| (k.as_str(), v)).collect(), reader };
-    let mut out = Out { markdown: p.markdown, name: &p.name, o: String::with_capacity(8 * 1024), left: work, kept: None };
+    let mut out = Out { markdown: p.markdown, name: &p.name, o: String::with_capacity(8 * 1024), left: work, spent: 0, kept: None };
     out.all(&p.ir, &mut v, false)?;
     Ok(out.o)
 }
@@ -91,7 +94,9 @@ const ROW: &str = "#row";
 
 impl Out<'_> {
     fn spend(&mut self) -> R {
-        self.left = self.left.checked_sub(1).ok_or(Stopped)?;
+        let grown = self.o.len().saturating_sub(self.spent) as u64 / 16;
+        self.spent = self.o.len();
+        self.left = self.left.checked_sub(1 + grown).ok_or(Stopped)?;
         Ok(())
     }
     pub(crate) fn all<'a>(&mut self, ns: &'a [Ir], v: &mut Vars<'a>, blank: bool) -> R {
@@ -258,6 +263,9 @@ impl Out<'_> {
             o.push_str("</script>");
         }
         if let Some(a) = area {
+            if a.starts_with('\n') {
+                o.push('\n')
+            }
             esc(&a, o)
         }
         if let Some(e) = &t.live_text

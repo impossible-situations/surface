@@ -1,6 +1,6 @@
-import { page } from "@surface/core";
 import { apply, busy, request, edited, failed, fetched, holding, outdated, settle, unpressed, undelivered, value } from "@surface/patch";
 import { formParams } from "./shared/form.ts";
+import { natively } from "./shared/load.ts";
 import { calm, slide, tops } from "./shared/slide.ts";
 
 type Field = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
@@ -20,10 +20,8 @@ const ask = async (form: HTMLFormElement, by: HTMLElement | null) => {
     const answer = await request(url, { method: "POST", body, headers: holding(), keepalive: body.toString().length < 60_000 });
     if (failed(answer)) throw Error(`${answer.status}`);
     if (outdated(answer)) {
-      form.action = url;
-      form.dataset.native = "";
-      page.leaving = true;
-      return form.requestSubmit(by);
+      form.setAttribute("action", url);
+      return natively(form, by);
     }
     const html = await answer.text();
     await unpressed();

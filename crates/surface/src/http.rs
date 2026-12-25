@@ -391,11 +391,14 @@ pub(crate) mod tests {
     use super::*;
 
     pub(crate) fn surface() -> Surface {
+        surface_with(Settings::new("."))
+    }
+    pub(crate) fn surface_with(settings: Settings) -> Surface {
         let config = serde_json::from_value(serde_json::json!({"sources": [], "modules": {"always": [], "wanted": []}, "reader": {"language": "en-AU", "zone": "UTC", "follow": false}})).unwrap();
         Surface::new(
             config,
             &Places::new("."),
-            Settings::new(".").hosts(["app.test"]),
+            settings.hosts(["app.test"]),
             Now::new(Release { id: "r".into(), ..Default::default() }, vec![], vec![], BTreeMap::new()),
             None,
             Window::DEV,

@@ -9,7 +9,7 @@ use std::{
 use surface::changes::{Batch, Published, Source, Told};
 use tokio::{
     sync::{Mutex, Notify},
-    time::{Instant, sleep_until, timeout_at},
+    time::{Instant, sleep_until, timeout, timeout_at},
 };
 pub use tokio_postgres::NoTls;
 use tokio_postgres::{
@@ -33,21 +33,12 @@ from now cross join surface_epoch e cross join pending p left join recent r on t
 
 const SOON: Duration = Duration::from_millis(20);
 const GATHER: Duration = Duration::from_millis(2);
+const ANSWER: Duration = Duration::from_secs(3);
 
 struct Line {
     client: Client,
     bell: Arc<Notify>,
     next: Statement,
-    poisoned: AtomicBool,
-}
-
-struct InFlight<'a>(&'a Line, bool);
-impl Drop for InFlight<'_> {
-    fn drop(&mut self) {
-        if self.1 {
-            self.0.poisoned.store(true, Relaxed);
-        }
-    }
 }
 
 pub struct Postgres<T = NoTls> {
@@ -86,7 +77,7 @@ impl<T: MakeTlsConnect<Socket, Stream: Send, TlsConnect: Send + TlsConnect<Socke
 
     async fn line(&self) -> Result<Arc<Line>, Error> {
         let mut line = self.line.lock().await;
-        if let Some(l) = line.as_ref().filter(|l| !l.client.is_closed() && !l.poisoned.load(Relaxed)) {
+        if let Some(l) = line.as_ref().filter(|l| !l.client.is_closed()) {
             return Ok(l.clone());
         }
         let (client, on) = self.config.connect(self.tls.clone()).await?;
@@ -111,16 +102,20 @@ impl<T: MakeTlsConnect<Socket, Stream: Send, TlsConnect: Send + TlsConnect<Socke
         own.store(client.query_one("select pg_backend_pid()", &[]).await?.get(0), Relaxed);
         client.batch_execute(RESEED).await?;
         client.batch_execute("listen surface_changes").await?;
-        let l = Arc::new(Line { next: client.prepare(NEXT).await?, client, bell, poisoned: AtomicBool::new(false) });
+        let l = Arc::new(Line { next: client.prepare(NEXT).await?, client, bell });
         *line = Some(l.clone());
         Ok(l)
     }
 
-    async fn reset_line(&self, bad: &Arc<Line>) {
-        let mut line = self.line.lock().await;
-        if line.as_ref().is_some_and(|l| Arc::ptr_eq(l, bad)) {
-            *line = None;
+    async fn answer<R>(&self, l: &Arc<Line>, asked: impl Future<Output = Result<R, String>>) -> Result<R, String> {
+        let answer = timeout(ANSWER, asked).await.unwrap_or_else(|_| Err("postgres did not answer".into()));
+        if answer.is_err() {
+            let mut line = self.line.lock().await;
+            if line.as_ref().is_some_and(|x| Arc::ptr_eq(x, l)) {
+                *line = None;
+            }
         }
+        answer
     }
 
     pub async fn tell(&self, topics: &[String]) -> Result<(), String> {
@@ -128,14 +123,8 @@ impl<T: MakeTlsConnect<Socket, Stream: Send, TlsConnect: Send + TlsConnect<Socke
             return Ok(());
         }
         let l = self.line().await.map_err(err_text)?;
-        let mut guard = InFlight(&l, true);
-        let res = l.client.execute("select surface_changed(variadic $1::text[])", &[&topics]).await;
-        guard.1 = false;
-        if let Err(e) = res {
-            self.reset_line(&l).await;
-            return Err(err_text(e));
-        }
-        Ok(())
+        let told = async { l.client.execute("select surface_changed(variadic $1::text[])", &[&topics]).await.map_err(err_text) };
+        self.answer(&l, told).await.map(|_| ())
     }
 
     async fn after(&self, l: &Line, order: u64, at: u64) -> Result<Batch, String> {
@@ -163,29 +152,16 @@ impl<T: MakeTlsConnect<Socket, Stream: Send, TlsConnect: Send + TlsConnect<Socke
         let l = self.line().await.map_err(err_text)?;
         let until = Instant::now() + wait;
         loop {
-            let want = self.ring_want.load(Relaxed);
-            if want > self.ring_sent.load(Relaxed) {
-                let mut guard = InFlight(&l, true);
-                let res = l.client.execute("select pg_notify('surface_changes', '')", &[]).await;
-                guard.1 = false;
-                if let Err(e) = res {
-                    self.reset_line(&l).await;
-                    return Err(err_text(e));
-                }
-                self.ring_sent.fetch_max(want, Relaxed);
-            }
-            let b = {
-                let mut guard = InFlight(&l, true);
-                let res = self.after(&l, order, at).await;
-                guard.1 = false;
-                match res {
-                    Ok(b) => b,
-                    Err(e) => {
-                        self.reset_line(&l).await;
-                        return Err(e);
+            let b = self
+                .answer(&l, async {
+                    let want = self.ring_want.load(Relaxed);
+                    if want > self.ring_sent.load(Relaxed) {
+                        l.client.execute("select pg_notify('surface_changes', '')", &[]).await.map_err(err_text)?;
+                        self.ring_sent.fetch_max(want, Relaxed);
                     }
-                }
-            };
+                    self.after(&l, order, at).await
+                })
+                .await?;
             if b.order != order || !b.topics.is_empty() || Instant::now() >= until {
                 return Ok(b);
             }

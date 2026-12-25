@@ -88,7 +88,7 @@ export const scan = () => {
     if (seen.has(el)) continue;
     seen.add(el);
     if (el.dataset.load === "visible") observer.observe(el);
-    else if (el.dataset.load || touch) idle(() => void wake(el));
+    else if (el.dataset.load || touch) idle(() => void (asleep(el) && wake(el)));
   }
 };
 scan();

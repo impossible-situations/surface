@@ -104,8 +104,17 @@ impl Comp<'_> {
         {
             (kids, kf, ka) = (ka.kids.clone(), up.file.clone(), up.args.clone())
         }
+        let outer = match e.tag.as_str() {
+            tag @ ("a" | "button") => self.inside.iter().rev().find(|t| *t == "a" || *t == "button").map(|o| (tag, o.clone())),
+            tag => self.inside.iter().find(|o| *o == "form" && tag == "form").map(|o| (tag, o.clone())),
+        };
+        if let Some((tag, outer)) = outer {
+            self.fault(e.pos, "markup", (format!("a <{tag}> cannot be inside a <{outer}>, so a browser ends the first there"), None))
+        }
+        self.inside.push(e.tag.clone());
         self.labels += (e.tag == "label") as usize;
         self.in_file(&kf, |c| c.filled(&kids, env, &ka, inner.as_ref().or(pick), &mut t));
+        self.inside.pop();
         if island && let Some(i) = self.islands.pop_if(|i| i.name == e.tag) {
             if let Some(m) = set.islands[&i.name].parts.iter().find(|p| !i.have.contains(p)) {
                 self.fault(
@@ -150,15 +159,19 @@ impl Comp<'_> {
         if e.tag == "option"
             && let Some((x, _)) = pick
         {
+            if !has("value") {
+                self.fault(e.pos, "bind", ("this <option> has no value for its <select> to hold".into(), Some("add value=\"…\"".into())))
+            }
             t.bind = Some((x.clone(), Kind::Pick, false))
         }
         Ir::El(Box::new(t))
     }
 
     fn filled(&mut self, kids: &[Node], env: &mut Env, a: &Args, pick: Option<&Picked>, t: &mut Tag) {
-        if let [Node::Text(s, pos)] = kids
+        if let [Node::Text(s, pos, braces)] = kids
             && s.contains('{')
         {
+            self.braces.clone_from(braces);
             if let Some((x, ty, live)) = self.value(s, *pos, env, a, Mode::Reader) {
                 if !ty.prints() && ty != Ty::View {
                     self.fault(*pos, "expression", (format!("{} does not print as text", ty.name()), None))
@@ -178,7 +191,7 @@ impl Comp<'_> {
             }
         } else {
             let outside = self.paragraph;
-            self.paragraph = t.tag == "p" || outside && !["button", "td", "th", "caption", "object"].contains(&t.tag.as_str());
+            self.paragraph = t.tag == "p" || outside && !["button", "td", "th", "caption"].contains(&t.tag.as_str());
             t.kids = self.nodes(kids, env, a, pick);
             self.paragraph = outside
         }
@@ -592,6 +605,9 @@ fn values(e: &Expr, env: &Env) -> Option<Vec<String>> {
     }
 }
 
+fn names(tag: &str, n: &str) -> bool {
+    matches!(n, "aria-label" | "aria-labelledby") || tag == "img" && n == "alt"
+}
 fn named(t: &Tag) -> bool {
     fn any(k: &Ir) -> bool {
         match k {
@@ -603,7 +619,7 @@ fn named(t: &Tag) -> bool {
         }
     }
     t.live_text.is_some()
-        || t.plain.iter().any(|a| a.0 == "aria-label")
-        || t.attrs.iter().any(|a| a.0 == "aria-label")
+        || t.plain.iter().any(|a| names(&t.tag, &a.0) && a.1.as_deref().is_some_and(|v| !v.trim().is_empty()))
+        || t.attrs.iter().any(|a| names(&t.tag, &a.0))
         || t.kids.iter().any(any)
 }

@@ -16,7 +16,7 @@ pub(super) fn host(h: &HeaderMap) -> &str {
     said(h, header::HOST)
 }
 impl Surface {
-    fn public(&self, h: &HeaderMap) -> bool {
+    pub(super) fn public(&self, h: &HeaderMap) -> bool {
         self.0.hosts.iter().any(|n| n == host(h))
     }
     pub(super) fn origin(&self, h: &HeaderMap) -> String {

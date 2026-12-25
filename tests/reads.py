@@ -206,9 +206,14 @@ def copies(program):
     first = Tab(many[0])
     first.ask("GET", "/stock", patch=False)
     check("what a first load reads, it asks for all at once", first.took["made"] == 3 and first.took["rounds"] == 1, first.took)
-    for x in many[1:]:
-        Tab(x).ask("GET", "/stock", patch=False)
-    time.sleep(0.3)
+    for x in many:
+        t = Tab(x)
+        t.ask("GET", "/stock", patch=False)
+        for _ in range(100):
+            t.ask("GET", "/stock")
+            if t.took["left"] == 4:
+                break
+            time.sleep(0.05)
     a = Tab(many, {"name": "ada"})
     a.ask("GET", "/stock", patch=False)
     a.ask("GET", "/stock", to=1)

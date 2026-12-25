@@ -178,8 +178,27 @@ fn reaches(src: &str, tags: &[&str]) -> Vec<(String, Pos)> {
         if let Bit::Open(a, t) = b
             && !t.starts_with('@')
         {
+            let (mut depth, mut quote) = (0, None);
             for (i, _) in t
                 .char_indices()
+                .filter(|(i, c)| {
+                    match (quote, c) {
+                        (Some(q), c) if q == *c => quote = None,
+                        (Some(_), _) => {}
+                        (None, '"' | '\'') => quote = Some(*c),
+                        (None, '[') => depth += 1,
+                        (None, ']') => depth -= 1,
+                        (None, '(')
+                            if depth > 0
+                                || t[..*i].rsplit("::").next().is_some_and(|n| n.starts_with("view-transition") && word(n) == n) =>
+                        {
+                            depth += 1
+                        }
+                        (None, ')') if depth > 0 => depth -= 1,
+                        _ => {}
+                    }
+                    depth == 0 && quote.is_none()
+                })
                 .filter(|(i, c)| c.is_ascii_lowercase() && !t[..*i].ends_with(|p: char| p.is_alphanumeric() || "-_.:#[\"=".contains(p)))
             {
                 let w = word(&t[i..]);
@@ -243,7 +262,16 @@ impl Styles {
     fn parses(file: &str, src: &str, bad: &mut Vec<Fault>) {
         if let Err(e) = StyleSheet::parse(src, ParserOptions::default()) {
             let pos = e.loc.as_ref().map_or(Pos::START, |l| Pos { line: l.line as usize + 1, col: l.column as usize });
-            bad.push(Fault::new(file, pos, "style", e.kind.to_string(), None));
+            return bad.push(Fault::new(file, pos, "style", e.kind.to_string(), None));
+        }
+        let mut open = vec![];
+        scan(src, &mut |bit| match bit {
+            Bit::Open(a, _) => open.push(a),
+            Bit::Close => drop(open.pop()),
+            Bit::Decl(..) => {}
+        });
+        if let Some(a) = open.pop() {
+            bad.push(Fault::new(file, Pos::at(src, a), "style", "this rule is never closed".into(), Some("add its `}`".into())))
         }
     }
 
@@ -289,7 +317,11 @@ impl Styles {
                         for (i, _) in t.match_indices("[data-") {
                             let n = word(&t[i + 1..]);
                             if let Some(v) = t[i + 1 + n.len()..].strip_prefix('=') {
-                                states.push((n.into(), word(v.trim_start_matches(['"', '\''])).into(), Pos::at(src, a + i)))
+                                let said = match v.chars().next() {
+                                    Some(q @ ('"' | '\'')) => v[1..].split(q).next().unwrap_or_default(),
+                                    _ => word(v),
+                                };
+                                states.push((n.into(), said.into(), Pos::at(src, a + i)))
                             }
                         }
                         if open.is_empty()
@@ -305,6 +337,9 @@ impl Styles {
                     let Some((prop, v)) = t.split_once(':') else { return };
                     let (prop, start) = (prop.trim(), a + prop.len() + 1 + v.len() - v.trim_start().len());
                     let v = v.trim();
+                    if prop == "composes" {
+                        return fault(a, "`composes` is refused".into(), Some("give the element both classes".into()));
+                    }
                     let find = |s: &str| start + v.find(s).unwrap_or(0);
                     if v.contains("!important") {
                         fault(

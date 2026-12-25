@@ -40,6 +40,7 @@ export const listbox = (input: HTMLInputElement, list: HTMLElement, pick: (value
   };
   const stop = () => {
     clearTimeout(timer);
+    early = false;
     asking?.abort();
     list.ariaBusy = null;
   };
@@ -113,8 +114,8 @@ export const listbox = (input: HTMLInputElement, list: HTMLElement, pick: (value
         const rows = shown();
         point(step(rows, rows.indexOf(at!)));
       }
-    } else if (event.key === "Enter" && at) choose(at);
-    else if (event.key === "Enter" && !list.popover && !list.childElementCount) early = true;
+    } else if (event.key === "Enter" && (list.ariaBusy === "true" || (!at && !list.popover && !list.childElementCount))) early = true;
+    else if (event.key === "Enter" && at) choose(at);
     else if (event.key === "Escape" && list.popover && input.ariaExpanded === "true") open(false);
     else {
       if (event.key === "Tab" && list.popover) open(false);

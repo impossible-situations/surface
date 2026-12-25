@@ -107,7 +107,8 @@ impl Reader {
         let s = self.now.0.saturating_sub(m.0);
         let some = |n: i64, one: &str| format!("{} ago", self.count(n, one, &format!("{one}s")));
         match s {
-            ..60 => "just now".into(),
+            ..-60 => self.moment(m, Look::Usual),
+            -60..60 => "just now".into(),
             60..3600 => some(s / 60, "minute"),
             3600..86400 => some(s / 3600, "hour"),
             86400..172800 => "yesterday".into(),
@@ -142,6 +143,9 @@ impl Reader {
             "GBP" => ("£", 2),
             "EUR" => ("€", 2),
             "JPY" => ("¥", 0),
+            "BIF" | "CLP" | "DJF" | "GNF" | "ISK" | "KMF" | "KRW" | "PYG" | "RWF" | "UGX" | "UYI" | "VND" | "VUV" | "XAF" | "XOF"
+            | "XPF" => ("", 0),
+            "BHD" | "IQD" | "JOD" | "KWD" | "LYD" | "OMR" | "TND" => ("", 3),
             _ => ("", 2),
         };
         let unit = 10u64.pow(places);

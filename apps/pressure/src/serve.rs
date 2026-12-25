@@ -665,7 +665,7 @@ pub fn routes(_: Surface) -> Router {
             get(|State(a): S, mut ask: Ask| async move {
                 ask.reader = ask.surface.anyone();
                 let b = a.clone();
-                a.sale.stream(ask, move |ask, id| Some(ask.answer().text("stock", &stock(b.world().stock[id]))))
+                a.sale.stream(ask, move |ask, id| (ask.query("of") == *id).then(|| ask.answer().text("stock", &stock(b.world().stock[id]))))
             }),
         )
         .route("/ledger", get(crate::ledger::page))

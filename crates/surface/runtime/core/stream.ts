@@ -3,7 +3,9 @@ import { watchBuild } from "./shared/sse.ts";
 
 export const mount = (el: HTMLElement) => {
   const gone = new AbortController();
+  const { signal } = gone;
   let source: EventSource | undefined;
+  let from = el.dataset.stream;
   let last = "";
   let waiting: string[] = [];
   let retry = 0;
@@ -12,7 +14,7 @@ export const mount = (el: HTMLElement) => {
     await unpressed();
     const html = waiting.join("");
     waiting = [];
-    if (html && el.isConnected) hear(html);
+    if (html && el.isConnected) hear(html, from);
   };
   const close = () => {
     clearTimeout(retry);
@@ -20,8 +22,8 @@ export const mount = (el: HTMLElement) => {
     source = undefined;
   };
   const open = () => {
-    if (self !== top || source || document.hidden || !el.isConnected || !el.dataset.stream) return;
-    const url = new URL(el.dataset.stream, location.href);
+    if (self !== top || source || document.hidden || !el.isConnected || !from) return;
+    const url = new URL(from, location.href);
     if (last) url.searchParams.set("at", last);
     source = new EventSource(url);
     source.onmessage = ({ data, lastEventId }) => {
@@ -42,8 +44,6 @@ export const mount = (el: HTMLElement) => {
     };
   };
   open();
-  let from = el.dataset.stream;
-  const { signal } = gone;
   document.addEventListener(
     "surface:shown",
     () => {
@@ -55,7 +55,7 @@ export const mount = (el: HTMLElement) => {
       close();
       from = el.dataset.stream;
       last = "";
-      if (from) open();
+      open();
     },
     { signal },
   );

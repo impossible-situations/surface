@@ -99,7 +99,7 @@ Most components need none. Write one for keys, dragging or drawing that HTML and
 A tag with a hyphen is an island. Its script has the tag's name and sits beside the view. It loads when a pointer or focus first reaches the element, and an early press is replayed.
 
 ```html
-<count-words class="root"><textarea data-part="text" on-input="count()"></textarea> <output data-part="total"></output></count-words>
+<count-words class="root"><textarea aria-label="Your words" data-part="text" on-input="count()"></textarea> <output data-part="total"></output></count-words>
 ```
 
 ```ts count-words.ts

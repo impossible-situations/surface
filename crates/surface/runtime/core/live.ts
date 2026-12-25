@@ -26,7 +26,7 @@ export const text = (fn: Fn): Part => (b) =>
 
 export const attr = (name: string, fn: Fn): Part => (b) =>
   watch(b, fn, (v) => {
-    const next = typeof v === "boolean" && !/^(aria|data)-/.test(name) ? (v ? "" : null) : String(v);
+    const next = typeof v === "boolean" && !/^(aria-|data-|draggable|spellcheck)/.test(name) ? (v ? "" : null) : String(v);
     if (next === null) b.el.removeAttribute(name);
     else if (next !== b.el.getAttribute(name)) b.el.setAttribute(name, next);
   });
@@ -189,7 +189,7 @@ export const live = (table: Part[]) => (root: Element) => {
   bind(table, root, scope, runs, early, update, true);
   for (const take of early) take();
   update();
-  views.set(root, reset);
+  views.set(root, (next) => (next !== saved || (root as HTMLElement).dataset.state) && reset(next));
   root.addEventListener("reset", (event) => {
     event.preventDefault();
     reset(saved);

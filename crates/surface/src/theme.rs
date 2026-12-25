@@ -27,7 +27,10 @@ const WORK: u64 = 100_000;
 
 impl Theme {
     pub fn read(offer: &Offer, own: Vec<(String, String)>, page: &str) -> Result<Theme, Vec<Fault>> {
-        let Offer { parts, assets, modules } = offer;
+        Theme::over(Files::load(&offer.parts)?, offer, own, page)
+    }
+    pub fn over(mut files: Files, offer: &Offer, own: Vec<(String, String)>, page: &str) -> Result<Theme, Vec<Fault>> {
+        let Offer { assets, modules, .. } = offer;
         let refuse = |file: &str, text: String, help: &str| vec![Fault::new(file, Pos::START, "theme", text, Some(help.into()))];
         if let Some((n, _)) = own.iter().find(|(n, _)| {
             let low = n.to_ascii_lowercase();
@@ -66,7 +69,6 @@ impl Theme {
             .and_then(|v| Ty::read("page", &v))
             .map_err(|e| refuse("schema.json", e, "a type is text, number, bool, moment, money, a list of choices, [{…}] or {…}"))?;
         let id = digest(own.iter().map(|(n, t)| format!("{n}\n{t}\n")).collect::<String>().as_bytes());
-        let mut files = Files::load(parts)?;
         let tokens = own
             .iter()
             .find(|(n, _)| n == "tokens.json")

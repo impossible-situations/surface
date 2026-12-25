@@ -10,9 +10,8 @@ mod types;
 #[cfg(feature = "check")]
 pub use fold::{fold, subst};
 #[cfg(feature = "check")]
-pub use js::js;
+pub(crate) use js::Js;
 #[cfg(feature = "check")]
-pub(crate) use js::js_with;
 #[cfg(feature = "check")]
 pub use syntax::{R, parse, parse_act};
 #[cfg(feature = "check")]
@@ -136,6 +135,12 @@ impl Expr {
         let mut found = false;
         self.walk(&mut |e| found |= is(e));
         found
+    }
+    #[cfg(feature = "check")]
+    pub(crate) fn size(&self) -> usize {
+        let mut n = 0;
+        self.walk(&mut |e| n += 1 + if let Expr::Str(s) = e { s.len() / 16 } else { 0 });
+        n
     }
     #[cfg(feature = "check")]
     pub fn roots(&self) -> Vec<&str> {

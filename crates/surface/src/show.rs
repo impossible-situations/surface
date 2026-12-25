@@ -272,11 +272,19 @@ impl<'a, E: Send + 'a> Part<'a, E> {
             return Ok(Made::Left);
         }
         let key = reads.key(("part", self.inputs));
-        if self.shared
-            && fixed
-            && let Some((k, _, since)) = reads.made::<SharedPart>(key, ask.mine().as_deref())
-        {
-            return Ok(Made::View(k.0.clone(), Receipt { inputs: self.inputs, since, used: k.1.clone() }));
+        let mut _turn = None;
+        if self.shared && fixed {
+            let kept = || {
+                let (k, _, since) = reads.made::<SharedPart>(key, ask.mine().as_deref())?;
+                Some(Made::View(k.0.clone(), Receipt { inputs: self.inputs, since, used: k.1.clone() }))
+            };
+            if let Some(made) = kept() {
+                return Ok(made);
+            }
+            _turn = reads.turn(key).await;
+            if let Some(made) = kept() {
+                return Ok(made);
+            }
         }
         let since = reads.changes.cursor();
         let (v, used) = noted((self.make)()).await;

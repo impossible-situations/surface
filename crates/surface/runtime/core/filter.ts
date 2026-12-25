@@ -8,7 +8,7 @@ export const mount = (form: HTMLFormElement) => {
     clearTimeout(typing);
     typing = setTimeout(() => {
       if (!form.isConnected) return;
-      const to = new URL(form.action, location.href);
+      const to = new URL(form.getAttribute("action") ?? "", location.href);
       to.search = formParams(new FormData(form)).toString();
       to.hash = "";
       if (nav) nav.navigate(to.href, { info: "quiet", history: "replace" });
