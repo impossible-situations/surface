@@ -1,8 +1,9 @@
 use crate::goods::Item;
 use axum::http::HeaderValue;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     fmt::Write as _,
+    hash::{BuildHasher, BuildHasherDefault, DefaultHasher},
     sync::{Mutex, MutexGuard},
     time::{Duration, Instant},
 };
@@ -23,6 +24,7 @@ pub const PEOPLE: [Person; 4] = [
 
 const IDLE: Duration = Duration::from_secs(2 * 60 * 60);
 const MOST: usize = 10_000;
+const PRESSES: usize = 32;
 
 #[derive(Clone)]
 pub struct Placed {
@@ -36,12 +38,12 @@ pub struct Session {
     pub person: Option<&'static Person>,
     pub bag: Vec<(Item, u32)>,
     pub orders: Vec<Placed>,
-    pub added: String,
+    added: VecDeque<u64>,
     seen: Instant,
 }
 impl Default for Session {
     fn default() -> Session {
-        Session { person: None, bag: vec![], orders: vec![], added: String::new(), seen: Instant::now() }
+        Session { person: None, bag: vec![], orders: vec![], added: VecDeque::new(), seen: Instant::now() }
     }
 }
 impl Session {
@@ -53,6 +55,18 @@ impl Session {
     }
     pub fn count(&self) -> u32 {
         self.bag.iter().map(|l| l.1).sum()
+    }
+    pub fn is_new(&mut self, press: &str) -> bool {
+        if press.is_empty() {
+            return true;
+        }
+        let press = BuildHasherDefault::<DefaultHasher>::default().hash_one(press);
+        if self.added.contains(&press) {
+            return false;
+        }
+        self.added.truncate(PRESSES - 1);
+        self.added.push_front(press);
+        true
     }
     pub fn put(&mut self, item: Item, many: u32) -> bool {
         let fits = many.min(item.left());

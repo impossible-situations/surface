@@ -1,5 +1,5 @@
 import { page } from "@surface/core";
-import { address, deliver, request, edited, guesses, holding, outdated, place, put, refresh, takeOut, toast } from "@surface/patch";
+import { address, deliver, request, edited, guesses, here, holding, outdated, place, put, refresh, takeOut, toast } from "@surface/patch";
 import { formParams } from "./shared/form.ts";
 
 type Guess = { key: string; parts: HTMLTemplateElement[]; undo: (() => void)[]; adds: boolean; saved: boolean };
@@ -102,7 +102,7 @@ const sent = async (to: string, body: BodyInit, key: string) => {
 
 export const guess = async (form: HTMLFormElement, by: HTMLElement | null) => {
   if (form.dataset.guess !== "change" && form.closest('[data-state="pending"]')) return;
-  const here = location.pathname;
+  const from = here();
   const data = new FormData(form, by);
   const to = address(form, by);
   const body = form.enctype.startsWith("multipart") ? data : formParams(data);
@@ -147,7 +147,7 @@ export const guess = async (form: HTMLFormElement, by: HTMLElement | null) => {
     else made.saved = true;
     if (!answer.ok && !mine) toast("That did not go through, so it was put back.", "bad");
     const missed = choice && !answered(form, answer.ok);
-    deliver(mine ? html : "", asked, here);
+    deliver(mine ? html : "", asked, from);
     if (!answer.ok && made.adds) for (const [el, value] of typed) el.value = el.value ? `${value}${el.localName === "textarea" ? "\n" : " "}${el.value}` : value;
     if (missed || (!flying && unsure)) {
       unsure = false;

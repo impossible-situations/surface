@@ -183,11 +183,9 @@ async fn add(State(shop): S, ask: Ask, sent: Bytes) -> Response {
     let many = field(&sent, "many").parse::<u32>().unwrap_or(1).clamp(1, 99);
     let mut fits = true;
     let (s, cookie) = shop.sessions.change(&ask, |s| {
-        let key = ask.idempotency_key();
-        if key.is_empty() || s.added != key {
+        if s.is_new(ask.idempotency_key()) {
             let had = s.bag.iter().find(|l| l.0 == item).map_or(0, |l| l.1);
             fits = s.put(item, had + many);
-            s.added = key.into();
         }
     });
     let refusal = if fits { String::new() } else { few(item) };

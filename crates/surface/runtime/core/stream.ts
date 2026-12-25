@@ -55,6 +55,7 @@ export const mount = (el: HTMLElement) => {
       close();
       from = el.dataset.stream;
       last = "";
+      waiting = [];
       open();
     },
     { signal },

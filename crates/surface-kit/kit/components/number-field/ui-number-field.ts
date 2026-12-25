@@ -39,10 +39,9 @@ island("ui-number-field", (host, parts, signal) => {
   input.form?.addEventListener("formdata", ({ formData }) => {
     const clean = read(input.value, parted);
     if (clean === undefined || !input.name || !formData.has(input.name)) return;
-    const { name, form } = input;
+    const { name } = input;
     const all = formData.getAll(name);
-    const rows = [...form!.elements].filter((el) => (el as HTMLInputElement).name === name && !el.matches(":disabled"));
-    all[rows.indexOf(input)] = clean;
+    all[all.indexOf(input.value)] = clean;
     formData.delete(name);
     for (const one of all) formData.append(name, one as string);
   }, { signal });

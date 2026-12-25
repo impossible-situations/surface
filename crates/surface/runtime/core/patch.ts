@@ -145,9 +145,10 @@ export const apply = (html: string, asked = Infinity) => {
   }
 };
 
+export const here = () => location.pathname + location.search;
 export const deliver = (html: string, asked: number, from: string) => {
   fetched.clear();
-  if (location.pathname === from) return apply(html, asked);
+  if (here() === from) return apply(html, asked);
   const said = [...parseTemplates(html).content.children].filter((part) => (part as HTMLElement).dataset.toast !== undefined);
   apply(said.map((part) => part.outerHTML).join(""));
   void refresh();
@@ -278,7 +279,7 @@ for (const type of ["contextmenu", "dragstart"]) addEventListener(type, () => dr
 doc.addEventListener("visibilitychange", () => dropPointers());
 export const unpressed = () => (pointers.size ? (release ??= Promise.withResolvers<void>()).promise : Promise.resolve());
 
-export const address = (form: HTMLFormElement, by: HTMLElement | null) => (by?.hasAttribute("formaction") ? (by as HTMLButtonElement).formAction : (form.getAttribute("action") ?? ""));
+export const address = (form: HTMLFormElement, by: HTMLElement | null) => (by?.hasAttribute("formaction") ? (by as HTMLButtonElement).formAction : new URL(form.getAttribute("action") ?? "", location.href).href);
 export const undelivered = (error: unknown) => {
   toast("That did not go through. Nothing was lost, so try again.", "bad");
   reportError(error);
@@ -301,7 +302,7 @@ export const send = async (form: HTMLFormElement, by: HTMLElement | null) => {
   form.inert = true;
   const wrong = () => [...form.querySelectorAll<HTMLElement>('[aria-invalid="true"]')];
   const known = focus?.matches("input,select,textarea") ? wrong() : [];
-  const from = location.pathname;
+  const from = here();
   let saved = false;
   let refused = false;
   try {

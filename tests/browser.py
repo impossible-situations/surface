@@ -1287,11 +1287,14 @@ def leaving(app):
     q.context.close()
 
     q = at("/parts")
+    q.locator("ui-number-field input").first.focus()
+    q.wait_for_selector("ui-number-field:defined")
     names = q.evaluate(
         """() => {
           const one = document.querySelector("ui-number-field");
           const form = document.createElement("form");
-          for (const n of ["1", "2", "3"]) {
+          form.append(Object.assign(document.createElement("input"), { type: "checkbox", name: "many" }));
+          for (const n of ["1", "2,345", "3"]) {
             const copy = one.cloneNode(true);
             Object.assign(copy.querySelector("input"), { name: "many", value: n });
             form.append(copy);
@@ -1300,7 +1303,7 @@ def leaving(app):
           return new Promise((done) => setTimeout(() => done(new FormData(form).getAll("many")), 300));
         }"""
     )
-    check("number fields that share a name each send their own", names == ["1", "2", "3"], names)
+    check("number fields that share a name each send their own", names == ["1", "2345", "3"], names)
     q.evaluate(
         """() => {
           const form = document.querySelector('form[action="/toast"]');

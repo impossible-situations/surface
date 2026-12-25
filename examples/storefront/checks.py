@@ -86,6 +86,26 @@ def shop(app):
     check("no address holds a session", not [a for a in asked if before in a or kept["value"] in a])
 
 
+def changing_mind(app):
+    q = app.watched()
+    q.goto("/shop/account")
+    q.click("#account-here >> text=Bronte Hollis")
+    q.wait_for_selector("#yours >> text=Bronte Hollis")
+    q.goto("/shop/stair")
+    q.wait_for_selector("#your-price >> text=Your price")
+    table = q.inner_text("#your-price")
+    held = []
+    q.route("**/shop/bag?_format=patch", held.append)
+    q.click("text=Add to bag")
+    q.click("nav[aria-label=Size] >> text=Floor")
+    q.wait_for_function("was=>{const now=document.querySelector('#your-price').innerText;return now&&now!==was}", arg=table)
+    floor = q.inner_text("#your-price")
+    held[0].continue_()
+    q.wait_for_selector("#yours >> text=1")
+    q.wait_for_timeout(200)
+    check("an answer about one size leaves the price of the next alone", q.inner_text("#your-price") == floor, q.inner_text("#your-price"))
+
+
 def lines(app):
     q = app.watched()
     q.goto("/shop/stair")
@@ -116,6 +136,9 @@ def posts(app):
     check("a post from another site is refused", post("/shop/session", {"person": "bronte"}, sec_fetch_site="cross-site").status == 403)
     twice = [post("/shop/bag?_format=patch", {"item": "stair.brass.table"}, cookie=cookie, idempotency_key="k1").read() for _ in range(2)]
     check("the same press sent twice adds one", b"Bag, 1 lamp" in twice[1], twice[1][:400])
+    post("/shop/bag", {"item": "reading.moss.table"}, cookie=cookie, idempotency_key="k2")
+    late = post("/shop/bag?_format=patch", {"item": "stair.brass.table"}, cookie=cookie, idempotency_key="k1").read()
+    check("nor does it add another when something else was added in between", b"Bag, 2 lamps" in late, late[:400])
     made = post("/shop/session", {"person": "darcy"}).headers["set-cookie"]
     check(
         "over http the cookie is kept from scripts and other sites",
@@ -167,6 +190,7 @@ if __name__ == "__main__":
         with program.serve() as server, browser() as b:
             app = App(b, server)
             shop(app)
+            changing_mind(app)
             lines(app)
             posts(app)
             if NAME != "firefox":
