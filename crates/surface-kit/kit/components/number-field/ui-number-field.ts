@@ -40,10 +40,12 @@ island("ui-number-field", (host, parts, signal) => {
     "formdata",
     ({ formData }) => {
       const clean = read(input.value, parted);
-      if (clean === undefined || !input.name || !formData.has(input.name)) return;
+      if (input.disabled || clean === undefined || clean === input.value || !input.name) return;
       const { name } = input;
       const all = formData.getAll(name);
-      all[all.indexOf(input.value)] = clean;
+      const at = all.indexOf(input.value);
+      if (at < 0) return;
+      all[at] = clean;
       formData.delete(name);
       for (const one of all) formData.append(name, one as string);
     },

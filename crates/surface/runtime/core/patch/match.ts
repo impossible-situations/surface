@@ -15,7 +15,7 @@ export const takeOut = (el: ChildNode) => el.parentNode?.removeChild(el);
 const keyOf = (node: Node) => (node as Element).getAttribute?.("id") || (node as HTMLElement).dataset?.key;
 const own = (node: Node) => (node as HTMLElement).dataset?.own;
 const runs = (node: Node) => (node as HTMLElement).dataset?.island;
-const same = (a: Node, b: Node) =>
+export const same = (a: Node, b: Node) =>
   a.nodeName === b.nodeName &&
   keyOf(a) === keyOf(b) &&
   (runs(a) === runs(b) || (b as HTMLElement).dataset.same !== undefined) &&
