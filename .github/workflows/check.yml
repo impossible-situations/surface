@@ -108,8 +108,20 @@ jobs:
       - if: matrix.browser == 'webkit'
         run: playwright install --with-deps webkit
       - if: matrix.browser == 'chrome'
-        run: docker run -d --name surface-try-pg -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:55432:5432 postgres:17-alpine
+        run: |
+          docker run -d --name surface-try-pg -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:55432:5432 postgres:17-alpine
+          docker run -d --name surface-try-valkey -p 127.0.0.1:56379:6379 valkey/valkey:8-alpine
       - run: cargo build --workspace --locked
+      - if: matrix.browser == 'chrome'
+        env:
+          SURFACE_TEST_POSTGRES: postgres://postgres:surface@127.0.0.1:55432/postgres
+          SURFACE_TEST_VALKEY: valkey://127.0.0.1:56379
+        run: |
+          for _ in $(seq 1 30); do
+            docker exec surface-try-pg pg_isready -U postgres && docker exec surface-try-valkey valkey-cli ping && break
+            sleep 0.5
+          done
+          cargo test -p surface-changes --all-features --locked
       - name: Run the suites
         env:
           EVERYWHERE: tests/browser.py tests/kit.py tests/pressure.py tests/answers.py tests/uploads.py tests/site.py examples/workshop/checks.py
