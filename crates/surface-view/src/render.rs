@@ -1,6 +1,6 @@
 use crate::{
   View,
-  expr::{Expr, Vars, eval},
+  expr::{Expr, V, Vars, eval, write_expr},
   ir::{Ir, Kind, Plan, Tag, VOID},
   kept::{self, Piece},
   reader::Reader,
@@ -8,7 +8,9 @@ use crate::{
 use serde_json::Value;
 use std::{
   borrow::Cow,
+  collections::{BTreeMap, HashMap},
   fmt::{self, Write as _},
+  io,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +48,12 @@ pub(crate) fn esc(s: &str, o: &mut String) {
   }
   o.push_str(&s[from..]);
 }
+pub(crate) fn esc_tail(o: &mut String, start: usize) {
+  if o.as_bytes()[start..].iter().any(|&b| matches!(b, b'&' | b'<' | b'>' | b'"')) {
+    let raw = o.split_off(start);
+    esc(&raw, o);
+  }
+}
 fn mark_esc(s: &str, o: &mut String) {
   for c in s.chars() {
     if "\\`*_[]<>#|!".contains(c) {
@@ -67,16 +75,121 @@ pub(crate) fn word_bool(n: &str) -> bool {
   n.starts_with("aria-") || n.starts_with("data-") || matches!(n, "draggable" | "spellcheck")
 }
 fn put(n: &str, e: &Expr, v: &Vars<'_>, o: &mut String) {
+  if matches!(e, Expr::Concat(_) | Expr::Show(..)) {
+    let before = o.len();
+    o.push(' ');
+    o.push_str(n);
+    o.push_str("=\"");
+    let start = o.len();
+    write_expr(e, v, o, true);
+    if o.len() > start {
+      o.push('"');
+    } else if n.starts_with("data-") || matches!(n, "value" | "alt") {
+      o.truncate(start - 2);
+    } else {
+      o.truncate(before);
+    }
+    return;
+  }
   let x = eval(e, v);
   match x.flag() {
     Some(b) if word_bool(n) => attr(n, if b { "true" } else { "false" }, o),
     Some(false) => {}
     Some(true) => attr(n, "", o),
-    None => {
-      let s = x.text();
-      if !s.is_empty() || n.starts_with("data-") || matches!(n, "value" | "alt") {
-        attr(n, &s, o)
+    None => match x {
+      V::Int(i) => {
+        let _ = write!(o, " {n}=\"{i}\"");
       }
+      V::Held(Value::Number(i)) => {
+        let _ = write!(o, " {n}=\"{i}\"");
+      }
+      _ => {
+        let s = x.text();
+        if !s.is_empty() || n.starts_with("data-") || matches!(n, "value" | "alt") {
+          attr(n, &s, o)
+        }
+      }
+    },
+  }
+}
+
+pub(crate) fn cap(ir: &[Ir]) -> usize {
+  fn sum(ns: &[Ir], acc: &mut usize) {
+    for n in ns {
+      if *acc >= 32 * 1024 {
+        return;
+      }
+      match n {
+        Ir::Raw(s) | Ir::Text(s) => *acc = acc.saturating_add(s.len()),
+        Ir::El(t) => {
+          let before = *acc;
+          *acc = acc.saturating_add(16);
+          sum(&t.kids, acc);
+          if t.each.is_some() {
+            *acc = acc.saturating_add(acc.saturating_sub(before).saturating_mul(3));
+          }
+        }
+        Ir::Group(_, each, kids) => {
+          let before = *acc;
+          sum(kids, acc);
+          if each.is_some() {
+            *acc = acc.saturating_add(acc.saturating_sub(before).saturating_mul(3));
+          }
+        }
+        Ir::Print(_) | Ir::Drawn(_) | Ir::Attr(..) => *acc = acc.saturating_add(16),
+      }
+    }
+  }
+  let mut acc = 0;
+  sum(ir, &mut acc);
+  acc.clamp(256, 32 * 1024)
+}
+
+struct JsonScript<'a>(&'a mut String);
+impl io::Write for JsonScript<'_> {
+  fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+    let s = std::str::from_utf8(buf).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let mut from = 0;
+    for (i, b) in buf.iter().enumerate() {
+      if *b == b'<' {
+        self.0.push_str(&s[from..i]);
+        self.0.push_str("\\u003c");
+        from = i + 1;
+      }
+    }
+    self.0.push_str(&s[from..]);
+    Ok(buf.len())
+  }
+  fn flush(&mut self) -> io::Result<()> {
+    Ok(())
+  }
+}
+
+struct Resolved<'a>(&'a Value, Option<&'a HashMap<&'a str, Value>>);
+impl serde::Serialize for Resolved<'_> {
+  fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+    let Some(known) = self.1 else { return self.0.serialize(s) };
+    if let Some(n) = kept::name(self.0) {
+      return known.get(n).unwrap_or(&Value::Null).serialize(s);
+    }
+    match self.0 {
+      Value::Array(l) => {
+        use serde::ser::SerializeSeq;
+        let mut seq = s.serialize_seq(Some(l.len()))?;
+        for x in l {
+          seq.serialize_element(&Resolved(x, self.1))?;
+        }
+        seq.end()
+      }
+      Value::Object(m) => {
+        use serde::ser::SerializeMap;
+        let mut map = s.serialize_map(Some(m.len()))?;
+        for (k, v) in m {
+          map.serialize_entry(k, &Resolved(v, self.1))?;
+        }
+        map.end()
+      }
+      v => v.serialize(s),
     }
   }
 }
@@ -90,8 +203,8 @@ pub fn draw(p: &Plan, model: &Value, reader: &Reader) -> View {
 }
 
 pub fn within(p: &Plan, model: &Value, reader: &Reader, work: u64) -> Result<String, Stopped> {
-  let mut v = Vars { names: model.as_object().into_iter().flatten().map(|(k, v)| (k.as_str(), v)).collect(), reader };
-  let mut out = Out { markdown: p.markdown, name: &p.name, o: String::with_capacity(8 * 1024), left: work, spent: 0, kept: None };
+  let mut v = Vars { names: model.as_object().into_iter().flatten().map(|(k, v)| (k.as_str(), v)).collect(), reader, known: None };
+  let mut out = Out { markdown: p.markdown, name: &p.name, o: String::with_capacity(cap(&p.ir)), left: work, spent: 0, kept: None };
   out.all(&p.ir, &mut v, false)?;
   Ok(out.o)
 }
@@ -99,7 +212,11 @@ pub fn within(p: &Plan, model: &Value, reader: &Reader, work: u64) -> Result<Str
 const ROW: &str = "#row";
 
 impl Out<'_> {
+  #[inline]
   fn spend(&mut self) -> R {
+    if self.left == u64::MAX {
+      return Ok(());
+    }
     let grown = self.o.len().saturating_sub(self.spent) as u64 / 16;
     self.spent = self.o.len();
     self.left = self.left.checked_sub(1 + grown).ok_or(Stopped)?;
@@ -121,11 +238,9 @@ impl Out<'_> {
       Ir::Attr(n, e) => put(n, e, v, &mut self.o),
       Ir::Text(t) if self.markdown => self.o.push_str(t),
       Ir::Text(t) => esc(t, &mut self.o),
-      Ir::Print(e) => {
-        let s = eval(e, v).text();
-        if self.markdown { mark_esc(&s, &mut self.o) } else { esc(&s, &mut self.o) }
-      }
-      Ir::Drawn(e) => self.o.push_str(&eval(e, v).text()),
+      Ir::Print(e) if self.markdown => mark_esc(&eval(e, v).text(), &mut self.o),
+      Ir::Print(e) => write_expr(e, v, &mut self.o, true),
+      Ir::Drawn(e) => write_expr(e, v, &mut self.o, false),
       Ir::El(t) => return self.tag(t, v, blank),
       Ir::Group(when, each, kids) => {
         if when.as_ref().is_some_and(|w| !eval(w, v).yes()) {
@@ -134,7 +249,7 @@ impl Out<'_> {
         let Some((n, e)) = each else { return self.all(kids, v, blank) };
         let at = v.names.len();
         for x in eval(e, v).list() {
-          v.names.push((n.as_str(), x));
+          v.names.push((n.as_str(), v.resolve(x)));
           self.spend()?;
           self.all(kids, v, blank)?;
           v.names.truncate(at)
@@ -172,7 +287,7 @@ impl Out<'_> {
     }
     let at = v.names.len();
     for x in eval(e, v).list() {
-      v.names.push((n.as_str(), x));
+      v.names.push((n.as_str(), v.resolve(x)));
       if id.is_some() {
         v.names.push((ROW, &Value::Null))
       }
@@ -233,7 +348,15 @@ impl Out<'_> {
       let x = eval(e, v);
       match k {
         Kind::Text | Kind::Int if t.tag == "textarea" => area = Some(x.text()),
-        Kind::Text | Kind::Int => attr("value", &x.text(), o),
+        Kind::Text | Kind::Int => match x {
+          V::Int(i) => {
+            let _ = write!(o, " value=\"{i}\"");
+          }
+          V::Held(Value::Number(i)) => {
+            let _ = write!(o, " value=\"{i}\"");
+          }
+          _ => attr("value", &x.text(), o),
+        },
         Kind::Check => {
           if x.yes() {
             attr("checked", "", o)
@@ -241,7 +364,7 @@ impl Out<'_> {
         }
         Kind::Member => {
           let own = own();
-          if x.list().iter().any(|i| crate::expr::V::Held(i).text() == own) {
+          if x.list().iter().any(|i| V::Held(v.resolve(i)).text() == own) {
             attr("checked", "", o)
           }
         }
@@ -262,10 +385,9 @@ impl Out<'_> {
       return Ok(());
     }
     if let Some(names) = &t.root {
-      let m: serde_json::Map<String, Value> =
-        names.iter().map(|n| (n.clone(), v.names.iter().rev().find(|x| x.0 == *n).map_or(Value::Null, |x| x.1.clone()))).collect();
+      let m: BTreeMap<&str, Resolved<'_>> = names.iter().map(|n| (n.as_str(), Resolved(v.lookup(n), v.known))).collect();
       o.push_str("<script type=\"application/json\">");
-      o.push_str(&Value::Object(m).to_string().replace('<', "\\u003c"));
+      let _ = serde_json::to_writer(JsonScript(o), &m);
       o.push_str("</script>");
     }
     if let Some(a) = area {
@@ -277,7 +399,7 @@ impl Out<'_> {
     if let Some(e) = &t.live_text
       && !blank
     {
-      esc(&eval(e, v).text(), o)
+      write_expr(e, v, o, true)
     }
     self.all(&t.kids, v, blank)?;
     self.o.push_str("</");

@@ -1,9 +1,10 @@
 use crate::{Moment, Money};
 use jiff::{
   Timestamp,
-  civil::DateTime,
+  civil::{Date, DateTime},
   tz::{AmbiguousOffset, TimeZone},
 };
+use std::fmt::Write as _;
 
 #[derive(Clone, Debug)]
 pub struct Reader {
@@ -12,6 +13,8 @@ pub struct Reader {
   pub zone_name: String,
   named: bool,
   pub now: Moment,
+  now_at: i64,
+  now_date: Option<Date>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -55,25 +58,73 @@ impl std::fmt::Display for Unclear {
 }
 impl std::error::Error for Unclear {}
 
+fn moment_form(look: Look, same_year: bool, same_day: bool, named: bool) -> &'static str {
+  match (look, same_year, named) {
+    (Look::Date, true, _) => "%-d %B",
+    (Look::Date, false, _) => "%-d %B %Y",
+    (Look::Time, _, true) => "%-I:%M %P %Z",
+    (Look::Time, _, false) => "%-I:%M %P",
+    (Look::Day, true, _) => "%A %-d %B",
+    (Look::Day, false, _) => "%A %-d %B %Y",
+    (Look::Short, _, _) => "%a %-d %b",
+    (Look::Usual, _, true) if same_day => "today, %-I:%M %P %Z",
+    (Look::Usual, _, false) if same_day => "today, %-I:%M %P",
+    (Look::Usual, true, true) => "%-d %B, %-I:%M %P %Z",
+    (Look::Usual, true, false) => "%-d %B, %-I:%M %P",
+    (Look::Usual, false, true) => "%-d %B %Y, %-I:%M %P %Z",
+    (Look::Usual, false, false) => "%-d %B %Y, %-I:%M %P",
+    (Look::Ago | Look::Iso, _, _) => unreachable!(),
+  }
+}
+
+fn fmt_u64(mut n: u64, neg: bool, buf: &mut [u8; 27]) -> &str {
+  let mut i = buf.len();
+  let mut digits = 0usize;
+  loop {
+    if digits > 0 && digits.is_multiple_of(3) {
+      i -= 1;
+      buf[i] = b',';
+    }
+    i -= 1;
+    buf[i] = b'0' + (n % 10) as u8;
+    n /= 10;
+    digits += 1;
+    if n == 0 {
+      break;
+    }
+  }
+  if neg {
+    i -= 1;
+    buf[i] = b'-';
+  }
+  std::str::from_utf8(&buf[i..]).unwrap()
+}
+
 impl Reader {
   pub fn new(language: &str, site: &str, theirs: Option<&str>, now: Moment) -> Reader {
     let find = |n: &str| TimeZone::get(n).ok().map(|z| (z, n.to_string()));
     let own = theirs.and_then(find);
     let named = own.is_none();
     let (zone, zone_name) = own.or_else(|| find(site)).unwrap_or((TimeZone::UTC, "UTC".into()));
-    Reader { language: language.into(), zone, zone_name, named, now }
+    let now_date = Timestamp::from_second(now.0).ok().map(|t| zone.to_datetime(t).date());
+    Reader { language: language.into(), zone, zone_name, named, now, now_at: now.0, now_date }
   }
   pub fn later(&self, now: Moment) -> Reader {
-    Reader { now, ..self.clone() }
+    let now_date =
+      if now.0 == self.now_at { self.now_date } else { Timestamp::from_second(now.0).ok().map(|t| self.zone.to_datetime(t).date()) };
+    Reader { now, now_at: now.0, now_date, ..self.clone() }
   }
   pub fn at_place(&self, zone: &str, named: bool) -> Reader {
     Reader { named, ..Reader::new(&self.language, zone, Some(zone), self.now) }
   }
+  fn now_date(&self) -> Option<Date> {
+    if self.now.0 == self.now_at { self.now_date } else { Timestamp::from_second(self.now.0).ok().map(|t| self.zone.to_datetime(t).date()) }
+  }
   pub fn today(&self) -> String {
-    jiff::Timestamp::from_second(self.now.0).unwrap_or_default().to_zoned_datetime(self.zone.clone()).date().to_string()
+    self.now_date().unwrap_or_else(|| self.zone.to_datetime(Timestamp::default()).date()).to_string()
   }
   pub fn day(&self, d: &str, end: bool) -> Option<Moment> {
-    let d = d.parse::<jiff::civil::Date>().ok()?;
+    let d = d.parse::<Date>().ok()?;
     let d = if end { d.tomorrow().ok()? } else { d };
     d.to_zoned_datetime(self.zone.clone()).ok().map(|z| Moment(z.timestamp().as_second()))
   }
@@ -81,62 +132,76 @@ impl Reader {
     Moment(Timestamp::now().as_second())
   }
 
-  pub fn moment(&self, m: Moment, look: Look) -> String {
-    let Ok(t) = Timestamp::from_second(m.0) else { return String::new() };
+  pub(crate) fn write_moment(&self, m: Moment, look: Look, o: &mut String) {
+    let Ok(t) = Timestamp::from_second(m.0) else { return };
     if look == Look::Iso {
-      return t.to_string();
+      let _ = write!(o, "{t}");
+      return;
     }
     if look == Look::Ago {
-      return self.ago(m);
+      self.write_ago(m, o);
+      return;
     }
-    let (z, now) =
-      (t.to_zoned_datetime(self.zone.clone()), Timestamp::from_second(self.now.0).unwrap_or(t).to_zoned_datetime(self.zone.clone()));
-    let day = if z.year() == now.year() { "%-d %B" } else { "%-d %B %Y" };
-    let time = if self.named { "%-I:%M %P %Z" } else { "%-I:%M %P" };
-    let form = match look {
-      Look::Date => day.to_string(),
-      Look::Time => time.into(),
-      Look::Day => format!("%A {day}"),
-      Look::Short => "%a %-d %b".into(),
-      _ if z.date() == now.date() => format!("today, {time}"),
-      _ => format!("{day}, {time}"),
-    };
-    z.strftime(&form).to_string()
-  }
-  fn ago(&self, m: Moment) -> String {
-    let s = self.now.0.saturating_sub(m.0);
-    let some = |n: i64, one: &str| format!("{} ago", self.count(n, one, &format!("{one}s")));
-    match s {
-      ..-60 => self.moment(m, Look::Usual),
-      -60..60 => "just now".into(),
-      60..3600 => some(s / 60, "minute"),
-      3600..86400 => some(s / 3600, "hour"),
-      86400..172800 => "yesterday".into(),
-      172800..604800 => some(s / 86400, "day"),
-      604800..1209600 => "last week".into(),
-      _ => self.moment(m, Look::Date),
+    if self.named && matches!(look, Look::Time | Look::Usual) {
+      let z = t.to_zoned_datetime(self.zone.clone());
+      let now = self.now_date().unwrap_or_else(|| z.date());
+      let form = moment_form(look, z.year() == now.year(), z.date() == now, true);
+      let _ = write!(o, "{}", z.strftime(form));
+    } else {
+      let dt = self.zone.to_datetime(t);
+      let now = self.now_date().unwrap_or_else(|| dt.date());
+      let form = moment_form(look, dt.year() == now.year(), dt.date() == now, false);
+      let _ = write!(o, "{}", dt.strftime(form));
     }
   }
-  pub fn number(&self, n: i64) -> String {
-    let o = self.number_u64(n.unsigned_abs());
-    if n < 0 { format!("-{o}") } else { o }
-  }
-  fn number_u64(&self, n: u64) -> String {
-    let d = n.to_string();
-    let mut o = String::with_capacity(d.len() + d.len() / 3);
-    for (i, c) in d.chars().enumerate() {
-      if i > 0 && (d.len() - i).is_multiple_of(3) {
-        o.push(',')
-      }
-      o.push(c)
-    }
+  pub fn moment(&self, m: Moment, look: Look) -> String {
+    let mut o = String::new();
+    self.write_moment(m, look, &mut o);
     o
   }
-  pub fn count(&self, n: i64, one: &str, many: &str) -> String {
-    format!("{} {}", self.number(n), if n == 1 { one } else { many })
+  fn write_ago(&self, m: Moment, o: &mut String) {
+    let s = self.now.0.saturating_sub(m.0);
+    match s {
+      ..-60 => self.write_moment(m, Look::Usual, o),
+      -60..60 => o.push_str("just now"),
+      60..3600 => {
+        self.write_count(s / 60, "minute", "minutes", o);
+        o.push_str(" ago");
+      }
+      3600..86400 => {
+        self.write_count(s / 3600, "hour", "hours", o);
+        o.push_str(" ago");
+      }
+      86400..172800 => o.push_str("yesterday"),
+      172800..604800 => {
+        self.write_count(s / 86400, "day", "days", o);
+        o.push_str(" ago");
+      }
+      604800..1209600 => o.push_str("last week"),
+      _ => self.write_moment(m, Look::Date, o),
+    }
   }
-  pub fn money(&self, m: &Money) -> String {
-    let (sign, places) = match m.currency.as_str() {
+  pub(crate) fn write_number(&self, n: i64, o: &mut String) {
+    let mut buf = [0u8; 27];
+    o.push_str(fmt_u64(n.unsigned_abs(), n < 0, &mut buf));
+  }
+  pub fn number(&self, n: i64) -> String {
+    let mut buf = [0u8; 27];
+    fmt_u64(n.unsigned_abs(), n < 0, &mut buf).to_owned()
+  }
+  pub(crate) fn write_count(&self, n: i64, one: &str, many: &str, o: &mut String) {
+    self.write_number(n, o);
+    o.push(' ');
+    o.push_str(if n == 1 { one } else { many });
+  }
+  pub fn count(&self, n: i64, one: &str, many: &str) -> String {
+    let word = if n == 1 { one } else { many };
+    let mut o = String::with_capacity(word.len() + 8);
+    self.write_count(n, one, many, &mut o);
+    o
+  }
+  pub(crate) fn write_money(&self, minor: i64, currency: &str, o: &mut String) {
+    let (sign, places) = match currency {
       "AUD" => ("$", 2),
       "NZD" => ("NZ$", 2),
       "USD" => ("US$", 2),
@@ -150,15 +215,33 @@ impl Reader {
       _ => ("", 2),
     };
     let unit = 10u64.pow(places);
-    let mag = m.minor.unsigned_abs();
+    let mag = minor.unsigned_abs();
     let (whole, part) = (mag / unit, mag % unit);
-    let small = if places == 0 { String::new() } else { format!(".{part:0w$}", w = places as usize) };
-    let whole = self.number_u64(whole);
-    format!(
-      "{}{sign}{whole}{small}{}",
-      if m.minor < 0 { "-" } else { "" },
-      if sign.is_empty() { format!(" {}", m.currency) } else { String::new() }
-    )
+    if minor < 0 {
+      o.push('-');
+    }
+    o.push_str(sign);
+    let mut buf = [0u8; 27];
+    o.push_str(fmt_u64(whole, false, &mut buf));
+    if places > 0 {
+      o.push('.');
+      let mut frac = [b'0'; 3];
+      let mut rem = part;
+      for slot in frac[..places as usize].iter_mut().rev() {
+        *slot = b'0' + (rem % 10) as u8;
+        rem /= 10;
+      }
+      o.push_str(std::str::from_utf8(&frac[..places as usize]).unwrap());
+    }
+    if sign.is_empty() {
+      o.push(' ');
+      o.push_str(currency);
+    }
+  }
+  pub fn money(&self, m: &Money) -> String {
+    let mut o = String::with_capacity(16);
+    self.write_money(m.minor, &m.currency, &mut o);
+    o
   }
 
   pub fn typed(at: &str, zone: &str) -> Result<Moment, Unclear> {
@@ -183,6 +266,10 @@ mod tests {
     assert_ne!(at(Some("Australia/Perth")), at(Some("Europe/London")));
     assert!(at(None).ends_with("AEDT"), "{}", at(None));
     assert_eq!(at(Some("Not/AZone")), at(None));
+    let mut r = Reader::new("en-AU", "UTC", None, T);
+    assert_eq!(r.moment(T, Look::Date), "24 December");
+    r.now = Moment(T.0 + 40 * 86_400);
+    assert_eq!(r.moment(T, Look::Date), "24 December 2026");
   }
   #[test]
   fn daylight_saving_is_never_guessed() {
@@ -202,7 +289,11 @@ mod tests {
   fn money_keeps_its_own_currency_and_places() {
     let r = Reader::new("en-AU", "UTC", None, T);
     let m = |minor, c: &str| r.money(&Money { minor, currency: c.into() });
-    assert_eq!([m(123456789, "AUD"), m(-5, "AUD"), m(1500, "JPY"), m(1000, "CHF")], ["$1,234,567.89", "-$0.05", "¥1,500", "10.00 CHF"]);
+    assert_eq!(
+      [m(123456789, "AUD"), m(-5, "AUD"), m(1500, "JPY"), m(1000, "CHF"), m(-5, "KWD")],
+      ["$1,234,567.89", "-$0.05", "¥1,500", "10.00 CHF", "-0.005 KWD"]
+    );
+    assert_eq!(r.number(i64::MIN), "-9,223,372,036,854,775,808");
     assert_eq!([r.count(1, "service", "services"), r.count(1200, "service", "services")], ["1 service", "1,200 services"]);
   }
 }

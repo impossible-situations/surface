@@ -11,7 +11,11 @@ use lightningcss::{
   visit_types,
   visitor::{Visit, VisitTypes, Visitor},
 };
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::{
+  cell::Cell,
+  collections::{BTreeMap, BTreeSet, HashMap},
+  sync::OnceLock,
+};
 
 fn targets() -> Targets {
   let v = |major: u32, minor: u32| Some(major << 16 | minor << 8);
@@ -48,6 +52,7 @@ pub struct Styles {
   reset: String,
   token_src: String,
   base_src: String,
+  scoped: BTreeMap<String, OnceLock<String>>,
 }
 
 const FIXED: &[(&str, &str, &str)] = &[
@@ -224,8 +229,30 @@ fn sets(id: &PropertyId<'_>) -> Vec<String> {
   }
 }
 
+struct Locator<'a> {
+  src: &'a str,
+  last: Cell<(usize, Pos)>,
+}
+impl<'a> Locator<'a> {
+  fn new(src: &'a str) -> Self {
+    Self { src, last: Cell::new((0, Pos::START)) }
+  }
+  fn at(&self, i: usize) -> Pos {
+    let (from, before) = match self.last.get() {
+      (n, p) if n <= i => (n, p),
+      _ => (0, Pos::START),
+    };
+    let step = Pos::at(&self.src[from..], i - from);
+    let col = if step.line == 1 { before.col + step.col - 1 } else { step.col };
+    let pos = Pos { line: before.line + step.line - 1, col };
+    self.last.set((i, pos));
+    pos
+  }
+}
+
 fn reaches(src: &str, tags: &[&str]) -> Vec<(String, Pos)> {
   let mut out = vec![];
+  let loc = Locator::new(src);
   scan(src, &mut |b| {
     if let Bit::Open(a, t) = b
       && !t.starts_with('@')
@@ -234,7 +261,7 @@ fn reaches(src: &str, tags: &[&str]) -> Vec<(String, Pos)> {
         if t.as_bytes()[i].is_ascii_lowercase() && !t[..i].ends_with(|p: char| p.is_alphanumeric() || "-_.:#[\"=".contains(p)) {
           let w = word(&t[i..]);
           if tags.contains(&w) {
-            out.push((w.into(), Pos::at(src, a + i)))
+            out.push((w.into(), loc.at(a + i)))
           }
         }
       })
@@ -287,7 +314,12 @@ impl Styles {
       }
       sheets.insert(n.to_string(), Self::sheet(file, &src, &tokens, &mut bad));
     }
-    if bad.is_empty() { Ok(Styles { sheets, tokens, reset, token_src, base_src }) } else { Err(bad) }
+    if bad.is_empty() {
+      let scoped = sheets.keys().map(|k| (k.clone(), OnceLock::new())).collect();
+      Ok(Styles { sheets, tokens, reset, token_src, base_src, scoped })
+    } else {
+      Err(bad)
+    }
   }
 
   fn parses(file: &str, src: &str, bad: &mut Vec<Fault>) {
@@ -309,11 +341,12 @@ impl Styles {
   fn sheet(file: &str, src: &str, tokens: &BTreeSet<String>, bad: &mut Vec<Fault>) -> Sheet {
     Self::parses(file, src, bad);
     let own = declared(src);
+    let loc = Locator::new(src);
     let mut classes: BTreeMap<String, Class> = BTreeMap::new();
     let mut states = vec![];
     let mut open: Vec<(Option<String>, Vec<Set>)> = vec![];
     scan(src, &mut |bit| {
-      let mut fault = |i: usize, text: String, help: Option<String>| bad.push(Fault::new(file, Pos::at(src, i), "style", text, help));
+      let mut fault = |i: usize, text: String, help: Option<String>| bad.push(Fault::new(file, loc.at(i), "style", text, help));
       match bit {
         Bit::Close => {
           open.pop();
@@ -327,7 +360,7 @@ impl Styles {
               b'.' => {
                 let w = word(&t[i + 1..]);
                 if !w.is_empty() && !w.as_bytes()[0].is_ascii_digit() {
-                  classes.entry(w.into()).or_insert(Class { pos: Pos::at(src, a + i), base: vec![] });
+                  classes.entry(w.into()).or_insert_with(|| Class { pos: loc.at(a + i), base: vec![] });
                   if i == 0 { bare = Some(w) } else { other = true }
                 } else {
                   other = true
@@ -346,7 +379,7 @@ impl Styles {
                       Some(q @ ('"' | '\'')) => v[1..].split(q).next().unwrap_or_default(),
                       _ => word(v),
                     };
-                    states.push((n.into(), said.into(), Pos::at(src, a + i)))
+                    states.push((n.into(), said.into(), loc.at(a + i)))
                   }
                 }
               }
@@ -555,33 +588,62 @@ impl Styles {
     o
   }
 
+  fn scope(s: &Sheet) -> String {
+    let names = Config { pattern: Pattern::parse("[name]_[local]").unwrap(), custom_idents: false, grid: false, ..Config::default() };
+    let options = ParserOptions { filename: s.file.clone(), css_modules: Some(names), ..ParserOptions::default() };
+    StyleSheet::parse(&s.src, options).unwrap().to_css(PrinterOptions::default()).unwrap().code
+  }
+  fn push_components(&self, comps: &BTreeSet<String>, o: &mut String) {
+    for c in comps {
+      let Some(s) = self.sheets.get(c) else { continue };
+      if let Some(slot) = self.scoped.get(c) {
+        o.push_str(slot.get_or_init(|| Self::scope(s)));
+      } else {
+        o.push_str(&Self::scope(s));
+      }
+    }
+  }
   fn components(&self, comps: &BTreeSet<String>) -> String {
-    let sheet = |s: &Sheet| {
-      let names = Config { pattern: Pattern::parse("[name]_[local]").unwrap(), custom_idents: false, grid: false, ..Config::default() };
-      let options = ParserOptions { filename: s.file.clone(), css_modules: Some(names), ..ParserOptions::default() };
-      StyleSheet::parse(&s.src, options).unwrap().to_css(PrinterOptions::default()).unwrap().code
-    };
-    comps.iter().filter_map(|c| self.sheets.get(c)).map(sheet).collect()
+    let mut o = String::new();
+    self.push_components(comps, &mut o);
+    o
+  }
+  fn push_utilities(&self, utils: &BTreeSet<String>, o: &mut String) {
+    for u in utils {
+      let (p, v) = self.utility(u).unwrap();
+      o.push('.');
+      o.push_str(u);
+      o.push('{');
+      o.push_str(p);
+      o.push(':');
+      o.push_str(&v);
+      o.push('}');
+    }
   }
   fn utilities(&self, utils: &BTreeSet<String>) -> String {
-    utils
-      .iter()
-      .map(|u| {
-        let (p, v) = self.utility(u).unwrap();
-        format!(".{u}{{{p}:{v}}}")
-      })
-      .collect()
+    let mut o = String::new();
+    self.push_utilities(utils, &mut o);
+    o
   }
   pub fn bundle(&self, comps: &BTreeSet<String>, utils: &BTreeSet<String>, assets: &BTreeMap<String, String>) -> String {
-    let mut o = format!(
-      "@layer reset,tokens,base,brand,component,utility;\n@layer reset{{{}[hidden]:not([hidden=until-found]){{display:none!important}}}}\n",
-      self.reset
-    );
-    o += &format!("@layer tokens{{{}}}\n@layer base{{{}}}\n@layer component{{\n", self.token_src, self.base_src);
-    o += &self.components(comps);
-    o += &format!("}}\n@layer utility{{{}}}\n", self.utilities(utils));
-    for (n, real) in assets {
-      o = o.replace(&format!("/assets/{n}"), &format!("/assets/{real}"))
+    let mut o = String::with_capacity(self.reset.len() + self.token_src.len() + self.base_src.len() + 256);
+    o.push_str("@layer reset,tokens,base,brand,component,utility;\n@layer reset{");
+    o.push_str(&self.reset);
+    o.push_str("[hidden]:not([hidden=until-found]){display:none!important}}\n@layer tokens{");
+    o.push_str(&self.token_src);
+    o.push_str("}\n@layer base{");
+    o.push_str(&self.base_src);
+    o.push_str("}\n@layer component{\n");
+    self.push_components(comps, &mut o);
+    o.push_str("}\n@layer utility{");
+    self.push_utilities(utils, &mut o);
+    o.push_str("}\n");
+    if o.contains("/assets/") {
+      for (n, real) in assets {
+        if o.contains(n.as_str()) {
+          o = o.replace(&format!("/assets/{n}"), &format!("/assets/{real}"));
+        }
+      }
     }
     let mut all = StyleSheet::parse(&o, ParserOptions::default()).unwrap();
     all.minify(MinifyOptions { targets: targets(), ..MinifyOptions::default() }).unwrap();

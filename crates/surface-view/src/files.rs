@@ -132,7 +132,14 @@ fn merged(under: &str, over: &str) -> String {
 
 pub fn digest(b: &[u8]) -> String {
   use sha2::Digest;
-  sha2::Sha256::digest(b).iter().take(6).map(|x| format!("{x:02x}")).collect()
+  const HEX: &[u8; 16] = b"0123456789abcdef";
+  let hash = sha2::Sha256::digest(b);
+  let mut out = [0u8; 12];
+  for (i, &x) in hash[..6].iter().enumerate() {
+    out[i * 2] = HEX[(x >> 4) as usize];
+    out[i * 2 + 1] = HEX[(x & 0xf) as usize];
+  }
+  std::str::from_utf8(&out).unwrap().to_owned()
 }
 pub fn hashed(name: &str, b: &[u8]) -> String {
   match name.rsplit_once('.') {

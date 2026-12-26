@@ -174,6 +174,7 @@ fn values_are_written_for_who_reads_them() {
   assert!(h.contains("datetime=\"2026-12-24T00:00:00Z\"") && h.contains(">1 hour ago<"), "{h}");
   assert_eq!(html("<a href=\"{href}\">x</a>").matches("javascript").count(), 0);
   assert!(html("<a href=\"/x/{name}\">x</a>").contains("/x/%3Cb%3E%26"));
+  assert_eq!(surface_view::expr::encoded("café/a b"), "caf%C3%A9%2Fa%20b");
 }
 #[test]
 fn markdown_and_html_answer_for_the_same_states() {
