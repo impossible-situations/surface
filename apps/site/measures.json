@@ -3,7 +3,7 @@
   {
    "site": "workshop",
    "path": "/jobs",
-   "page": 2064,
+   "page": 2092,
    "styles": 4662,
    "scripts": 1975,
    "fonts": 20412
@@ -11,7 +11,7 @@
   {
    "site": "seating",
    "path": "/supper",
-   "page": 3274,
+   "page": 3346,
    "styles": 2861,
    "scripts": 7068,
    "fonts": 20412
@@ -19,7 +19,7 @@
   {
    "site": "storefront",
    "path": "/shop/canal",
-   "page": 3458,
+   "page": 3570,
    "styles": 4207,
    "scripts": 7383,
    "fonts": 20412
@@ -27,7 +27,7 @@
   {
    "site": "home",
    "path": "/",
-   "page": 6630,
+   "page": 6808,
    "styles": 6335,
    "scripts": 2683,
    "fonts": 20412
@@ -35,7 +35,7 @@
   {
    "site": "kit",
    "path": "/kit",
-   "page": 6169,
+   "page": 6238,
    "styles": 8776,
    "scripts": 7801,
    "fonts": 20412

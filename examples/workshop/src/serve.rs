@@ -41,16 +41,23 @@ pub fn one(b: &Bytes, n: &str) -> String {
   form_urlencoded::parse(b).find(|p| p.0 == n).map_or(String::new(), |p| p.1.trim().into())
 }
 
-fn whole(ask: &Ask, title: &str, about: &str, main: View) -> ([(&'static str, View); 1], Document) {
+fn whole(ask: &Ask, path: &str, title: &str, about: &str, main: View) -> ([(&'static str, View); 1], Document) {
+  let url = format!("{}{path}", ask.origin());
   (
     [("main", main)],
     Document { title: title.into(), body: ask.view("outer", &Outer {}).to_string(), ..Default::default() }
+      .canonical(url.clone())
       .meta("description", about)
-      .meta("color-scheme", "light dark"),
+      .meta("color-scheme", "light dark")
+      .meta("og:title", title)
+      .meta("og:description", about)
+      .meta("og:type", "website")
+      .meta("og:url", url)
+      .meta("twitter:card", "summary"),
   )
 }
-fn show(ask: &Ask, title: &str, about: &str, main: View) -> Response {
-  let (r, d) = whole(ask, title, about, main);
+fn show(ask: &Ask, path: &str, title: &str, about: &str, main: View) -> Response {
+  let (r, d) = whole(ask, path, title, about, main);
   ask.page(&r, d)
 }
 fn about(e: &Job) -> String {
@@ -143,7 +150,7 @@ async fn bench(State(all): S, ask: Ask) -> Response {
       done: e.sent.is_some(),
     })
     .collect();
-  show(&ask, "On the bench", "Conservation jobs on the bench.", ask.view("bench", &Bench { rows }))
+  show(&ask, "/jobs", "On the bench", "Conservation jobs on the bench.", ask.view("bench", &Bench { rows }))
 }
 fn registered(n: &str) -> bool {
   n.split_once('.')
@@ -153,7 +160,7 @@ fn registered(n: &str) -> bool {
 async fn open(State(all): S, Path(id): Path<String>, Query(q): Asked, ask: Ask) -> Answer {
   let mut all = all.lock().unwrap();
   let e = at(&mut all, &id)?;
-  Ok(show(&ask, &e.piece.name, &about(e), job(&ask, e, q.get("panel").map_or("", |p| p))))
+  Ok(show(&ask, &format!("/jobs/{}", e.id), &e.piece.name, &about(e), job(&ask, e, q.get("panel").map_or("", |p| p))))
 }
 async fn draft(State(all): S, Path(id): Path<String>, Query(q): Asked, ask: Ask, b: Bytes) -> Answer {
   let mut all = all.lock().unwrap();
@@ -186,7 +193,11 @@ async fn draft(State(all): S, Path(id): Path<String>, Query(q): Asked, ask: Ask,
     e.open.remove(&n);
   }
   let main = job(&ask, e, q.get("panel").map_or("", |p| p));
-  Ok(if ask.patch { ask.answer().region("main", &main).send() } else { show(&ask, &e.piece.name, &about(e), main) })
+  Ok(if ask.patch {
+    ask.answer().region("main", &main).send()
+  } else {
+    show(&ask, &format!("/jobs/{}", e.id), &e.piece.name, &about(e), main)
+  })
 }
 async fn save(State(all): S, Path(id): Path<String>, Query(q): Asked, ask: Ask, b: Bytes) -> Answer {
   let mut all = all.lock().unwrap();
@@ -194,7 +205,11 @@ async fn save(State(all): S, Path(id): Path<String>, Query(q): Asked, ask: Ask, 
   keep(e, &b);
   e.saved = e.draft.clone();
   let main = job(&ask, e, q.get("panel").map_or("", |p| p));
-  Ok(if ask.patch { ask.answer().region("main", &main).toast("Saved").send() } else { show(&ask, &e.piece.name, &about(e), main) })
+  Ok(if ask.patch {
+    ask.answer().region("main", &main).toast("Saved").send()
+  } else {
+    show(&ask, &format!("/jobs/{}", e.id), &e.piece.name, &about(e), main)
+  })
 }
 async fn complete(State(all): S, Path(id): Path<String>, Query(q): Asked, ask: Ask, b: Bytes) -> Answer {
   let mut all = all.lock().unwrap();
@@ -207,7 +222,7 @@ async fn complete(State(all): S, Path(id): Path<String>, Query(q): Asked, ask: A
     e.open.clear()
   }
   let main = job(&ask, e, q.get("panel").map_or("", |p| p));
-  let (r, d) = whole(&ask, &e.piece.name, &about(e), main);
+  let (r, d) = whole(&ask, &format!("/jobs/{}", e.id), &e.piece.name, &about(e), main);
   if !ready {
     return Ok(ask.refuse(&r, d));
   }
@@ -320,7 +335,7 @@ async fn attach(State(all): S, Path(id): Path<String>, ask: Ask, sent: Upload) -
   let count = match got {
     Err(why) => {
       let main = refused(&ask, e, "files", &why);
-      let (r, d) = whole(&ask, &e.piece.name, &about(e), main);
+      let (r, d) = whole(&ask, &format!("/jobs/{}", e.id), &e.piece.name, &about(e), main);
       return Ok(ask.refuse(&r, d));
     }
     Ok(files) => {
@@ -403,7 +418,8 @@ pub fn routes(_: Surface) -> Router {
             ..Default::default()
           }
           .meta("description", format!("Printable {paper} sheet."))
-          .meta("color-scheme", "light dark"),
+          .meta("color-scheme", "light dark")
+          .meta("robots", "noindex"),
         )
       }),
     )

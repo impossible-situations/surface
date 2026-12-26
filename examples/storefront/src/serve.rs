@@ -33,15 +33,23 @@ fn aud(minor: i64) -> Money {
   Money::new(minor, "AUD")
 }
 
-fn page(ask: &Ask, main: View, d: Document) -> Response {
-  let d = d.meta("color-scheme", "light dark");
-  ask.page(
-    &[("top", ask.view("top", &Top {})), ("main", main)],
-    Document { title: format!("{} · Lantern Street", d.title), body: ask.view("outer", &Outer {}).to_string(), ..d },
-  )
+fn page(ask: &Ask, main: View, path: &str, kind: &str, about: &str, d: Document) -> Response {
+  let title = format!("{} · Lantern Street", d.title);
+  let url = (!path.is_empty()).then(|| format!("{}{path}", ask.origin()));
+  let mut d = Document { title: title.clone(), body: ask.view("outer", &Outer {}).to_string(), ..d }
+    .meta("description", about)
+    .meta("color-scheme", "light dark")
+    .meta("og:title", title)
+    .meta("og:description", about)
+    .meta("og:type", kind)
+    .meta("twitter:card", "summary");
+  if let Some(url) = url {
+    d = d.canonical(url.clone()).meta("og:url", url);
+  }
+  ask.page(&[("top", ask.view("top", &Top {})), ("main", main)], d)
 }
 fn missing(ask: &Ask) -> Response {
-  let mut r = page(ask, ask.view("missing", &Missing {}), Document::titled("Not found"));
+  let mut r = page(ask, ask.view("missing", &Missing {}), "", "website", "That lamp is not on the shelf.", Document::titled("Not found"));
   *r.status_mut() = StatusCode::NOT_FOUND;
   r
 }
@@ -156,7 +164,7 @@ fn keeping(cookie: Option<HeaderValue>, mut r: Response) -> Response {
 
 async fn shelf(ask: Ask) -> Response {
   let main = ask.view("shelf", &Shelf { lamps: (0..LAMPS.len()).map(card).collect() });
-  page(&ask, main, Document::titled("Lamps").shared().meta("description", "Three lamps, each in three finishes and two sizes."))
+  page(&ask, main, "/shop", "website", "Three lamps, each in three finishes and two sizes.", Document::titled("Lamps").shared())
 }
 async fn lamp(Path(id): Path<String>, ask: Ask) -> Response {
   let Some(item) = Item::named(&id, &ask.query("finish"), &ask.query("size")) else { return missing(&ask) };
@@ -169,7 +177,14 @@ async fn lamp(Path(id): Path<String>, ask: Ask) -> Response {
       "offers": { "@type": "Offer", "priceCurrency": shown.price.currency, "price": format!("{}.{:02}", item.price() / 100, item.price() % 100),
           "availability": if item.left() > 0 { "https://schema.org/InStock" } else { "https://schema.org/OutOfStock" } },
   });
-  page(&ask, ask.view("product", &shown), Document::titled(&shown.name).shared().meta("description", &shown.about).about(about))
+  page(
+    &ask,
+    ask.view("product", &shown),
+    &format!("/shop/{}", item.of().id),
+    "product",
+    &shown.about,
+    Document::titled(&shown.name).shared().about(about),
+  )
 }
 
 async fn all_yours(State(shop): S, ask: Ask) -> Response {
@@ -188,7 +203,10 @@ async fn see_bag(State(shop): S, ask: Ask) -> Response {
   page(
     &ask,
     ask.view("alone", &Alone { key: "bag".into(), title: "Your bag".into(), body }),
-    Document::titled("Your bag").meta("description", "Items in your Lantern Street bag."),
+    "/shop/bag",
+    "website",
+    "Items in your Lantern Street bag.",
+    Document::titled("Your bag"),
   )
 }
 async fn add(State(shop): S, ask: Ask, sent: Bytes) -> Response {
@@ -262,7 +280,10 @@ async fn see_account(State(shop): S, ask: Ask) -> Response {
   page(
     &ask,
     ask.view("alone", &Alone { key: "account".into(), title: "Your account".into(), body }),
-    Document::titled("Your account").meta("description", "Sign in and review your Lantern Street orders."),
+    "/shop/account",
+    "website",
+    "Sign in and review your Lantern Street orders.",
+    Document::titled("Your account"),
   )
 }
 async fn sign_in(State(shop): S, ask: Ask, sent: Bytes) -> Response {

@@ -55,7 +55,7 @@ const MIXED: &str = include_str!("../kit/app/pages/components/mixed-example.view
 const MOST: usize = 100_000;
 const SHOWN: usize = 4;
 
-static ALL: LazyLock<Vec<Guide>> = LazyLock::new(|| {
+pub(crate) static ALL: LazyLock<Vec<Guide>> = LazyLock::new(|| {
   let dirs = [KIT.at, BLOCKS.at].map(PathBuf::from);
   guide::read(&dirs).unwrap_or_else(|f| panic!("{}", f[0]))
 });
@@ -101,7 +101,7 @@ fn tried(ask: &Ask, source: &str) -> Tried {
     let own = [("theme.json", "{\"language\":1}"), ("schema.json", SCHEMA), ("example.view.html", source)];
     let offer = ask.surface.offer();
     tokio::task::block_in_place(|| {
-      let t = Theme::over(offered(&offer.parts)?, &offer, own.map(|(n, t)| (n.into(), t.into())).into(), "example")?;
+      let t = Theme::markup(offered(&offer.parts)?, &offer, own.map(|(n, t)| (n.into(), t.into())).into(), "example")?;
       let given = serde_json::to_value(Given::default()).expect("it is plain data");
       t.view(&given, &ask.surface.anyone()).map_err(|_| wrong("this takes too much work to draw", "take some of it out"))
     })
@@ -135,7 +135,7 @@ fn kit(ask: &Ask, source: Option<String>) -> Response {
   let tried = source.as_ref().map_or_else(|| ready(ask, "mixed-example"), |s| tried(ask, s));
   let source = source.unwrap_or(MIXED.trim_end().into());
   let shown = KitPage { count: ALL.len() as u32, groups: groups(""), tried, source };
-  let d = named("Kit", "Every component in the kit: what it is for, what it takes and an example to change.");
+  let d = named(ask, "/kit", "Kit", "Every component in the kit: what it is for, what it takes and an example to change.");
   ask.page(&[("main", ask.view("components", &shown))], Document { shared, ..d })
 }
 
@@ -173,7 +173,8 @@ fn one(ask: &Ask, stem: &str, source: Option<String>) -> Response {
       .collect(),
     groups: groups(stem),
   };
-  let d = named(&g.name, &format!("When to use the {} component, what it takes and an example to change.", g.name));
+  let d =
+    named(ask, &format!("/kit/{stem}"), &g.name, &format!("When to use the {} component, what it takes and an example to change.", g.name));
   ask.page(&[("main", ask.view("component", &shown))], Document { shared, allow_frames: g.fills, ..d })
 }
 
@@ -234,14 +235,15 @@ async fn file(ask: Ask, sent: Upload) -> Response {
 }
 
 fn framed(ask: &Ask, stem: &str) -> Response {
-  if !ALL.iter().any(|g| g.stem == stem && g.fills) {
+  let Some(g) = ALL.iter().find(|g| g.stem == stem && g.fills) else {
     return StatusCode::NOT_FOUND.into_response();
-  }
-  ask.document(Document {
-    body: ask.view(&format!("{stem}-example"), &Given::default()).to_string(),
-    allow_embedding: true,
-    ..named(stem, "An example from the kit.")
-  })
+  };
+  let d = Document::titled(format!("{} · Surface", g.name))
+    .shared()
+    .meta("description", "An example from the kit.")
+    .meta("color-scheme", "light dark")
+    .meta("robots", "noindex");
+  ask.document(Document { body: ask.view(&format!("{stem}-example"), &Given::default()).to_string(), allow_embedding: true, ..d })
 }
 
 fn or_back(ask: &Ask, to: &str, answer: impl FnOnce() -> Response) -> Response {
@@ -302,7 +304,7 @@ fn pages() -> Router {
         let text = text.trim_start().split_once('\n').map_or(text, |t| t.1);
         ask.page(
           &[("main", ask.view("own", &OwnPage { guide: prose(&ask, text) }))],
-          named("Make the kit your own", "Set the kit’s tokens, change a component, or write a new one."),
+          named(&ask, "/kit/your-own", "Make the kit your own", "Set the kit’s tokens, change a component, or write a new one."),
         )
       }),
     )
@@ -311,7 +313,12 @@ fn pages() -> Router {
       get(|ask: Ask| async move {
         ask.page(
           &[("main", ask.view("classes", &ClassesPage::default()))],
-          named("Layout classes", "The classes that arrange things in a view, for when a component would be too much."),
+          named(
+            &ask,
+            "/kit/classes",
+            "Layout classes",
+            "The classes that arrange things in a view, for when a component would be too much.",
+          ),
         )
       }),
     )

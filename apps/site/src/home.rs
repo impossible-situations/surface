@@ -1,7 +1,7 @@
 use crate::tour::TOURS;
 use axum::{Router, http::header, routing::get};
 use serde::Deserialize;
-use std::{collections::BTreeMap, hint::black_box, sync::LazyLock, time::Instant};
+use std::{collections::BTreeMap, fmt::Write as _, hint::black_box, sync::LazyLock, time::Instant};
 use surface::{
   App, Ask, Document, model, page,
   view::{self, Moment},
@@ -271,13 +271,25 @@ fn timed(ask: &Ask) -> Drawn {
   }
 }
 
-pub fn named(title: &str, about: &str) -> Document {
-  Document {
-    title: format!("{title} · Surface"),
-    shared: true,
-    meta: vec![("description", about.into()), ("color-scheme", "light dark".into())],
-    ..Default::default()
-  }
+const THEME_COLOR: &str = r##"<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fafafa"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#101a26">"##;
+const SITEMAP: [&str; 10] =
+  ["/", "/start", "/framework", "/measures", "/kit", "/kit/your-own", "/kit/classes", "/shop", "/jobs", "/supper"];
+
+pub fn named(ask: &Ask, path: &str, title: &str, about: &str) -> Document {
+  let full = if title.is_empty() { "Surface".to_string() } else { format!("{title} · Surface") };
+  let url = format!("{}{path}", ask.origin());
+  Document::titled(full.clone())
+    .shared()
+    .canonical(url.clone())
+    .meta("description", about)
+    .meta("color-scheme", "light dark")
+    .meta("og:title", full)
+    .meta("og:description", about)
+    .meta("og:type", "website")
+    .meta("og:url", url)
+    .meta("og:site_name", "Surface")
+    .meta("twitter:card", "summary")
+    .head(THEME_COLOR)
 }
 
 pub fn app() -> App {
@@ -294,10 +306,14 @@ pub fn app() -> App {
       .route(
         "/",
         get(|ask: Ask| async move {
-          ask.page(
-            &[("main", ask.view("home", &home()))],
-            Document { title: "Surface".into(), ..named("", "A page framework for Rust services.") },
-          )
+          let about = serde_json::json!({
+            "@context": "https://schema.org",
+            "@type": "WebSite",
+            "name": "Surface",
+            "url": format!("{}/", ask.origin()),
+            "description": "A page framework for Rust services.",
+          });
+          ask.page(&[("main", ask.view("home", &home()))], named(&ask, "/", "", "A page framework for Rust services.").about(about))
         }),
       )
       .route(
@@ -311,7 +327,7 @@ pub fn app() -> App {
         get(|ask: Ask| async move {
           ask.page(
             &[("main", ask.view("start", &start()))],
-            named("Get started", "Make an app with Surface by hand or with a coding agent, change it and build a release."),
+            named(&ask, "/start", "Get started", "Make an app with Surface by hand or with a coding agent, change it and build a release."),
           )
         }),
       )
@@ -321,11 +337,28 @@ pub fn app() -> App {
       )
       .route(
         "/robots.txt",
-        get(|| async {
+        get(|ask: Ask| async move {
           (
             [(header::CONTENT_TYPE, "text/plain; charset=utf-8"), (header::CACHE_CONTROL, "public, max-age=3600")],
-            "User-agent: *\nAllow: /\n",
+            format!("User-agent: *\nAllow: /\nSitemap: {}/sitemap.xml\n", ask.origin()),
           )
+        }),
+      )
+      .route(
+        "/sitemap.xml",
+        get(|ask: Ask| async move {
+          let raw = ask.origin();
+          let origin = surface::http::escape(&raw);
+          let mut xml =
+            String::from("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");
+          for path in SITEMAP {
+            let _ = writeln!(xml, "  <url><loc>{origin}{path}</loc></url>");
+          }
+          for g in crate::kit::ALL.iter() {
+            let _ = writeln!(xml, "  <url><loc>{origin}/kit/{}</loc></url>", g.stem);
+          }
+          xml.push_str("</urlset>\n");
+          ([(header::CONTENT_TYPE, "application/xml; charset=utf-8"), (header::CACHE_CONTROL, "public, max-age=3600")], xml)
         }),
       )
       .route(
@@ -333,7 +366,12 @@ pub fn app() -> App {
         get(|ask: Ask| async move {
           ask.page(
             &[("main", ask.view("framework", &framework()))],
-            named("Framework", "What the build checks, what the server sends, how pages stay up to date, and the framework’s limits."),
+            named(
+              &ask,
+              "/framework",
+              "Framework",
+              "What the build checks, what the server sends, how pages stay up to date, and the framework’s limits.",
+            ),
           )
         }),
       )
@@ -342,7 +380,7 @@ pub fn app() -> App {
         get(|ask: Ask| async move {
           ask.page(
             &[("main", ask.view("measures", &measures()))],
-            named("Measures", "What each section sends, what each script weighs, and how fast a page is drawn."),
+            named(&ask, "/measures", "Measures", "What each section sends, what each script weighs, and how fast a page is drawn."),
           )
         })
         .post(|ask: Ask| async move {
@@ -354,7 +392,7 @@ pub fn app() -> App {
               &[("main", ask.view("measures", &MeasuresPage { drawn, ..measures() }))],
               Document {
                 shared: false,
-                ..named("Measures", "What each section sends, what each script weighs, and how fast a page is drawn.")
+                ..named(&ask, "/measures", "Measures", "What each section sends, what each script weighs, and how fast a page is drawn.")
               },
             )
           }

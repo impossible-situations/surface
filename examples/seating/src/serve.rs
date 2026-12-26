@@ -125,9 +125,18 @@ async fn supper(State(room): S, ask: Ask) -> Response {
     let me = plan.people.get(&key).map_or_else(|| room.person(&key).name, |p| p.name.clone());
     ask.view("plan", &Plan { at, me, here: here(&ask, &plan, &key), tables })
   };
-  let document = Document { body: ask.view("outer", &Outer {}).to_string(), ..Document::titled("Supper at the boathouse") }
-    .meta("description", "Shared seating plan for supper at the boathouse.")
-    .meta("color-scheme", "light dark");
+  let title = "Supper at the boathouse";
+  let about = "Shared seating plan for supper at the boathouse.";
+  let url = format!("{}/supper", ask.origin());
+  let document = Document { body: ask.view("outer", &Outer {}).to_string(), ..Document::titled(title) }
+    .canonical(url.clone())
+    .meta("description", about)
+    .meta("color-scheme", "light dark")
+    .meta("og:title", title)
+    .meta("og:description", about)
+    .meta("og:type", "website")
+    .meta("og:url", url)
+    .meta("twitter:card", "summary");
   let mut r = ask.page(&[("main", main)], document);
   if made {
     let secure = if ask.is_secure() { "; Secure" } else { "" };

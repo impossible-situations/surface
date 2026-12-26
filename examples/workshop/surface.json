@@ -1,6 +1,6 @@
 {
   "sources": ["@kit", "@blocks", "app"],
-  "modules": { "wanted": ["patch", "keep", "overlay", "later", "draft", "upload", "fill", "guess"] },
+  "modules": { "wanted": ["patch", "keep", "overlay", "later", "draft", "upload"] },
   "remembers": { "scheme": ["light", "dark"] },
   "reader": { "language": "en-AU", "zone": "Australia/Sydney", "follow": true },
   "layout": {
