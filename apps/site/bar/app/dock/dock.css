@@ -1,4 +1,5 @@
 .root {
+  box-sizing: border-box;
   position: fixed;
   z-index: 5;
   inset-block-end: max(var(--dock-3), env(safe-area-inset-bottom));
@@ -16,13 +17,19 @@
   view-transition-name: site-dock;
 }
 .tab {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: var(--dock-2);
   block-size: var(--dock-tall);
+  padding-block: 0;
   padding-inline: var(--dock-3);
+  border: 0;
   border-radius: var(--dock-round);
+  background: none;
   color: inherit;
+  font: inherit;
+  cursor: pointer;
   transition: background var(--dock-fast);
 }
 .tab:hover, .tab:has(+ :popover-open) { background: var(--dock-hover); }
@@ -37,6 +44,7 @@
 }
 .how { color: var(--dock-quiet); }
 .card {
+  box-sizing: border-box;
   position: fixed;
   inset: auto auto calc(max(var(--dock-3), env(safe-area-inset-bottom)) + var(--dock-tall) + var(--dock-2)) 50%;
   max-block-size: min(80dvh, var(--dock-high));
@@ -92,7 +100,7 @@
 .name { font-weight: 600; }
 .about { color: var(--dock-quiet); }
 .title {
-  margin-block-end: var(--dock-3);
+  margin-block: 0 var(--dock-3);
   color: var(--dock-quiet);
   font-size: var(--dock-text);
   font-weight: 400;
@@ -101,6 +109,7 @@
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: var(--dock-3);
+  margin: 0;
 }
 .meter {
   display: flex;
@@ -123,7 +132,7 @@
   margin-block: var(--dock-4) var(--dock-2);
 }
 .said {
-  margin-block-end: var(--dock-4);
+  margin-block: 0 var(--dock-4);
   color: var(--dock-quiet);
   font-size: var(--dock-small);
 }

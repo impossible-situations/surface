@@ -11,9 +11,10 @@ What a build makes, what loads when, and how an app runs.
 | When a pointer or focus reaches a link or form | `patch` |
 | When a pointer rests on a link | The page behind it, which the click then uses |
 | When a pointer or focus reaches a menu's or a dialog's trigger with a `from` address | `later`, which fetches what it opens |
+| When a pointer or focus reaches a form with `filter` | `filter` |
+| When an element enters the viewport | An island with `data-load="visible"`, watched by `IntersectionObserver` |
 | When the page is idle, on a touch screen | Every island on the page and `patch`, because a finger gives no notice before it lands |
-| When the page is idle | `live` and the page's own script, on a page with a live view |
-| When the page has the feature | `unsaved`, `filter`, `draft`, `refresh`, `stream`, `follow` and `fill` |
+| When the page is idle | `live` and the page's own script on a page with a live view, and `unsaved`, `draft`, `refresh`, `stream`, `follow` and `fill` when the page has the feature |
 | When a pointer or focus reaches a form with `guess` | `guess` |
 | When a form with files is sent | `upload` |
 | When a new release replaces a page with something typed in it | `keep` |
@@ -21,7 +22,7 @@ What a build makes, what loads when, and how an app runs.
 
 A module belongs under `always` only if a page needs it before anyone touches the page, or if the first touch would be lost without it.
 
-An island is named in the markup by its address, so a page lists the scripts that are on it and the modules they share, however many the app has.
+An island is named in the markup by its address, so a page lists the scripts that are on it and the modules they share, however many the app has. For every island with `data-load="idle"`, the server emits `<link rel="modulepreload">` after the importmap in `<head>`, so the browser fetches the script immediately and mounts it when idle.
 
 A page for the public often needs less than the rest of the app. List it under `kinds` in `surface.json`, with what it always loads, and give its `Document` that `kind`. A link between pages of different kinds loads the next one in full.
 
@@ -57,7 +58,7 @@ A page, its changes and its markdown each have an address, so no cache can hand 
 | `/shop/mug?_format=patch` | What changes in a page that is already open |
 | `/shop/mug?_format=md` | Markdown |
 
-The server takes `_format` out before the app sees the address, so an app cannot repeat it in a link. It keeps it on a redirect. Someone who opens a patch in a tab is sent to its page. A request that only says `Accept: text/markdown` is sent to the markdown address.
+The server takes `_format` out before the app sees the address, so an app cannot repeat it in a link. It keeps `_format` on a local redirect. When a `GET` or `HEAD` request for `?_format=patch` carries a `Sec-Fetch-Dest` header of `document`, `iframe`, `frame`, `embed`, `object` or `fencedframe`, the server redirects it to the page address. When a request only sends `Accept: text/markdown`, the server redirects it to the markdown address. `ask.markdown(...)` sends a private response by default, and `ask.markdown_shared(...)` sends a public, cached response.
 
 ## Where it runs
 
@@ -65,11 +66,11 @@ An app is one program and its `build/` folder. The framework is a library that a
 
 ```rust
 pub fn app() -> App {
-    App::new(env!("CARGO_MANIFEST_DIR"), 4400, models::views(), serve::routes)
-        .library(KIT)
-        .changes(changes)
-        .outside(sessions())
-        .alone(Router::new().route("/", get(|| async { Redirect::to("/jobs") })))
+  App::new(env!("CARGO_MANIFEST_DIR"), 4400, models::views(), serve::routes)
+    .library(KIT)
+    .changes(changes)
+    .outside(sessions())
+    .alone(Router::new().route("/", get(|| async { Redirect::to("/jobs") })))
 }
 ```
 
@@ -104,19 +105,19 @@ surface::serve(&surface, surface::listen(4400).await?, app).await?;
 - An address goes outside `around` when something else posts to it, such as a webhook, a JSON API or a browser acting by itself. It then has to know its caller some other way, and gets none of those headers.
 - `views!` lists each model with its view, so a handler calls `ask.draw(&MembersPage { … })` and a model without a view does not compile. A model with two views is named each time, with `ask.view("ship-live", &model)`.
 - An error's `into_response` calls `surface::defer(|ask| …)` to become a page, a patch or a sign-in, whichever was asked for. Handlers then use `?`.
-- `store` says where the files of older releases are kept. Left out, they are in `build/store/`.
+- `store` says where the files of older releases are kept. Left out, they are in `store/` inside `SURFACE_BUILD` (`build/store/` by default).
 
 `build` writes the compiled views to `build/views.json`. A program built with `--no-default-features` serves and publishes them, and holds no checker, build or dev loop. It refuses a build whose data has other types than its own. Themes held as data need the checker, so an app that takes them keeps the `tools` feature.
 
 | Setting | Does |
 | --- | --- |
 | `HOST`, `PORT` | The address to listen on. Without `HOST` only this machine can reach it |
-| `PUBLIC_HOST` | The names people reach it by over HTTPS, with commas between them |
+| `PUBLIC_HOST` | The names people reach it by over HTTPS, with commas between them. Outside dev mode, the server sends `Strict-Transport-Security: max-age=63072000; includeSubDomains; preload` for any matching host, instructing browsers to require HTTPS on every subdomain for two years |
 | `OPEN` | `1` opens the app in a browser once it listens. `cargo surface dev` sets it on a Mac, and `0` stops that |
 | `SURFACE_PROVE` | Checks every part against one made from nothing. It is not in a program built without `tools` |
 | `SURFACE_SOURCE` | The folder that holds `surface.json` and the views, if it is not the app's own |
 | `SURFACE_BUILD` | The folder to serve, if it is not `build/` in the app's own |
-| `SURFACE_STORE` | The folder for the files of older releases, if it is not `build/store/` |
+| `SURFACE_STORE` | The folder for the files of older releases, defaulting to `store/` inside `SURFACE_BUILD` |
 | `SURFACE_CLOSE_MS`, `SURFACE_DRAIN_MS` | How long each step of [stopping](#stopping) takes, in milliseconds: 5,000 and 20,000 if not set |
 
 Run `publish` once for each release, before any copy of it starts. It keeps trying for a few seconds when the store does not answer. If every copy ran it, none could start or go back to an older release while the store was down.
@@ -141,7 +142,7 @@ Answer a patch with `ask.answer().open("signed-out").signed_out().send()`, and a
 
 ## Behind a proxy
 
-- The server compresses every answer, refusals and errors included. Pages use brotli. Streams use light gzip, because each reader's stream holds its own compressor.
+- The server compresses dynamic responses above 256 bytes (excluding images, fonts and event streams) at level 4 with brotli or gzip according to `Accept-Encoding`, refusals and errors included. The build precompresses static assets with brotli quality 11. Event streams use light gzip, because each reader's stream holds its own compressor.
 - ETags are weak, so they survive a proxy that compresses again.
 - Turn off proxy features that rewrite HTML or add a script. The content security policy blocks what they add.
 - A proxy that caches a shared page answers `Accept: text/markdown` with the page it kept. To avoid that, have it add `_format=md` to the query when the header asks for markdown.

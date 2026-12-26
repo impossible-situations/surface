@@ -4,6 +4,7 @@
 mod acts;
 #[cfg(feature = "check")]
 pub mod css;
+mod data;
 #[cfg(feature = "check")]
 mod elements;
 pub mod expr;
@@ -24,6 +25,7 @@ pub mod render;
 #[cfg(feature = "check")]
 pub mod script;
 
+pub use data::{Data, Datum};
 pub use fault::*;
 pub use files::*;
 pub use model::*;

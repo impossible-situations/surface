@@ -24,14 +24,14 @@ pub struct Places {
 }
 impl Places {
   pub fn new(home: &str) -> Places {
-    let at = |n: &str, d: &str| PathBuf::from(std::env::var(n).unwrap_or(d.into()));
-    let own = |d: &str| PathBuf::from(home).join(d).display().to_string();
-    Places {
-      source: at("SURFACE_SOURCE", home),
-      build: at("SURFACE_BUILD", &own("build")),
-      store: at("SURFACE_STORE", &own("build/store")),
-      libraries: vec![],
-    }
+    Self::from_env(home, |n| std::env::var_os(n).map(PathBuf::from))
+  }
+  fn from_env(home: &str, env: impl Fn(&str) -> Option<PathBuf>) -> Places {
+    let at = |n: &str, d: PathBuf| env(n).unwrap_or(d);
+    let source = at("SURFACE_SOURCE", PathBuf::from(home));
+    let build = at("SURFACE_BUILD", PathBuf::from(home).join("build"));
+    let store = at("SURFACE_STORE", build.join("store"));
+    Places { source, build, store, libraries: vec![] }
   }
   pub fn with(mut self, l: Vec<Library>) -> Places {
     self.libraries = l;
@@ -52,5 +52,30 @@ impl Places {
       }
     }
     Ok(c)
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn store_follows_build_when_unset() {
+    let plain = Places::from_env("/src/app", |_| None);
+    assert_eq!(plain.source, PathBuf::from("/src/app"));
+    assert_eq!(plain.build, PathBuf::from("/src/app/build"));
+    assert_eq!(plain.store, PathBuf::from("/src/app/build/store"));
+
+    let moved = Places::from_env("/src/app", |n| (n == "SURFACE_BUILD").then(|| PathBuf::from("/app/build")));
+    assert_eq!(moved.build, PathBuf::from("/app/build"));
+    assert_eq!(moved.store, PathBuf::from("/app/build/store"));
+
+    let separate = Places::from_env("/src/app", |n| match n {
+      "SURFACE_BUILD" => Some(PathBuf::from("/app/build")),
+      "SURFACE_STORE" => Some(PathBuf::from("/var/store")),
+      _ => None,
+    });
+    assert_eq!(separate.build, PathBuf::from("/app/build"));
+    assert_eq!(separate.store, PathBuf::from("/var/store"));
   }
 }

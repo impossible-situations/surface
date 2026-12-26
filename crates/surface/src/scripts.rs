@@ -118,7 +118,11 @@ impl Sources<'_> {
   }
 }
 
-pub fn make(c: &Config, p: &Places, want: &Wanted, work: &Path) -> Result<Code, String> {
+fn needs(m: &ChunkMeta) -> BTreeSet<String> {
+  m.imports.iter().filter_map(|i| i.strip_prefix("@surface/")).filter(|n| *n != "core").map(String::from).collect()
+}
+
+pub fn make(c: &Config, p: &Places, want: &Wanted, work: &Path) -> Result<(Code, BTreeSet<String>), String> {
   let own = c.behaviours.as_ref().map(|b| p.at(b));
   let mut sources = Sources {
     libraries: &p.libraries,
@@ -127,9 +131,15 @@ pub fn make(c: &Config, p: &Places, want: &Wanted, work: &Path) -> Result<Code, 
     digests: Digests::default(),
   };
   let mut code = Code::new();
+  let mut needed = BTreeSet::new();
   let ours = read(&Path::new(FRAMEWORK).join("runtime"));
   let mut take = |name: &str, r: Option<&Ready>, whole: bool| {
-    r.filter(|r| (whole || sources.serves(r)) && sources.fresh(r)).map(|r| code.insert(name.into(), r.code.clone())).is_some()
+    r.filter(|r| (whole || sources.serves(r)) && sources.fresh(r))
+      .map(|r| {
+        code.insert(name.into(), r.code.clone());
+        needed.extend(r.needs.iter().cloned());
+      })
+      .is_some()
   };
   let mut left = Wanted::default();
   for (n, always) in &want.cores {
@@ -151,10 +161,13 @@ pub fn make(c: &Config, p: &Places, want: &Wanted, work: &Path) -> Result<Code, 
   }
   if !left.cores.is_empty() || !left.framework.is_empty() || !left.app.is_empty() {
     let (fw, ap) = run_async(async { tokio::try_join!(framework(&left, work), app(&left.app, &c.modules.wanted, own.as_deref(), work)) })?;
+    for m in fw.1.values().chain(ap.1.values()) {
+      needed.extend(needs(m));
+    }
     code.extend(fw.0);
     code.extend(ap.0);
   }
-  Ok(code)
+  Ok((code, needed))
 }
 
 async fn framework(want: &Wanted, work: &Path) -> Result<Bundle, String> {
@@ -379,7 +392,7 @@ fn built(libraries: &[Library], work: &Path) -> Result<Vec<(PathBuf, Built)>, St
             Some((format!("{n}:{rel}"), digests.of(&f)?.to_string()))
           })
           .collect();
-        let needs = m.imports.iter().filter_map(|i| i.strip_prefix("@surface/")).filter(|n| *n != "core").map(String::from).collect();
+        let needs = needs(m);
         (keys.get(&n).cloned().unwrap_or(n), Ready { from, needs, code })
       })
       .collect()

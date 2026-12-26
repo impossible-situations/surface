@@ -81,7 +81,7 @@ Four checks fail when something grows:
 
 | Check | What it holds |
 | --- | --- |
-| `cargo xtask sizes` | Each kit component, block and runtime module stays inside its step in `sizes.json`, compressed. A new one has to be given a step. Move one up a step only when what it gained is worth the bytes |
+| `cargo xtask sizes` | Each kit component, block and runtime module stays inside its step in `crates/surface-kit/sizes.json`, compressed. A new one has to be given a step. Move one up a step only when what it gained is worth the bytes |
 | `scripts/measures/cost.py --against <checkout>` | This checkout costs no more than another one |
 | `scripts/measures/weight.py --check` | The measures page is within 5% of what the site sends |
 | `tests/leaks.py` | Elements, listeners and memory stay level while someone moves between pages, uses live views and menus, and follows streams |
@@ -107,6 +107,7 @@ docker run --rm --read-only -p 8080:8080 surface-workshop
 - `workshop` is built without the checker, as a deployed app is. `site` keeps it, because the editor on its kit pages checks what is typed.
 - Both allocate with mimalloc. The programs use it only when built for musl, whose own allocator slows down when many threads use it at once. The `CFLAGS` in the `Dockerfile` turn off huge pages, which mimalloc's own CMake build does by default and its Rust crate does not.
 - Views, styles and scripts are built inside the image, from the same commit as the program.
+- A manual `docker build` uses `version = "0.0.0"` unless `scripts/tools/stamp.py` runs first.
 
 ## Versions
 

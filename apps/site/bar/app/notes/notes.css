@@ -1,8 +1,10 @@
 .root {
+  box-sizing: border-box;
   padding-block-start: var(--dock-4);
   border-block-start: 1px solid var(--dock-line);
 }
 .title {
+  margin: 0;
   color: var(--dock-ink);
   font-size: var(--dock-title);
 }
@@ -13,6 +15,7 @@
 .list {
   display: grid;
   gap: var(--dock-3);
+  margin: 0;
 }
 .term {
   color: var(--dock-ink);
@@ -32,7 +35,7 @@
   overflow-wrap: anywhere;
 }
 .from {
-  margin-block-start: var(--dock-4);
+  margin-block: var(--dock-4) 0;
   color: var(--dock-quiet);
   font-size: var(--dock-small);
 }
@@ -51,5 +54,8 @@
 .unlocks {
   display: grid;
   gap: var(--dock-1);
+  margin: 0;
+  padding: 0;
   padding-inline-start: var(--dock-4);
+  list-style: none;
 }

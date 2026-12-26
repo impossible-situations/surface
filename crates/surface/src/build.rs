@@ -105,10 +105,8 @@ pub(crate) fn build(c: &Config, p: &Places, b: &Checked, dev: bool) -> Result<(R
     let back = (links(&c.modules.always) && !links(always)).then(|| "back".to_string());
     entries.want.cores.insert(kind, always.iter().cloned().chain(back).collect());
   }
-  let mut imports = BTreeMap::from([("@surface/core".to_string(), "core.js".to_string())]);
   for n in &c.modules.wanted {
     entries.framework(n, module(n))?;
-    imports.insert(format!("@surface/{n}"), format!("{n}.js"));
   }
   let offered: Vec<_> = c.themes.iter().map(|t| p.at(t)).collect();
   let wanted = |k: &str, f: &File| b.plans.iter().any(|p| p.islands.contains(k)) || offered.iter().any(|t| f.path.starts_with(t));
@@ -138,11 +136,9 @@ pub(crate) fn build(c: &Config, p: &Places, b: &Checked, dev: bool) -> Result<(R
     }
   }
 
-  let made: BTreeMap<String, String> = scripts::make(c, p, &entries.want, &work)?
-    .into_iter()
-    .map(|(n, t)| (format!("{n}.js"), t))
-    .chain([("app.css".to_string(), b.css.clone())])
-    .collect();
+  let (scripts, needed) = scripts::make(c, p, &entries.want, &work)?;
+  let made: BTreeMap<String, String> =
+    scripts.into_iter().map(|(n, t)| (format!("{n}.js"), t)).chain([("app.css".to_string(), b.css.clone())]).collect();
   let small: BTreeMap<String, Vec<u8>> = if dev {
     BTreeMap::new()
   } else {
@@ -203,7 +199,12 @@ pub(crate) fn build(c: &Config, p: &Places, b: &Checked, dev: bool) -> Result<(R
 
   let mut views: String = b.files.0.iter().filter(|(n, _)| n.contains(".view.")).map(|(_, f)| digest(&f.bytes)).collect();
   views.push_str(&digest(&serde_json::to_vec(c).unwrap()));
-  let imports = imports.into_iter().map(|(k, f)| (k, format!("/assets/{}", files[&f]))).collect();
+  let mut imports = BTreeMap::from([("@surface/core".to_string(), format!("/assets/{}", files["core.js"]))]);
+  for n in &c.modules.wanted {
+    if n == "follow" || needed.contains(n) {
+      imports.insert(format!("@surface/{n}"), format!("/assets/{}", files[&format!("{n}.js")]));
+    }
+  }
   let face = b.files.text(FACES).split("url(\"/assets/").nth(1).and_then(|f| f.split('"').next()).map(String::from);
   let r = Release::new(files, imports, b.plans.iter().flat_map(|p| p.sends.clone()).collect(), face, &views);
   if !dev {
@@ -274,6 +275,55 @@ impl Sizes {
     println!("in app.css for one view alone");
     for (n, br) in own {
       println!("  {n:<22}{:>7}{br:>8}{}", "-", c.budgets.view_css.map(|b| format!("  of {b}")).unwrap_or_default())
+    }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use serde_json::json;
+  use surface_view::{Model, Shape, Ty};
+
+  struct Blank;
+  impl Model for Blank {
+    fn ty() -> Ty {
+      Ty::Struct(Shape { name: "Blank".into(), fields: vec![], blank: json!({}) })
+    }
+  }
+
+  #[test]
+  fn importmap_prunes_island_only_modules_while_keeping_their_files() {
+    let dir = std::env::temp_dir().join(format!("surface-build-imports-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let app_dir = dir.join("app");
+    std::fs::create_dir_all(&app_dir).unwrap();
+    std::fs::write(app_dir.join("home.view.html"), "<main><x-probe></x-probe></main>").unwrap();
+    std::fs::write(
+      app_dir.join("x-probe.ts"),
+      "import { island } from \"@surface/island\";\nimport { mount } from \"@surface/filter\";\nisland(\"x-probe\", mount);\n",
+    )
+    .unwrap();
+    let cfg: Config = serde_json::from_value(json!({
+      "sources": ["app"],
+      "modules": {
+        "always": ["links", "forms"],
+        "wanted": ["patch", "keep", "overlay", "fill", "later", "stream", "follow", "filter"]
+      },
+      "reader": {"language": "en-AU", "zone": "UTC", "follow": false}
+    }))
+    .unwrap();
+    let places = Places { source: dir.clone(), build: dir.join("build"), store: dir.join("store"), libraries: vec![] };
+    let checked = check::check(&cfg, &places, &[crate::page::<Blank>("home")]).unwrap();
+    let (release, _) = build(&cfg, &places, &checked, true).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+
+    for n in ["fill", "later", "stream"] {
+      assert!(release.files.contains_key(&format!("{n}.js")), "{n}.js missing from release.files");
+      assert!(!release.imports.contains_key(&format!("@surface/{n}")), "@surface/{n} should be pruned");
+    }
+    for n in ["core", "patch", "keep", "overlay", "follow", "filter"] {
+      assert!(release.imports.contains_key(&format!("@surface/{n}")), "@surface/{n} missing from release.imports");
     }
   }
 }

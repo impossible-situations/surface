@@ -9,7 +9,6 @@ use axum::{
   http::{HeaderMap, StatusCode, Uri, header, request::Parts},
   response::{IntoResponse, Response},
 };
-use serde::Serialize;
 use std::{
   borrow::Cow,
   collections::{HashMap, HashSet},
@@ -21,7 +20,7 @@ use std::{
   time::Duration,
 };
 use surface_view::{
-  Moment, View,
+  Data, Moment, View,
   kept::{self, Kept},
   reader::Reader,
 };
@@ -160,6 +159,9 @@ impl Ask {
   pub fn address(&self) -> &str {
     &self.path
   }
+  pub fn origin(&self) -> String {
+    self.surface.origin(&self.headers)
+  }
   pub fn is_safe(&self) -> bool {
     self.get
   }
@@ -187,11 +189,11 @@ impl Ask {
   pub fn idempotency_key(&self) -> &str {
     said(&self.headers, "idempotency-key")
   }
-  pub fn view<T: Serialize>(&self, name: &str, model: &T) -> View {
+  pub fn view<T: Data + ?Sized>(&self, name: &str, model: &T) -> View {
     self.now.view(name, model, &self.reader)
   }
   pub(crate) fn kept_from<T: ViewModel>(&self, model: &T) -> Kept {
-    kept::keep(plan(&self.now.plans, T::VIEW), &serde_json::to_value(model).unwrap(), &self.reader, u64::MAX).expect("nothing limits this")
+    kept::keep(plan(&self.now.plans, T::VIEW), model, &self.reader, u64::MAX).expect("nothing limits this")
   }
   pub fn draw<T: ViewModel>(&self, model: &T) -> View {
     self.view(T::VIEW, model)

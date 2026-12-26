@@ -52,6 +52,7 @@ pub struct Styles {
   reset: String,
   token_src: String,
   base_src: String,
+  brand_src: String,
   scoped: BTreeMap<String, OnceLock<String>>,
 }
 
@@ -283,12 +284,20 @@ fn declared(src: &str) -> BTreeSet<String> {
   out
 }
 
+pub const BRAND: &str = "brand:tokens.css";
+
 impl Styles {
   pub fn read(files: &Files, tags: &[(&str, &str)]) -> Result<Styles, Vec<Fault>> {
     let read = |n: &str| files.text(n);
     let all = |n: &str| files.layers(n).iter().map(|n| read(n)).collect::<Vec<_>>().join("\n");
-    let (reset, token_src, base_src) = (all("reset.css"), all(crate::FACES) + &all("tokens.css"), all("base.css"));
-    let tokens = declared(&token_src);
+    let token_src = all(crate::FACES)
+      + &files.layers("tokens.css").into_iter().filter(|n| n.as_str() != BRAND).map(|n| read(n)).collect::<Vec<_>>().join("\n");
+    let (reset, base_src) = (all("reset.css"), all("base.css"));
+    let brand_src = if files.0.contains_key(BRAND) { read(BRAND) } else { String::new() };
+    let mut tokens = declared(&token_src);
+    if !brand_src.is_empty() {
+      tokens.extend(declared(&brand_src));
+    }
     let mut bad = vec![];
     for n in ["reset.css", crate::FACES, "tokens.css"].iter().flat_map(|n| files.layers(n)) {
       Self::parses(n, &read(n), &mut bad)
@@ -316,7 +325,7 @@ impl Styles {
     }
     if bad.is_empty() {
       let scoped = sheets.keys().map(|k| (k.clone(), OnceLock::new())).collect();
-      Ok(Styles { sheets, tokens, reset, token_src, base_src, scoped })
+      Ok(Styles { sheets, tokens, reset, token_src, base_src, brand_src, scoped })
     } else {
       Err(bad)
     }
@@ -626,14 +635,20 @@ impl Styles {
     o
   }
   pub fn bundle(&self, comps: &BTreeSet<String>, utils: &BTreeSet<String>, assets: &BTreeMap<String, String>) -> String {
-    let mut o = String::with_capacity(self.reset.len() + self.token_src.len() + self.base_src.len() + 256);
+    let mut o = String::with_capacity(self.reset.len() + self.token_src.len() + self.base_src.len() + self.brand_src.len() + 256);
     o.push_str("@layer reset,tokens,base,brand,component,utility;\n@layer reset{");
     o.push_str(&self.reset);
     o.push_str("[hidden]:not([hidden=until-found]){display:none!important}}\n@layer tokens{");
     o.push_str(&self.token_src);
     o.push_str("}\n@layer base{");
     o.push_str(&self.base_src);
-    o.push_str("}\n@layer component{\n");
+    o.push_str("}\n");
+    if !self.brand_src.is_empty() {
+      o.push_str("@layer brand{");
+      o.push_str(&self.brand_src);
+      o.push_str("}\n");
+    }
+    o.push_str("@layer component{\n");
     self.push_components(comps, &mut o);
     o.push_str("}\n@layer utility{");
     self.push_utilities(utils, &mut o);

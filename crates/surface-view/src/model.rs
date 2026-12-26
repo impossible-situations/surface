@@ -143,6 +143,11 @@ macro_rules! names {
         #[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Default, PartialEq)]
         $vis enum $all { #[default] #[serde(rename = $named)] $first $(, #[serde(rename = $name)] $one)* }
         impl $crate::Model for $all { fn ty() -> $crate::Ty { $crate::Ty::Enum(stringify!($all).into(), vec![$named.into() $(, $name.into())*]) } }
+        impl $crate::Data for $all {
+            fn datum(&self) -> $crate::Datum<'_> {
+                $crate::Datum::Str(match self { Self::$first => $named $(, Self::$one => $name)* })
+            }
+        }
     };
 }
 

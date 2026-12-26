@@ -231,7 +231,7 @@ impl Ask {
       html.push_str(kind);
       html.push('"');
     }
-    html.push_str("><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>");
+    html.push_str("><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>");
     html.push_str(&escape(&d.title));
     html.push_str("</title>");
     html.push_str(first);
