@@ -527,9 +527,11 @@ pub fn routes(_: Surface) -> Router {
     .route("/shop/bag", post(|| async { Redirect::to("/shop/tide-mug") }))
     .route(
       "/theme/{f}",
-      get(|ask: Ask| async move {
-        theme(&ask)
-          .map(|t| ([(header::CONTENT_TYPE, "text/css"), (header::CACHE_CONTROL, "public, max-age=31536000, immutable")], t.css.clone()))
+      get(|Path(f): Path<String>, ask: Ask| async move {
+        theme(&ask).map(|t| {
+          let cache = if f == format!("{}.css", t.id) { "public, max-age=31536000, immutable" } else { "no-cache" };
+          ([(header::CONTENT_TYPE, "text/css"), (header::CACHE_CONTROL, cache)], t.css.clone())
+        })
       }),
     )
     .route("/hold", post(hold))

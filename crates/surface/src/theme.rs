@@ -1,6 +1,9 @@
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+  collections::{BTreeMap, BTreeSet},
+  path::PathBuf,
+};
 use surface_view::{
-  FACES, Fault, Files, LAYERED, Pos, Ty, View, digest,
+  FACES, Fault, Files, LAYERED, Pos, Ty, View, css, digest,
   ir::Plan,
   kept::{self, Kept},
   plan::{self, Set},
@@ -23,119 +26,200 @@ pub struct Theme {
   ty: Ty,
 }
 
+pub struct ThemePages {
+  pages: BTreeMap<String, Theme>,
+  css: String,
+  id: String,
+}
+
 const WORK: u64 = 100_000;
 const MOST_BYTES: usize = 256 * 1024;
 
-impl Theme {
-  pub fn read(offer: &Offer, own: Vec<(String, String)>, page: &str) -> Result<Theme, Vec<Fault>> {
-    Theme::over(Files::load(&offer.parts)?, offer, own, page)
+struct Built {
+  page: String,
+  html: Plan,
+  text: Option<Plan>,
+  ty: Ty,
+}
+
+struct Prepared {
+  set: Set,
+  id: String,
+  pages: Vec<Built>,
+}
+
+fn prepare(mut files: Files, offer: &Offer, own: Vec<(String, String)>, pages: &[&str]) -> Result<Prepared, Vec<Fault>> {
+  let Offer { assets, modules, .. } = offer;
+  let refuse = |file: &str, text: String, help: &str| vec![Fault::new(file, Pos::START, "theme", text, Some(help.into()))];
+  if own.iter().fold(0usize, |acc, (n, t)| acc.saturating_add(n.len()).saturating_add(t.len())) > MOST_BYTES {
+    return Err(refuse("theme.json", "a theme exceeds the size limit".into(), "keep the theme's files under 256 KiB"));
   }
-  pub fn over(mut files: Files, offer: &Offer, own: Vec<(String, String)>, page: &str) -> Result<Theme, Vec<Fault>> {
-    let Offer { assets, modules, .. } = offer;
-    let refuse = |file: &str, text: String, help: &str| vec![Fault::new(file, Pos::START, "theme", text, Some(help.into()))];
-    if own.iter().fold(0usize, |acc, (n, t)| acc.saturating_add(n.len()).saturating_add(t.len())) > MOST_BYTES {
-      return Err(refuse("theme.json", "a theme exceeds the size limit".into(), "keep the theme's files under 256 KiB"));
+  if let Some((n, _)) = own.iter().find(|(n, _)| {
+    let low = n.to_ascii_lowercase();
+    [".ts", ".js", ".mjs", ".cjs", ".mts", ".cts"].iter().any(|ext| low.ends_with(ext))
+  }) {
+    return Err(refuse(n, "a theme cannot bring a script".into(), "use the parts it is given for behaviour"));
+  }
+  if let Some((n, _)) = own.iter().find(|(n, _)| {
+    let low = n.to_ascii_lowercase();
+    let leaf = low.rsplit([':', '/', '\\']).next().unwrap_or(&low);
+    LAYERED.contains(&leaf) || leaf == FACES
+  }) {
+    return Err(refuse(n, "a theme cannot bring layered styles".into(), "set tokens in tokens.json and style your views"));
+  }
+  if let Some((n, _)) = own.iter().find(|(n, text)| {
+    n.to_ascii_lowercase().ends_with(".css") && {
+      let low = normalize_css(text);
+      ["@import", "@font-face", "url(", "image-set(", "src("].iter().any(|bad| low.contains(bad))
     }
-    if let Some((n, _)) = own.iter().find(|(n, _)| {
-      let low = n.to_ascii_lowercase();
-      [".ts", ".js", ".mjs", ".cjs", ".mts", ".cts"].iter().any(|ext| low.ends_with(ext))
-    }) {
-      return Err(refuse(n, "a theme cannot bring a script".into(), "use the parts it is given for behaviour"));
-    }
-    if let Some((n, _)) = own.iter().find(|(n, _)| {
-      let low = n.to_ascii_lowercase();
-      let leaf = low.rsplit([':', '/', '\\']).next().unwrap_or(&low);
-      LAYERED.contains(&leaf) || leaf == FACES
-    }) {
-      return Err(refuse(n, "a theme cannot bring layered styles".into(), "set tokens in tokens.json and style your views"));
-    }
-    if let Some((n, _)) = own.iter().find(|(n, text)| {
-      n.to_ascii_lowercase().ends_with(".css") && {
-        let low = normalize_css(text);
-        ["@import", "@font-face", "url(", "image-set(", "src("].iter().any(|bad| low.contains(bad))
-      }
-    }) {
-      return Err(refuse(n, "a theme's styles cannot fetch external resources".into(), "use plain CSS values and tokens"));
-    }
+  }) {
+    return Err(refuse(n, "a theme's styles cannot fetch external resources".into(), "use plain CSS values and tokens"));
+  }
+  let written = own
+    .iter()
+    .find(|(n, _)| n == "theme.json")
+    .and_then(|(_, t)| serde_json::from_str::<serde_json::Value>(t).ok()?["language"].as_u64())
+    .ok_or_else(|| {
+      refuse(
+        "theme.json",
+        "it does not say which version of the view language this theme is written in".into(),
+        &format!("add theme.json with {{\"language\": {}}}", surface_view::LANGUAGE),
+      )
+    })?;
+  if written > surface_view::LANGUAGE {
+    return Err(refuse(
+      "theme.json",
+      format!("this theme is written in version {written} of the view language, and this program reads up to {}", surface_view::LANGUAGE),
+      "update the program before the theme",
+    ));
+  }
+  let mut schemas = Vec::with_capacity(pages.len());
+  for &page in pages {
     let schema = own
       .iter()
       .find(|(n, _)| *n == format!("{page}.schema.json"))
       .or_else(|| own.iter().find(|(n, _)| n == "schema.json"))
       .ok_or_else(|| refuse("schema.json", "there is no schema.json".into(), "it says what the page is given"))?;
-    let written = own
-      .iter()
-      .find(|(n, _)| n == "theme.json")
-      .and_then(|(_, t)| serde_json::from_str::<serde_json::Value>(t).ok()?["language"].as_u64())
-      .ok_or_else(|| {
-        refuse(
-          "theme.json",
-          "it does not say which version of the view language this theme is written in".into(),
-          &format!("add theme.json with {{\"language\": {}}}", surface_view::LANGUAGE),
-        )
-      })?;
-    if written > surface_view::LANGUAGE {
-      return Err(refuse(
-        "theme.json",
-        format!("this theme is written in version {written} of the view language, and this program reads up to {}", surface_view::LANGUAGE),
-        "update the program before the theme",
-      ));
-    }
     let ty = serde_json::from_str(&schema.1)
       .map_err(|e| e.to_string())
       .and_then(|v| Ty::read("page", &v))
-      .map_err(|e| refuse("schema.json", e, "a type is text, number, bool, moment, money, a list of choices, [{…}] or {…}"))?;
-    let id = digest(own.iter().map(|(n, t)| format!("{n}\n{t}\n")).collect::<String>().as_bytes());
-    let tokens = own
-      .iter()
-      .find(|(n, _)| n == "tokens.json")
-      .map(|(_, t)| {
-        serde_json::from_str::<BTreeMap<String, String>>(t)
-          .map_err(|e| refuse("tokens.json", e.to_string(), "it holds a token's name and its value"))
-      })
-      .transpose()?
-      .unwrap_or_default();
-    let known: String = files.layers("tokens.css").iter().map(|n| files.text(n)).collect();
-    for (n, v) in &tokens {
-      if !n.starts_with("brand-") && !known.contains(&format!("--{n}:")) {
-        return Err(refuse(
-          "tokens.json",
-          format!("there is no token `{n}`"),
-          "a theme sets the tokens there are, and names its own `brand-…`",
-        ));
-      }
-      if !n.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
-        return Err(refuse("tokens.json", format!("`{n}` is not a name"), "use small letters, numbers and hyphens"));
-      }
-      let low = v.to_ascii_lowercase();
-      if v.contains([';', '{', '}', '\\', '<', '\r', '\n'])
-        || low.contains("url(")
-        || low.contains("image-set(")
-        || low.contains("src(")
-        || low.contains("@import")
-        || v.contains("/*")
-      {
-        return Err(refuse("tokens.json", format!("`{n}` holds more than a value"), "write one CSS value"));
-      }
+      .map_err(|e| refuse(&schema.0, e, "a type is text, number, bool, moment, money, a list of choices, [{…}] or {…}"))?;
+    schemas.push((page, ty));
+  }
+  let mut id_src: String = own.iter().map(|(n, t)| format!("{n}\n{t}\n")).collect();
+  for page in pages {
+    id_src.push_str(page);
+    id_src.push('\0');
+  }
+  let id = digest(id_src.as_bytes());
+  let tokens = own
+    .iter()
+    .find(|(n, _)| n == "tokens.json")
+    .map(|(_, t)| {
+      serde_json::from_str::<BTreeMap<String, String>>(t)
+        .map_err(|e| refuse("tokens.json", e.to_string(), "it holds a token's name and its value"))
+    })
+    .transpose()?
+    .unwrap_or_default();
+  let known: String = files.layers("tokens.css").iter().map(|n| files.text(n)).collect();
+  for (n, v) in &tokens {
+    if !n.starts_with("brand-") && !known.contains(&format!("--{n}:")) {
+      return Err(refuse(
+        "tokens.json",
+        format!("there is no token `{n}`"),
+        "a theme sets the tokens there are, and names its own `brand-…`",
+      ));
     }
-    let brought: Vec<String> = own.iter().map(|(n, _)| n.clone()).collect();
-    files.0.extend(Files::given(own.into_iter().filter(|(n, _)| !n.ends_with(".json"))).0);
+    if !n.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-') {
+      return Err(refuse("tokens.json", format!("`{n}` is not a name"), "use small letters, numbers and hyphens"));
+    }
+    let low = v.to_ascii_lowercase();
+    if v.contains([';', '{', '}', '\\', '<', '\r', '\n'])
+      || low.contains("url(")
+      || low.contains("image-set(")
+      || low.contains("src(")
+      || low.contains("@import")
+      || v.contains("/*")
+    {
+      return Err(refuse("tokens.json", format!("`{n}` holds more than a value"), "write one CSS value"));
+    }
+  }
+  let brought: Vec<String> = own.iter().map(|(n, _)| n.clone()).collect();
+  files.0.extend(Files::given(own.into_iter().filter(|(n, _)| !n.ends_with(".json"))).0);
+  if !tokens.is_empty() {
     let set_here: String = tokens.iter().map(|(n, v)| format!("  --{n}: {v};\n")).collect();
-    files.put(Files::given([("tokens.css".to_string(), format!(":root {{\n{set_here}}}\n"))]));
-    let mut set = Set::read(&files, modules)?;
-    for (name, real) in &mut set.assets {
-      if let Some(served) = assets.get(name).filter(|_| !brought.contains(name)) {
-        real.clone_from(served)
-      }
+    files.0.extend(Files::given([(css::BRAND.to_string(), format!(":root {{\n{set_here}}}\n"))]).0);
+  }
+  let mut set = Set::read(&files, modules)?;
+  for (name, real) in &mut set.assets {
+    if let Some(served) = assets.get(name).filter(|_| !brought.contains(name)) {
+      real.clone_from(served)
     }
+  }
+  let mut built = Vec::with_capacity(schemas.len());
+  for (page, ty) in schemas {
     let html = set.plan(page, &ty)?;
     let text = if set.has_text(page) { Some(set.text(page, &ty)?) } else { None };
     let bad: Vec<Fault> = text.iter().flat_map(|t| plan::agree(&html, t)).collect();
     if !bad.is_empty() {
       return Err(bad);
     }
-    let css = set.css.bundle(&html.comps.iter().cloned().collect(), &html.utils.iter().cloned().collect(), &set.assets);
-    let html = html.placed(&|n| assets.get(&format!("{n}.js")).map(|f| format!("/assets/{f}")));
-    Ok(Theme { html, text, css, id, ty })
+    built.push(Built { page: page.to_string(), html, text, ty });
+  }
+  Ok(Prepared { set, id, pages: built })
+}
+
+fn compile(files: Files, offer: &Offer, own: Vec<(String, String)>, page: &str, bundle_css: bool) -> Result<Theme, Vec<Fault>> {
+  let Prepared { set, id, mut pages } = prepare(files, offer, own, &[page])?;
+  let Built { html, text, ty, .. } = pages.pop().unwrap();
+  let css = if bundle_css {
+    set.css.bundle(&html.comps.iter().cloned().collect(), &html.utils.iter().cloned().collect(), &set.assets)
+  } else {
+    String::new()
+  };
+  let html = html.placed(&|n| offer.assets.get(&format!("{n}.js")).map(|f| format!("/assets/{f}")));
+  Ok(Theme { html, text, css, id, ty })
+}
+
+impl ThemePages {
+  pub fn over(files: Files, offer: &Offer, own: Vec<(String, String)>, pages: &[&str]) -> Result<ThemePages, Vec<Fault>> {
+    let Prepared { set, id, pages: built } = prepare(files, offer, own, pages)?;
+    let (mut comps, mut utils) = (BTreeSet::new(), BTreeSet::new());
+    for b in &built {
+      comps.extend(b.html.comps.iter().cloned());
+      utils.extend(b.html.utils.iter().cloned());
+    }
+    let css = set.css.bundle(&comps, &utils, &set.assets);
+    let place = |n: &str| offer.assets.get(&format!("{n}.js")).map(|f| format!("/assets/{f}"));
+    let pages = built
+      .into_iter()
+      .map(|b| (b.page, Theme { html: b.html.placed(&place), text: b.text, css: String::new(), id: id.clone(), ty: b.ty }))
+      .collect();
+    Ok(ThemePages { pages, css, id })
+  }
+  pub fn get(&self, page: &str) -> Option<&Theme> {
+    self.pages.get(page)
+  }
+  pub fn css(&self) -> &str {
+    &self.css
+  }
+  pub fn id(&self) -> &str {
+    &self.id
+  }
+}
+
+impl Theme {
+  pub fn read(offer: &Offer, own: Vec<(String, String)>, page: &str) -> Result<Theme, Vec<Fault>> {
+    Theme::over(Files::load(&offer.parts)?, offer, own, page)
+  }
+  pub fn over(files: Files, offer: &Offer, own: Vec<(String, String)>, page: &str) -> Result<Theme, Vec<Fault>> {
+    compile(files, offer, own, page, true)
+  }
+  pub fn markup(files: Files, offer: &Offer, own: Vec<(String, String)>, page: &str) -> Result<Theme, Vec<Fault>> {
+    compile(files, offer, own, page, false)
+  }
+  pub fn pages(offer: &Offer, own: Vec<(String, String)>, pages: &[&str]) -> Result<ThemePages, Vec<Fault>> {
+    ThemePages::over(Files::load(&offer.parts)?, offer, own, pages)
   }
   pub(crate) fn at(offer: &Offer, dir: &str, page: &str) -> Result<Theme, Vec<Fault>> {
     let own = folder(dir).map_err(|e| vec![Fault::new(dir, Pos::START, "theme", e, None)])?;
@@ -308,5 +392,71 @@ mod tests {
     let said: Vec<_> = (0..400).map(|i| json!({"id": i.to_string(), "words": "x"})).collect();
     let page = |n: usize| t.page(&json!({"title": "x", "stock": "in", "said": said[..n]}), &reader());
     assert!(page(3).is_ok() && page(400).is_err());
+  }
+  #[test]
+  fn theme_tokens_land_in_the_brand_layer() {
+    let base = Files::given([
+      ("reset.css".into(), "* { margin: 0; }".into()),
+      ("tokens.css".into(), ":root { --ink: #111; }".into()),
+      ("base.css".into(), "body { color: var(--ink); }".into()),
+    ]);
+    let own: Vec<_> = OWN
+      .iter()
+      .filter(|(n, _)| *n != "tokens.json")
+      .chain(&[("tokens.json", r##"{"ink":"#222","brand-leaf":"#063"}"##)])
+      .map(|(n, t)| (n.to_string(), t.to_string()))
+      .collect();
+    let t = Theme::over(base, &Offer::default(), own, "home").unwrap();
+    let brand_at = t.css.find("@layer brand{").expect("brand layer");
+    let tokens_at = t.css.find("@layer tokens{").expect("tokens layer");
+    let base_at = t.css.find("@layer base{").expect("base layer");
+    let comp_at = t.css.find("@layer component{").expect("component layer");
+    assert!(tokens_at < base_at && base_at < brand_at && brand_at < comp_at, "{}", t.css);
+    let tokens_slice = &t.css[tokens_at..base_at];
+    let brand_slice = &t.css[brand_at..comp_at];
+    assert!(!tokens_slice.contains("--brand-leaf") && !tokens_slice.contains("#222"), "{tokens_slice}");
+    assert!(brand_slice.contains("--brand-leaf:#063") && brand_slice.contains("--ink:#222"), "{brand_slice}");
+  }
+  #[test]
+  fn a_theme_bundles_multiple_pages_into_one_stylesheet() {
+    let base = Files::given([
+      ("reset.css".into(), "* { margin: 0; }".into()),
+      ("tokens.css".into(), ":root { --ink: #111; }".into()),
+      ("base.css".into(), "body { color: var(--ink); }".into()),
+    ]);
+    let more = [
+      ("card.schema.json", r#"{"name":"text"}"#),
+      ("card.view.html", "<section class=\"box flex\">{name}</section>"),
+      ("card.css", ".box { color: var(--brand-leaf); }"),
+    ];
+    let own: Vec<_> = OWN.iter().chain(&more).map(|(n, t)| (n.to_string(), t.to_string())).collect();
+    let pages = ThemePages::over(base, &Offer::default(), own, &["home", "card"]).unwrap();
+    let css = pages.css();
+    assert!(!pages.id().is_empty());
+    assert!(css.contains(".home_root") && css.contains(".card_box") && css.contains(".flex"), "{css}");
+    for layer in ["@layer reset{", "@layer tokens{", "@layer base{", "@layer brand{"] {
+      assert_eq!(css.matches(layer).count(), 1, "{layer} in {css}");
+    }
+    let home = pages.get("home").unwrap();
+    let card = pages.get("card").unwrap();
+    assert!(pages.get("missing").is_none());
+    assert!(home.page(&json!({"title": "Tide", "stock": "in", "said": []}), &reader()).unwrap().contains(">Tide</h1>"));
+    assert!(card.page(&json!({"name": "Mug"}), &reader()).unwrap().contains(">Mug</section>"));
+  }
+  #[test]
+  fn markup_only_theme_validates_and_renders_without_bundling_css() {
+    let own: Vec<_> = OWN.iter().map(|(n, t)| (n.to_string(), t.to_string())).collect();
+    let full = Theme::over(Files::default(), &Offer::default(), own.clone(), "home").unwrap();
+    let fast = Theme::markup(Files::default(), &Offer::default(), own, "home").unwrap();
+    assert!(!full.css.is_empty() && fast.css.is_empty());
+    let data = json!({"title": "Tide mug", "stock": "out", "said": []});
+    assert_eq!(full.page(&data, &reader()).unwrap(), fast.page(&data, &reader()).unwrap());
+    let bad: Vec<_> = OWN
+      .iter()
+      .filter(|(n, _)| *n != "home.css")
+      .chain(&[("home.css", ".root { color: var(--missing); }")])
+      .map(|(n, t)| (n.to_string(), t.to_string()))
+      .collect();
+    assert!(Theme::markup(Files::default(), &Offer::default(), bad, "home").is_err());
   }
 }
