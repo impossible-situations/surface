@@ -26,11 +26,11 @@ Two parts of a page that want the same thing get one answer, and so do people wh
 
 ```rust
 ask.show(Document { title: "Stock".into(), ..Default::default() })
-    .part_of("sidebar", section, || sidebar(ask, section))
-    .frame("main", (), |p| ask.view("stock", &StockPage { goods: p.of("goods"), picked: p.of("picked") }))
-    .part_of("goods", (), || goods(ask)).shared()
-    .part_of("picked", (), || picked(ask))
-    .live().send().await
+  .part_of("sidebar", section, || sidebar(ask, section))
+  .frame("main", (), |p| ask.view("stock", &StockPage { goods: p.of("goods"), picked: p.of("picked") }))
+  .part_of("goods", (), || goods(ask)).shared()
+  .part_of("picked", (), || picked(ask))
+  .live().send().await
 ```
 
 - An open page holds a receipt for each part: which drawing it is, and what has to be unchanged for it to be right. A part that still stands is neither read for nor drawn.

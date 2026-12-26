@@ -64,7 +64,7 @@ jobs:
       - run: |
           oldest=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
           rustup toolchain install "$oldest" --profile minimal
-          cargo "+$oldest" check --workspace --locked
+          cargo "+$oldest" check --workspace --all-targets --all-features --locked
 
   actionlint:
     runs-on: ubuntu-24.04-arm
@@ -181,5 +181,8 @@ jobs:
           curl -sSf --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/healthz/ready
           curl -sSf http://127.0.0.1:8080/healthz/alive | grep -F "\"surface\":\"$VERSION\""
           curl -sSf -o /dev/null "http://127.0.0.1:8080$PAGE"
+          if [ "$TARGET" = site ]; then
+            curl -sSf -H 'Sec-Fetch-Site: same-origin' --data-urlencode 'source=<Chip>ok</Chip>' --data-urlencode 'back=' http://127.0.0.1:8080/kit/dialog | grep -qF 'data-wrong="false"'
+          fi
           docker stop --time 30 try
           test "$(docker inspect -f '{{.State.ExitCode}}' try)" = 0

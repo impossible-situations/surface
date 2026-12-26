@@ -114,7 +114,7 @@
     "Each page is laid out at several widths, and one that is wider than its screen fails.",
     "The browser suites run in Chromium, WebKit and Firefox.",
     "A stress suite sends streams, slow answers and releases at the same time and checks that every page is still correct.",
-    "In development builds, every answer carries a Server-Timing header with counts of reads made, read rounds, reused reads, parts drawn and parts left out."
+    "Builds compiled with the tools feature send a Server-Timing header on every answer with counts of reads made, read rounds, reused reads, parts drawn and parts left out."
   ],
   "code": {
     "view": [
@@ -138,18 +138,18 @@
     "model": [
       "#[derive(Model, Serialize)]",
       "pub struct Service {",
-      "    pub id: String,",
-      "    pub name: String,",
-      "    pub state: State,",
-      "    pub tone: Tone,",
-      "    pub checked: Moment,",
+      "  pub id: String,",
+      "  pub name: String,",
+      "  pub state: State,",
+      "  pub tone: Tone,",
+      "  pub checked: Moment,",
       "}"
     ],
     "handler": [
       "async fn pause(Path(id): Path<String>, ask: Ask) -> Response {",
-      "    world.pause(&id).await;",
-      "    ask.changed([\"services\"]).await;",
-      "    ask.answer().toast(\"Paused\").refresh_or(\"/services\").await",
+      "  world.pause(&id).await;",
+      "  ask.changed([\"services\"]).await;",
+      "  ask.answer().toast(\"Paused\").refresh_or(\"/services\").await",
       "}"
     ],
     "faults": [
@@ -163,9 +163,9 @@
     ],
     "reads": [
       "ask.read(\"services\")",
-      "    .told(\"services\")",
-      "    .get(|| world.services())",
-      "    .await"
+      "  .told(\"services\")",
+      "  .get(|| world.services())",
+      "  .await"
     ],
     "writes": [
       "world.pause(&id).await;",
@@ -176,9 +176,9 @@
       "let Some(surface) = surface::start(settings, models::views()).await else { return Ok(()) };",
       "",
       "let pages = Router::new()",
-      "    .route(\"/services\", get(services))",
-      "    .route(\"/services/{id}/pause\", post(pause))",
-      "    .with_state(world);",
+      "  .route(\"/services\", get(services))",
+      "  .route(\"/services/{id}/pause\", post(pause))",
+      "  .with_state(world);",
       "let app = surface.around(pages).merge(surface.health());",
       "",
       "surface::serve(&surface, surface::listen(4401).await?, app).await?;"
@@ -330,7 +330,7 @@
     },
     {
       "name": "Pages that stay up to date",
-      "text": "A handler names what it changed. Open pages that show it update by themselves, across several servers if you use Postgres."
+      "text": "A handler names what it changed. Open pages that show it update by themselves, across several servers with Postgres or Valkey."
     },
     {
       "name": "A kit you can copy from",

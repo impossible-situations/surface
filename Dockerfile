@@ -39,7 +39,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
 
 FROM scratch AS runtime
 USER 65532:65532
-ENV HOST=0.0.0.0 PORT=8080 SURFACE_BUILD=/app/build
+ENV HOST=0.0.0.0 PORT=8080 SURFACE_BUILD=/app/build SURFACE_STORE=/app/build/store
 EXPOSE 8080
 
 FROM runtime AS workshop

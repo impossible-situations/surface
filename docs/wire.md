@@ -80,6 +80,7 @@ A comment is sent after 20 quiet seconds. A stream ends after about ten minutes,
 | `surface:filled` | Fires on a region element after a patch updates it |
 | `surface:shown` | Fires on the document after a patch or live update applies |
 | `surface:settled` | Fires on a form when a save or draft finishes, with `{ saved, draft, by }` in `detail` |
-| `surface:want` | Tells the loader to fetch an island or overlay |
-| `data-native` | On a link, lets the browser load the URL directly instead of fetching a patch |
+| `surface:want` | Fires on the trigger element from `overlay.ts` so `later.ts` fetches and fills the overlay's `from` address |
+| `data-native` | On an `<a href>` link or `<form>`, lets the browser navigate or submit natively without fetching a patch |
 | `surface-zone` | Cookie holding the browser's IANA time zone name |
+| `surface-mine` (`surface-mine-<mount>`) | `HttpOnly` cookie set for 60 seconds after `ask.changed(...)` so the writer's next requests bypass stale cached reads across copies (named `surface-mine-<mount>` under `Sites`) |

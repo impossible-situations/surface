@@ -47,7 +47,9 @@ HTML comes first. A choice from a short list is `<select>`, a fold is `<Fold>`, 
 | A few words on hover | `<Tip>` |
 | Ticking a whole list | `<Check.All>` |
 
-An early press on an island is replayed once its script arrives. So are the arrow keys, Home and End on a tab or a menu's trigger, and the up and down arrows and Enter in a combobox. Any other control names the keys to replay, as in `data-keys="Arrow|Home|End"`.
+An early press on an island is replayed once its script arrives. So are the arrow keys, Home and End on a tab or a menu's trigger, and the up and down arrows and Enter in a combobox. Any other control names the keys to replay, as in `data-keys="Arrow|Home|End"`. `data-keys` allows only `A-Z`, `a-z`, `0-9`, `|`, `_`, `(`, `)`, `^`, `$` and `-`, with balanced parentheses.
+
+The checker allows only its fixed set of SVG and global attributes on SVG elements, and refuses `xlink:href`; use `href`.
 
 ## What opens over a page
 

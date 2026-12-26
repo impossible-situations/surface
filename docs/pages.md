@@ -1,6 +1,6 @@
 # Pages
 
-Slow parts, long lists, shared pages, light and dark, letters and themes.
+Slow parts, long lists, shared pages, light and dark, stylesheets, letters and themes.
 
 ## Slow parts
 
@@ -21,6 +21,8 @@ The address in `from` has to be whole. A value printed inside an address is enco
 
 A page drawn with `shared: true` is the same for everyone and can be cached. `from="/yours"` on an element fills it for whoever is looking, once the page is open. Until then it shows what it holds, so give it the same height.
 
+For markdown answers, `ask.markdown` sends a private response (`Cache-Control: private, no-cache`, `Vary: accept, cookie`) and `ask.markdown_shared` sends a public, cached response (`Cache-Control: public, max-age=60`, `Vary: accept`).
+
 ## Light and dark
 
 The kit's colours follow the device. `data-scheme="light"` or `"dark"` on `<html>` overrides that. To keep someone's choice, put it in a cookie and list the cookie in `surface.json`:
@@ -37,7 +39,21 @@ Add `("color-scheme", "light dark")` to a `Document`'s `meta`, so the empty page
 
 ## Pages inside a page
 
-An `<iframe>` can show another page of the same site, such as a preview. The page that holds it is drawn with `Document { allow_frames: true, .. }`, and the page inside it with `allow_embedding: true`. No other site can show either.
+An `<iframe>` can show another page of the same site, such as a preview. Draw the outer page with `Document { allow_frames: true, .. }` and the inner page with `allow_embedding: true`. Outside dev mode, the server sends `X-Frame-Options: DENY` and `frame-ancestors 'none'` in `Content-Security-Policy` by default; `allow_embedding: true` changes them to `SAMEORIGIN` and `'self'` and leaves out `Sites::chrome` on the inner page. No other site can frame either page.
+
+## Stylesheets
+
+### Single app
+
+A build writes one `app.css` containing only the component stylesheets and utilities the app's views use, in six layers: `@layer reset, tokens, base, brand, component, utility`. `view_css` under `budgets` in `surface.json` caps the compressed bytes a single view adds to `app.css` that no other view uses. Keeping one shared sheet compresses tighter with Brotli and lets `patch.ts` swap regions without extra stylesheet requests or flashes of unstyled content.
+
+### Sites with shared chrome
+
+A `Sites` binary mounts several apps together and can wrap their pages with `Sites::chrome`. Give the chrome app its own stylesheet with prefixed tokens and resets on its own classes, and leave `@kit` out of its `sources` so it does not emit another `reset.css`, `tokens.css` or `base.css`. `Sites::chrome` puts a `<link>` to that cached stylesheet in each mounted page's head without overwriting the site's tokens or base styles.
+
+### CMS and untrusted themes
+
+`Theme::read` and `Theme::over` build a standalone stylesheet in `Theme.css`, placing `tokens.json` in `@layer brand` between `base` and `component`. Serve that sheet at a route, pass its URL to `Document.sheet`, and list its path prefix under `styles` in `surface.json` so the page's content security policy allows it. For a tenant with multiple templates, `Theme::pages` and `ThemePages::over` compile all of them together and bundle one stylesheet (`ThemePages::css()`) shared across every page. `Theme::markup` checks and compiles a template without bundling CSS, for previews that reuse the host page's stylesheet. When an editor previews untrusted theme CSS, render the preview inside an `<iframe>` whose document sets `allow_embedding: true` (with `allow_frames: true` on the editor page) so the theme's styles stay isolated from the editor.
 
 ## Layout
 
@@ -63,6 +79,9 @@ A theme is a folder of views, styles and tokens that no build of the app has see
 - `theme.json` says which version of the view language it is written in. A program refuses one that is newer than it reads.
 - `schema.json` says what a page is given. `plant.schema.json` does so for the page `plant` alone.
 - `tokens.json` sets the kit's tokens. A theme names its own `brand-…`.
-- It cannot bring a script.
+- A theme's files (names and contents together) cannot exceed 256 KiB.
+- A theme cannot bring a script (`.ts`, `.js`, `.mjs`, `.cjs`, `.mts` or `.cts`).
+- A theme cannot bring layered stylesheets (`reset.css`, `tokens.css`, `base.css` or `faces.css`).
+- A theme's stylesheets cannot fetch external resources: `@import`, `@font-face`, `url(`, `image-set(` and `src(` are refused, including comment-split and backslash- or hex-escaped forms.
 
 `cargo surface theme themes/garden plant` checks how the theme in that folder draws the page `plant`. `cargo surface themes themes plant` checks every theme in a folder.
