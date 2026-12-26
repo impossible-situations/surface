@@ -43,15 +43,48 @@ fn times(dirs: &[PathBuf], ends: &[&str]) -> Times {
   }
   out
 }
-fn rust() -> Times {
-  let mut out = Times::new();
-  let made = std::env::current_exe().ok().and_then(|p| std::fs::read_to_string(p.with_added_extension("d")).ok()).unwrap_or_default();
-  for f in made.replace("\\ ", "\0").split_whitespace().skip(1).filter(|f| !f.ends_with(':')).map(|f| PathBuf::from(f.replace('\0', " "))) {
-    if let Ok(t) = f.metadata().and_then(|m| m.modified()) {
-      out.insert(f, t);
-    }
+struct Deps {
+  file: Option<PathBuf>,
+  at: Option<SystemTime>,
+  paths: Vec<PathBuf>,
+}
+impl Deps {
+  fn new() -> Deps {
+    Self::from(std::env::current_exe().ok().map(|p| p.with_added_extension("d")))
   }
-  out
+  fn from(file: Option<PathBuf>) -> Deps {
+    Deps { file, at: None, paths: vec![] }
+  }
+  fn times(&mut self) -> Times {
+    let mtime = self.file.as_ref().and_then(|p| p.metadata().and_then(|m| m.modified()).ok());
+    if mtime != self.at {
+      self.at = mtime;
+      let mut paths: Vec<PathBuf> = self
+        .file
+        .as_ref()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|made| {
+          made
+            .replace("\\ ", "\0")
+            .split_whitespace()
+            .skip(1)
+            .filter(|f| !f.ends_with(':'))
+            .map(|f| PathBuf::from(f.replace('\0', " ")))
+            .collect()
+        })
+        .unwrap_or_default();
+      paths.sort();
+      paths.dedup();
+      self.paths = paths;
+    }
+    let mut out = Times::new();
+    for f in &self.paths {
+      if let Ok(t) = f.metadata().and_then(|m| m.modified()) {
+        out.insert(f.clone(), t);
+      }
+    }
+    out
+  }
 }
 
 fn attempt(name: &str, among: bool, pages: &[Page], p: &Places, forms: Option<ReadForms>) -> Result<Now, String> {
@@ -82,14 +115,15 @@ pub(crate) fn run(settings: Settings, pages: Vec<Page>, mut p: Places) -> Result
   p.build.push("dev");
   let watched = watched_dirs(&p)?;
   let views = move || times(&watched, &[".html", ".md", ".css", ".ts", ".svg", ".woff2", ".json"]);
-  let (code, mut seen, name, among) = (rust(), views(), settings.named(), settings.among);
+  let mut deps = Deps::new();
+  let (code, mut seen, name, among) = (deps.times(), views(), settings.named(), settings.among);
   let first = loop {
     match attempt(&name, among, &pages, &p, settings.forms) {
       Ok(b) => break b,
       Err(e) => eprintln!("{e}\nwaiting for a change"),
     }
     while views() == seen {
-      restart(&code);
+      restart(&mut deps, &code);
       sleep(Duration::from_millis(150))
     }
     seen = views();
@@ -105,7 +139,7 @@ pub(crate) fn run(settings: Settings, pages: Vec<Page>, mut p: Places) -> Result
       if live.is_stopped() {
         return;
       }
-      restart(&code);
+      restart(&mut deps, &code);
       let next = views();
       if next == seen {
         continue;
@@ -141,9 +175,48 @@ pub(crate) fn run(settings: Settings, pages: Vec<Page>, mut p: Places) -> Result
   Ok(s)
 }
 
-fn restart(code: &Times) {
-  if rust() != *code {
+fn restart(deps: &mut Deps, code: &Times) {
+  if deps.times() != *code {
     println!("Rust changed, compiling");
     std::process::exit(75)
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn deps_caches_parsed_paths_and_reloads_when_depfile_changes() {
+    let dir = std::env::temp_dir().join(format!("surface-dev-deps-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let a = dir.join("a.rs");
+    let b = dir.join("b.rs");
+    let dep = dir.join("app.d");
+    std::fs::write(&a, "fn a() {}").unwrap();
+    std::fs::write(&b, "fn b() {}").unwrap();
+    std::fs::write(&dep, format!("app: {} {}\n", a.display(), a.display())).unwrap();
+
+    let mut deps = Deps::from(Some(dep.clone()));
+    let first = deps.times();
+    assert_eq!(deps.paths, vec![a.clone()]);
+    assert_eq!(first.len(), 1);
+    assert!(first.contains_key(&a));
+
+    let cached_at = deps.at;
+    let second = deps.times();
+    assert_eq!(second, first);
+    assert_eq!(deps.at, cached_at);
+
+    std::fs::File::options().write(true).open(&dep).unwrap().set_modified(SystemTime::now() + Duration::from_secs(2)).unwrap();
+    std::fs::write(&dep, format!("app: {} {}\n", a.display(), b.display())).unwrap();
+    std::fs::File::options().write(true).open(&dep).unwrap().set_modified(SystemTime::now() + Duration::from_secs(5)).unwrap();
+    let third = deps.times();
+    assert_eq!(deps.paths, vec![a.clone(), b.clone()]);
+    assert_eq!(third.len(), 2);
+    assert!(third.contains_key(&b));
+
+    let _ = std::fs::remove_dir_all(&dir);
   }
 }

@@ -44,6 +44,13 @@ pub(crate) fn brotli(bytes: &[u8]) -> Vec<u8> {
   out
 }
 fn each<T: Sync, R: Send>(all: &[T], make: impl Fn(&T) -> R + Sync) -> Vec<R> {
+  if all.is_empty() {
+    return vec![];
+  }
+  let workers = all.len().min(std::thread::available_parallelism().map_or(4, |n| n.get()));
+  if workers == 1 {
+    return all.iter().map(make).collect();
+  }
   let next = AtomicUsize::new(0);
   let work = || {
     std::iter::from_fn(|| {
@@ -53,7 +60,7 @@ fn each<T: Sync, R: Send>(all: &[T], make: impl Fn(&T) -> R + Sync) -> Vec<R> {
     .collect::<Vec<_>>()
   };
   let mut out: Vec<(usize, R)> = std::thread::scope(|s| {
-    (0..std::thread::available_parallelism().map_or(4, |n| n.get()))
+    (0..workers)
       .map(|_| s.spawn(work))
       .collect::<Vec<_>>()
       .into_iter()
