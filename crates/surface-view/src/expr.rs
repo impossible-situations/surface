@@ -20,12 +20,17 @@ pub use types::Env;
 pub(crate) use types::on_the_server;
 
 use crate::{
-  Moment, Ty,
+  Data, Datum, Moment, Ty,
+  data::NULL,
   reader::{Look, Reader},
-  render::{esc, esc_tail},
+  render::{Resolved, esc, esc_tail},
 };
 use serde_json::Value;
-use std::{borrow::Cow, collections::HashMap, fmt::Write as _};
+use std::{
+  borrow::Cow,
+  collections::HashMap,
+  fmt::{self, Write as _},
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BinOp {
@@ -157,77 +162,157 @@ impl Expr {
 }
 
 pub struct Vars<'a> {
-  pub names: Vec<(&'a str, &'a Value)>,
+  pub root: &'a dyn Data,
+  pub locals: Vec<(&'a str, &'a dyn Data)>,
   pub reader: &'a Reader,
   pub(crate) known: Option<&'a HashMap<&'a str, Value>>,
 }
 impl<'a> Vars<'a> {
-  pub(crate) fn lookup(&self, name: &str) -> &'a Value {
-    self.names.iter().rev().find(|x| x.0 == name).map_or(&NONE, |x| x.1)
+  pub(crate) fn find(&self, name: &str) -> Option<&'a dyn Data> {
+    self.locals.iter().rev().find(|x| x.0 == name).map(|x| x.1).or_else(|| self.root.field(name))
   }
-  pub(crate) fn resolve(&self, x: &'a Value) -> &'a Value {
+  pub(crate) fn lookup(&self, name: &str) -> &'a dyn Data {
+    self.find(name).unwrap_or(&NULL)
+  }
+  pub(crate) fn has(&self, name: &str) -> bool {
+    self.find(name).is_some()
+  }
+  pub(crate) fn resolve(&self, x: &'a dyn Data) -> &'a dyn Data {
     if let Some(known) = self.known
-      && let Some(n) = crate::kept::name(x)
+      && let Datum::Later(n) = x.datum()
     {
-      known.get(n).unwrap_or(&NONE)
+      known.get(n).map_or(&NULL as &dyn Data, |v| v as &dyn Data)
     } else {
       x
     }
   }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub enum V<'a> {
-  Held(&'a Value),
+  Held(&'a dyn Data),
   Text(Cow<'a, str>),
   Int(i64),
   Bool(bool),
 }
-static NONE: Value = Value::Null;
+impl fmt::Debug for V<'_> {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match self {
+      V::Held(d) => f.debug_tuple("Held").field(&d.datum()).finish(),
+      V::Text(s) => f.debug_tuple("Text").field(s).finish(),
+      V::Int(n) => f.debug_tuple("Int").field(n).finish(),
+      V::Bool(b) => f.debug_tuple("Bool").field(b).finish(),
+    }
+  }
+}
+
+pub(crate) fn same_data(a: &dyn Data, b: &dyn Data) -> bool {
+  match (a.datum(), b.datum()) {
+    (Datum::Null, Datum::Null) => true,
+    (Datum::Bool(x), Datum::Bool(y)) => x == y,
+    (Datum::Int(x), Datum::Int(y)) => x == y,
+    (Datum::Uint(x), Datum::Uint(y)) => x == y,
+    (Datum::Int(x), Datum::Uint(y)) => u64::try_from(x).ok() == Some(y),
+    (Datum::Uint(x), Datum::Int(y)) => Some(x) == u64::try_from(y).ok(),
+    (Datum::Float(x), Datum::Float(y)) => x == y,
+    (Datum::Str(x), Datum::Str(y)) => x == y,
+    (Datum::Later(x), Datum::Later(y)) => x == y,
+    (Datum::List, Datum::List) => {
+      let len = a.len();
+      len == b.len() && (0..len).all(|i| matches!((a.index(i), b.index(i)), (Some(x), Some(y)) if same_data(x, y)))
+    }
+    (Datum::Map, Datum::Map) => {
+      if a.len() != b.len() {
+        return false;
+      }
+      let mut ok = true;
+      a.each_field(&mut |k, v| {
+        if b.field(k).is_some_and(|y| same_data(v, y)) {
+          true
+        } else {
+          ok = false;
+          false
+        }
+      });
+      ok
+    }
+    _ => false,
+  }
+}
 
 impl<'a> V<'a> {
+  pub fn whole(&self) -> Option<i128> {
+    match self {
+      V::Int(i) => Some((*i).into()),
+      V::Held(x) => match x.datum() {
+        Datum::Int(i) => Some(i.into()),
+        Datum::Uint(u) => Some(u.into()),
+        _ => None,
+      },
+      _ => None,
+    }
+  }
   pub fn yes(&self) -> bool {
-    matches!(self, V::Bool(true) | V::Held(Value::Bool(true)))
+    match self {
+      V::Bool(true) => true,
+      V::Held(x) => matches!(x.datum(), Datum::Bool(true)),
+      _ => false,
+    }
   }
   pub fn flag(&self) -> Option<bool> {
     match self {
-      V::Bool(b) | V::Held(Value::Bool(b)) => Some(*b),
+      V::Bool(b) => Some(*b),
+      V::Held(x) => match x.datum() {
+        Datum::Bool(b) => Some(b),
+        _ => None,
+      },
       _ => None,
     }
   }
   fn int(&self) -> Option<i64> {
     match self {
       V::Int(n) => Some(*n),
-      V::Held(x) => x.as_i64(),
+      V::Held(x) => match x.datum() {
+        Datum::Int(n) => Some(n),
+        Datum::Uint(n) => i64::try_from(n).ok(),
+        _ => None,
+      },
       _ => None,
     }
   }
-  pub fn held(&self) -> &'a Value {
-    if let V::Held(x) = self { x } else { &NONE }
-  }
-  pub fn list(&self) -> &'a [Value] {
-    self.held().as_array().map_or(&[], |l| l)
+  pub fn held(&self) -> &'a dyn Data {
+    if let V::Held(x) = self { *x } else { &NULL }
   }
   pub fn text(self) -> Cow<'a, str> {
     match self {
       V::Text(s) => s,
-      V::Held(Value::String(s)) => Cow::Borrowed(s),
-      V::Held(Value::Null) => "".into(),
-      V::Held(x) => x.to_string().into(),
       V::Int(n) => n.to_string().into(),
       V::Bool(b) => (if b { "true" } else { "false" }).into(),
+      V::Held(x) => match x.datum() {
+        Datum::Str(s) => Cow::Borrowed(s),
+        Datum::Null => Cow::Borrowed(""),
+        Datum::Int(n) => n.to_string().into(),
+        Datum::Uint(n) => n.to_string().into(),
+        Datum::Bool(b) => Cow::Borrowed(if b { "true" } else { "false" }),
+        Datum::Float(_) | Datum::List | Datum::Map | Datum::Later(_) => {
+          serde_json::to_string(&Resolved(x, None)).unwrap_or_default().into()
+        }
+      },
     }
   }
   fn str(&self) -> Option<&str> {
     match self {
       V::Text(s) => Some(s),
-      V::Held(x) => x.as_str(),
+      V::Held(x) => match x.datum() {
+        Datum::Str(s) => Some(s),
+        _ => None,
+      },
       _ => None,
     }
   }
   fn same(&self, o: &V<'_>) -> bool {
     match (self, o) {
-      (V::Held(a), V::Held(b)) => a == b,
+      (V::Held(a), V::Held(b)) => same_data(*a, *b),
       _ => match (self.str(), o.str()) {
         (Some(a), Some(b)) => a == b,
         (None, None) => match (self.int(), o.int()) {
@@ -250,7 +335,7 @@ pub fn eval<'a>(e: &'a Expr, v: &Vars<'a>) -> V<'a> {
     Expr::Path(p) => {
       let mut x = v.resolve(v.lookup(&p[0]));
       for f in &p[1..] {
-        x = v.resolve(&x[f.as_str()]);
+        x = v.resolve(x.field(f).unwrap_or(&NULL));
       }
       V::Held(x)
     }
@@ -291,22 +376,47 @@ pub fn eval<'a>(e: &'a Expr, v: &Vars<'a>) -> V<'a> {
     Expr::Call(x, m, a) => {
       let x = eval(x, v);
       match m.as_str() {
-        "len" => V::Int(x.list().len() as i64),
+        "len" => {
+          let d = x.held();
+          V::Int(if matches!(d.datum(), Datum::List) { d.len() as i64 } else { 0 })
+        }
         "is_empty" => V::Bool(match &x {
-          V::Held(Value::Array(l)) => l.is_empty(),
-          V::Held(Value::Object(m)) => m.is_empty(),
+          V::Held(d) => match d.datum() {
+            Datum::List | Datum::Map => d.len() == 0,
+            Datum::Str(s) => s.is_empty(),
+            Datum::Later(_) => false,
+            _ => true,
+          },
           x => x.str().unwrap_or("").is_empty(),
         }),
         "count" => said(v.reader.count(x.int().unwrap_or(0), &eval(&a[0], v).text(), &eval(&a[1], v).text())),
-        "at" => V::Text(v.resolve(&x.held()[&*eval(&a[0], v).text()]).as_str().unwrap_or("").into()),
+        "at" => {
+          let key = eval(&a[0], v).text();
+          let found = v.resolve(x.held().field(&key).unwrap_or(&NULL));
+          match found.datum() {
+            Datum::Str(s) => V::Text(Cow::Borrowed(s)),
+            _ => V::Text(Cow::Borrowed("")),
+          }
+        }
         "above" => {
           let (x, y) = (x.held(), eval(&a[0], v).held());
-          V::Bool(
-            v.resolve(&x["currency"]) == v.resolve(&y["currency"]) && v.resolve(&x["minor"]).as_i64() > v.resolve(&y["minor"]).as_i64(),
-          )
+          let cx = v.resolve(x.field("currency").unwrap_or(&NULL));
+          let cy = v.resolve(y.field("currency").unwrap_or(&NULL));
+          let mx = match v.resolve(x.field("minor").unwrap_or(&NULL)).datum() {
+            Datum::Int(n) => Some(n),
+            _ => None,
+          };
+          let my = match v.resolve(y.field("minor").unwrap_or(&NULL)).datum() {
+            Datum::Int(n) => Some(n),
+            _ => None,
+          };
+          V::Bool(same_data(cx, cy) && mx > my)
         }
         "trim" => match x {
-          V::Held(Value::String(s)) => V::Text(Cow::Borrowed(s.trim_ascii())),
+          V::Held(d) => match d.datum() {
+            Datum::Str(s) => V::Text(Cow::Borrowed(s.trim_ascii())),
+            _ => V::Text(Cow::Borrowed("")),
+          },
           V::Text(Cow::Borrowed(s)) => V::Text(Cow::Borrowed(s.trim_ascii())),
           V::Text(Cow::Owned(s)) => {
             let t = s.trim_ascii();
@@ -316,9 +426,13 @@ pub fn eval<'a>(e: &'a Expr, v: &Vars<'a>) -> V<'a> {
         },
         "contains" => {
           let y = eval(&a[0], v);
-          V::Bool(x.list().iter().any(|i| V::Held(v.resolve(i)).same(&y)))
+          let list = x.held();
+          V::Bool(
+            matches!(list.datum(), Datum::List)
+              && (0..list.len()).any(|i| list.index(i).is_some_and(|item| V::Held(v.resolve(item)).same(&y))),
+          )
         }
-        m => Look::named(m).map_or(V::Held(&NONE), |look| said(v.reader.moment(Moment(x.int().unwrap_or(0)), look))),
+        m => Look::named(m).map_or(V::Held(&NULL), |look| said(v.reader.moment(Moment(x.int().unwrap_or(0)), look))),
       }
     }
     Expr::Concat(p) => {
@@ -337,7 +451,9 @@ pub fn eval<'a>(e: &'a Expr, v: &Vars<'a>) -> V<'a> {
         Form::Money => {
           let m = x.held();
           let mut o = String::new();
-          if let (Some(minor), Some(c)) = (v.resolve(&m["minor"]).as_i64(), v.resolve(&m["currency"]).as_str()) {
+          if let (Datum::Int(minor), Datum::Str(c)) =
+            (v.resolve(m.field("minor").unwrap_or(&NULL)).datum(), v.resolve(m.field("currency").unwrap_or(&NULL)).datum())
+          {
             v.reader.write_money(minor, c, &mut o);
           }
           said(o)
@@ -365,29 +481,35 @@ fn write_val(x: V<'_>, o: &mut String, html: bool) {
         o.push_str(&s);
       }
     }
-    V::Held(Value::String(s)) => {
-      if html {
-        esc(s, o);
-      } else {
-        o.push_str(s);
-      }
-    }
-    V::Held(Value::Null) => {}
-    V::Held(Value::Number(n)) => {
-      let _ = write!(o, "{n}");
-    }
-    V::Held(&Value::Bool(b)) | V::Bool(b) => o.push_str(if b { "true" } else { "false" }),
+    V::Bool(b) => o.push_str(if b { "true" } else { "false" }),
     V::Int(n) => {
       let _ = write!(o, "{n}");
     }
-    V::Held(other) => {
-      let s = other.to_string();
-      if html {
-        esc(&s, o);
-      } else {
-        o.push_str(&s);
+    V::Held(d) => match d.datum() {
+      Datum::Str(s) => {
+        if html {
+          esc(s, o);
+        } else {
+          o.push_str(s);
+        }
       }
-    }
+      Datum::Null => {}
+      Datum::Int(n) => {
+        let _ = write!(o, "{n}");
+      }
+      Datum::Uint(n) => {
+        let _ = write!(o, "{n}");
+      }
+      Datum::Bool(b) => o.push_str(if b { "true" } else { "false" }),
+      Datum::Float(_) | Datum::List | Datum::Map | Datum::Later(_) => {
+        let s = serde_json::to_string(&Resolved(d, None)).unwrap_or_default();
+        if html {
+          esc(&s, o);
+        } else {
+          o.push_str(&s);
+        }
+      }
+    },
   }
 }
 
@@ -426,7 +548,9 @@ pub(crate) fn write_expr(e: &Expr, v: &Vars<'_>, o: &mut String, html: bool) {
       Form::Money => {
         let x = eval(x, v);
         let m = x.held();
-        if let (Some(minor), Some(c)) = (v.resolve(&m["minor"]).as_i64(), v.resolve(&m["currency"]).as_str()) {
+        if let (Datum::Int(minor), Datum::Str(c)) =
+          (v.resolve(m.field("minor").unwrap_or(&NULL)).datum(), v.resolve(m.field("currency").unwrap_or(&NULL)).datum())
+        {
           let start = o.len();
           v.reader.write_money(minor, c, o);
           if html {
@@ -436,16 +560,24 @@ pub(crate) fn write_expr(e: &Expr, v: &Vars<'_>, o: &mut String, html: bool) {
       }
       Form::Encoded => match eval(x, v) {
         V::Text(s) => write_encoded(&s, o),
-        V::Held(Value::String(s)) => write_encoded(s, o),
-        V::Held(Value::Null) => {}
         V::Int(n) => {
           let _ = write!(o, "{n}");
         }
-        V::Held(Value::Number(n)) if n.as_i64().is_some() => {
-          let _ = write!(o, "{n}");
-        }
-        V::Bool(b) | V::Held(&Value::Bool(b)) => o.push_str(if b { "true" } else { "false" }),
-        other => write_encoded(&other.text(), o),
+        V::Bool(b) => o.push_str(if b { "true" } else { "false" }),
+        V::Held(d) => match d.datum() {
+          Datum::Str(s) => write_encoded(s, o),
+          Datum::Null => {}
+          Datum::Int(n) => {
+            let _ = write!(o, "{n}");
+          }
+          Datum::Uint(n) => {
+            let _ = write!(o, "{n}");
+          }
+          Datum::Bool(b) => o.push_str(if b { "true" } else { "false" }),
+          Datum::Float(_) | Datum::List | Datum::Map | Datum::Later(_) => {
+            write_encoded(&serde_json::to_string(&Resolved(d, None)).unwrap_or_default(), o);
+          }
+        },
       },
       Form::Link | Form::Srcset => {
         let start = o.len();

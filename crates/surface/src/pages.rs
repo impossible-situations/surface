@@ -30,7 +30,7 @@ impl Page {
   label = "not in the app's `views!`",
   note = "add it there with its view's name, as in `{Self} => \"name\"`"
 )]
-pub trait ViewModel: Model + serde::Serialize {
+pub trait ViewModel: Model + surface_view::Data + serde::Serialize {
   const VIEW: &'static str;
 }
 

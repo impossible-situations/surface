@@ -1,5 +1,5 @@
 use crate::{
-  View,
+  Data, Datum, View,
   expr::{Expr, V, Vars, eval, write_expr},
   ir::{Ir, Kind, Plan, Tag, VOID},
   kept::{self, Piece},
@@ -29,6 +29,7 @@ pub(crate) struct Out<'p> {
   pub(crate) left: u64,
   pub(crate) spent: usize,
   pub(crate) kept: Option<Vec<Piece>>,
+  pub(crate) in_row: bool,
 }
 type R = Result<(), Stopped>;
 
@@ -96,14 +97,11 @@ fn put(n: &str, e: &Expr, v: &Vars<'_>, o: &mut String) {
     Some(b) if word_bool(n) => attr(n, if b { "true" } else { "false" }, o),
     Some(false) => {}
     Some(true) => attr(n, "", o),
-    None => match x {
-      V::Int(i) => {
+    None => match x.whole() {
+      Some(i) => {
         let _ = write!(o, " {n}=\"{i}\"");
       }
-      V::Held(Value::Number(i)) => {
-        let _ = write!(o, " {n}=\"{i}\"");
-      }
-      _ => {
+      None => {
         let s = x.text();
         if !s.is_empty() || n.starts_with("data-") || matches!(n, "value" | "alt") {
           attr(n, &s, o)
@@ -165,51 +163,77 @@ impl io::Write for JsonScript<'_> {
   }
 }
 
-struct Resolved<'a>(&'a Value, Option<&'a HashMap<&'a str, Value>>);
+pub(crate) struct Resolved<'a>(pub(crate) &'a dyn Data, pub(crate) Option<&'a HashMap<&'a str, Value>>);
 impl serde::Serialize for Resolved<'_> {
   fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-    let Some(known) = self.1 else { return self.0.serialize(s) };
-    if let Some(n) = kept::name(self.0) {
-      return known.get(n).unwrap_or(&Value::Null).serialize(s);
-    }
-    match self.0 {
-      Value::Array(l) => {
+    match self.0.datum() {
+      Datum::Null => s.serialize_unit(),
+      Datum::Bool(b) => s.serialize_bool(b),
+      Datum::Int(n) => s.serialize_i64(n),
+      Datum::Uint(n) => s.serialize_u64(n),
+      Datum::Float(f) => s.serialize_f64(f),
+      Datum::Str(t) => s.serialize_str(t),
+      Datum::Later(n) => {
+        if let Some(known) = self.1 {
+          known.get(n).unwrap_or(&Value::Null).serialize(s)
+        } else {
+          use serde::ser::SerializeMap;
+          let mut map = s.serialize_map(Some(1))?;
+          map.serialize_entry(kept::LATER, n)?;
+          map.end()
+        }
+      }
+      Datum::List => {
         use serde::ser::SerializeSeq;
-        let mut seq = s.serialize_seq(Some(l.len()))?;
-        for x in l {
-          seq.serialize_element(&Resolved(x, self.1))?;
+        let len = self.0.len();
+        let mut seq = s.serialize_seq(Some(len))?;
+        for i in 0..len {
+          if let Some(x) = self.0.index(i) {
+            seq.serialize_element(&Resolved(x, self.1))?;
+          }
         }
         seq.end()
       }
-      Value::Object(m) => {
+      Datum::Map => {
         use serde::ser::SerializeMap;
-        let mut map = s.serialize_map(Some(m.len()))?;
-        for (k, v) in m {
-          map.serialize_entry(k, &Resolved(v, self.1))?;
+        let mut map = s.serialize_map(Some(self.0.len()))?;
+        let mut err = None;
+        self.0.each_field(&mut |k, v| {
+          if let Err(e) = map.serialize_entry(k, &Resolved(v, self.1)) {
+            err = Some(e);
+            false
+          } else {
+            true
+          }
+        });
+        if let Some(e) = err {
+          return Err(e);
         }
         map.end()
       }
-      v => v.serialize(s),
     }
   }
 }
 
-pub fn render(p: &Plan, model: &Value, reader: &Reader) -> String {
-  within(p, model, reader, u64::MAX).unwrap_or_default()
+pub fn render(p: &Plan, model: &(impl Data + ?Sized), reader: &Reader) -> String {
+  within_dyn(p, &model, reader, u64::MAX).unwrap_or_default()
 }
 
-pub fn draw(p: &Plan, model: &Value, reader: &Reader) -> View {
+pub fn draw(p: &Plan, model: &(impl Data + ?Sized), reader: &Reader) -> View {
   View(render(p, model, reader))
 }
 
-pub fn within(p: &Plan, model: &Value, reader: &Reader, work: u64) -> Result<String, Stopped> {
-  let mut v = Vars { names: model.as_object().into_iter().flatten().map(|(k, v)| (k.as_str(), v)).collect(), reader, known: None };
-  let mut out = Out { markdown: p.markdown, name: &p.name, o: String::with_capacity(cap(&p.ir)), left: work, spent: 0, kept: None };
+pub fn within(p: &Plan, model: &(impl Data + ?Sized), reader: &Reader, work: u64) -> Result<String, Stopped> {
+  within_dyn(p, &model, reader, work)
+}
+
+fn within_dyn(p: &Plan, model: &dyn Data, reader: &Reader, work: u64) -> Result<String, Stopped> {
+  let mut v = Vars { root: model, locals: Vec::new(), reader, known: None };
+  let mut out =
+    Out { markdown: p.markdown, name: &p.name, o: String::with_capacity(cap(&p.ir)), left: work, spent: 0, kept: None, in_row: false };
   out.all(&p.ir, &mut v, false)?;
   Ok(out.o)
 }
-
-const ROW: &str = "#row";
 
 impl Out<'_> {
   #[inline]
@@ -247,12 +271,16 @@ impl Out<'_> {
           return Ok(());
         }
         let Some((n, e)) = each else { return self.all(kids, v, blank) };
-        let at = v.names.len();
-        for x in eval(e, v).list() {
-          v.names.push((n.as_str(), v.resolve(x)));
-          self.spend()?;
-          self.all(kids, v, blank)?;
-          v.names.truncate(at)
+        let at = v.locals.len();
+        let list = eval(e, v).held();
+        if matches!(list.datum(), Datum::List) {
+          for i in 0..list.len() {
+            let Some(x) = list.index(i) else { continue };
+            v.locals.push((n.as_str(), v.resolve(x)));
+            self.spend()?;
+            self.all(kids, v, blank)?;
+            v.locals.truncate(at);
+          }
         }
       }
     }
@@ -260,7 +288,7 @@ impl Out<'_> {
   }
   fn mark<'a>(&mut self, t: &'a Tag, id: usize, v: &mut Vars<'a>, blank: bool) -> R {
     let _ = write!(self.o, "<template data-l=\"{id}\">");
-    if blank || !v.names.iter().any(|x| x.0 == ROW) {
+    if blank || !self.in_row {
       self.body(t, v, true)?
     }
     self.o.push_str("</template>");
@@ -285,16 +313,25 @@ impl Out<'_> {
         return Ok(());
       }
     }
-    let at = v.names.len();
-    for x in eval(e, v).list() {
-      v.names.push((n.as_str(), v.resolve(x)));
-      if id.is_some() {
-        v.names.push((ROW, &Value::Null))
-      }
-      self.spend()?;
-      self.body(t, v, blank)?;
-      v.names.truncate(at);
+    let at = v.locals.len();
+    let was_in_row = self.in_row;
+    if id.is_some() {
+      self.in_row = true;
     }
+    let list = eval(e, v).held();
+    if matches!(list.datum(), Datum::List) {
+      for i in 0..list.len() {
+        let Some(x) = list.index(i) else { continue };
+        v.locals.push((n.as_str(), v.resolve(x)));
+        let res = self.spend().and_then(|()| self.body(t, v, blank));
+        v.locals.truncate(at);
+        if res.is_err() {
+          self.in_row = was_in_row;
+          return res;
+        }
+      }
+    }
+    self.in_row = was_in_row;
     Ok(())
   }
   fn body<'a>(&mut self, t: &'a Tag, v: &mut Vars<'a>, blank: bool) -> R {
@@ -343,19 +380,16 @@ impl Out<'_> {
     let mut area = None;
     if let Some((e, k, live)) = &t.bind
       && !(*live && blank)
-      && v.names.iter().any(|x| matches!(e, Expr::Path(p) if p[0] == x.0))
+      && matches!(e, Expr::Path(p) if v.has(&p[0]))
     {
       let x = eval(e, v);
       match k {
         Kind::Text | Kind::Int if t.tag == "textarea" => area = Some(x.text()),
-        Kind::Text | Kind::Int => match x {
-          V::Int(i) => {
+        Kind::Text | Kind::Int => match x.whole() {
+          Some(i) => {
             let _ = write!(o, " value=\"{i}\"");
           }
-          V::Held(Value::Number(i)) => {
-            let _ = write!(o, " value=\"{i}\"");
-          }
-          _ => attr("value", &x.text(), o),
+          None => attr("value", &x.text(), o),
         },
         Kind::Check => {
           if x.yes() {
@@ -364,7 +398,10 @@ impl Out<'_> {
         }
         Kind::Member => {
           let own = own();
-          if x.list().iter().any(|i| V::Held(v.resolve(i)).text() == own) {
+          let list = x.held();
+          if matches!(list.datum(), Datum::List)
+            && (0..list.len()).any(|i| list.index(i).is_some_and(|item| V::Held(v.resolve(item)).text() == own))
+          {
             attr("checked", "", o)
           }
         }

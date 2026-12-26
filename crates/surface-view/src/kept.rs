@@ -1,4 +1,6 @@
 use crate::{
+  Data, Datum,
+  data::{NULL, to_value},
   expr::{Expr, Form, Vars},
   ir::{Ir, Plan},
   reader::{Look, Reader},
@@ -40,19 +42,19 @@ fn timed(e: &Expr) -> bool {
     _ => false,
   })
 }
-fn walk<'v>(p: &[String], v: &Vars<'v>) -> (Option<&'v Value>, usize) {
-  let Some(mut x) = v.names.iter().rev().find(|x| x.0 == p[0]).map(|x| x.1) else { return (None, 0) };
+fn walk<'v>(p: &[String], v: &Vars<'v>) -> (Option<&'v dyn Data>, usize) {
+  let Some(mut x) = v.find(&p[0]) else { return (None, 0) };
   for (i, f) in p[1..].iter().enumerate() {
-    if name(x).is_some() {
+    if matches!(x.datum(), Datum::Later(_)) {
       return (Some(x), i + 1);
     }
-    x = &x[f.as_str()]
+    x = x.field(f).unwrap_or(&NULL);
   }
   (Some(x), p.len())
 }
 pub(crate) fn later(e: &Expr, v: &Vars<'_>) -> bool {
   let mut waits = timed(e);
-  paths(e, &mut |p| waits |= walk(p, v).0.is_some_and(|x| name(x).is_some()));
+  paths(e, &mut |p| waits |= walk(p, v).0.is_some_and(|x| matches!(x.datum(), Datum::Later(_))));
   waits
 }
 pub(crate) fn waits(n: &Ir, v: &Vars<'_>) -> bool {
@@ -70,17 +72,28 @@ pub(crate) fn waits(n: &Ir, v: &Vars<'_>) -> bool {
         .any(|e| later(e, v))
         || (t.bind.as_ref().is_some_and(|b| matches!(b.1, crate::ir::Kind::Member | crate::ir::Kind::Choice | crate::ir::Kind::Pick))
           && t.attrs.iter().any(|a| a.0 == "value" && later(&a.1, v)))
-        || t.root.as_ref().is_some_and(|r| r.iter().any(|n| v.names.iter().any(|x| x.0 == n && holds(x.1))))
+        || t.root.as_ref().is_some_and(|r| r.iter().any(|n| v.find(n).is_some_and(holds)))
     }
   }
 }
-fn holds(v: &Value) -> bool {
-  name(v).is_some()
-    || match v {
-      Value::Array(l) => l.iter().any(holds),
-      Value::Object(o) => o.values().any(holds),
-      _ => false,
+fn holds(v: &dyn Data) -> bool {
+  match v.datum() {
+    Datum::Later(_) => true,
+    Datum::List => (0..v.len()).any(|i| v.index(i).is_some_and(holds)),
+    Datum::Map => {
+      let mut found = false;
+      v.each_field(&mut |_, x| {
+        if holds(x) {
+          found = true;
+          false
+        } else {
+          true
+        }
+      });
+      found
     }
+    _ => false,
+  }
 }
 
 fn needs<'e>(n: &'e Ir, bound: &mut Vec<&'e str>, out: &mut dyn FnMut(&'e [String])) {
@@ -141,13 +154,17 @@ pub(crate) fn set_aside(pieces: &mut Vec<Piece>, o: &mut String, n: &Ir, v: &Var
       let Value::Object(o) = next else { return };
       at = o;
     }
-    at.insert(p[steps - 1].clone(), x.clone());
+    at.insert(p[steps - 1].clone(), to_value(x));
   });
   pieces.push(Piece::Wait(Box::new(n.clone()), scope, blank));
 }
 
-pub fn keep(p: &Plan, model: &Value, reader: &Reader, work: u64) -> Result<Kept, Stopped> {
-  let mut v = Vars { names: model.as_object().into_iter().flatten().map(|(k, v)| (k.as_str(), v)).collect(), reader, known: None };
+pub fn keep(p: &Plan, model: &(impl Data + ?Sized), reader: &Reader, work: u64) -> Result<Kept, Stopped> {
+  keep_dyn(p, &model, reader, work)
+}
+
+fn keep_dyn(p: &Plan, model: &dyn Data, reader: &Reader, work: u64) -> Result<Kept, Stopped> {
+  let mut v = Vars { root: model, locals: Vec::new(), reader, known: None };
   let mut out = Out {
     markdown: p.markdown,
     name: &p.name,
@@ -155,6 +172,7 @@ pub fn keep(p: &Plan, model: &Value, reader: &Reader, work: u64) -> Result<Kept,
     left: work,
     spent: 0,
     kept: Some(vec![]),
+    in_row: false,
   };
   out.all(&p.ir, &mut v, false)?;
   let mut pieces = out.kept.take().unwrap_or_default();
@@ -194,14 +212,15 @@ impl Kept {
       left: work,
       spent: 0,
       kept: None,
+      in_row: false,
     };
-    let mut v = Vars { names: Vec::new(), reader, known: Some(known) };
+    let mut v = Vars { root: &NULL, locals: Vec::new(), reader, known: Some(known) };
     for p in &self.pieces {
       match p {
         Piece::Html(h) => out.o.push_str(h),
         Piece::Wait(n, scope, blank) => {
-          v.names.clear();
-          v.names.extend(scope.iter().map(|(k, v)| (k.as_str(), v)));
+          v.root = scope;
+          v.locals.clear();
           out.all(std::slice::from_ref(n), &mut v, *blank)?;
         }
       }

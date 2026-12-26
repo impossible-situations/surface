@@ -39,7 +39,7 @@ use axum::{
   routing::{Route, get},
 };
 use format::Format;
-use serde::{Serialize, de::DeserializeOwned};
+use serde::de::DeserializeOwned;
 use shown::Shown;
 use std::{
   borrow::Cow,
@@ -53,7 +53,7 @@ use std::{
     atomic::{AtomicBool, Ordering},
   },
 };
-use surface_view::{Model, Moment, Ty, View, form, ir::Plan, reader::Reader, render};
+use surface_view::{Data, Model, Moment, Ty, View, form, ir::Plan, reader::Reader, render};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tower::{Layer, Service, ServiceExt};
@@ -99,8 +99,8 @@ fn plan<'a>(plans: &'a HashMap<String, Plan>, name: &str) -> &'a Plan {
   plans.get(name).unwrap_or_else(|| panic!("add {name} to the app's pages"))
 }
 impl Now {
-  fn view<T: Serialize>(&self, name: &str, model: &T, reader: &Reader) -> View {
-    render::draw(plan(&self.plans, name), &serde_json::to_value(model).unwrap(), reader)
+  fn view<T: Data + ?Sized>(&self, name: &str, model: &T, reader: &Reader) -> View {
+    render::draw(plan(&self.plans, name), model, reader)
   }
 }
 struct Inner {
@@ -347,21 +347,20 @@ impl Surface {
     self.0.now.read().unwrap().clone()
   }
 
-  pub fn view<T: Serialize>(&self, name: &str, model: &T, reader: &Reader) -> View {
+  pub fn view<T: Data + ?Sized>(&self, name: &str, model: &T, reader: &Reader) -> View {
     self.now().view(name, model, reader)
   }
-  pub fn text<T: Serialize>(&self, name: &str, model: &T, reader: &Reader) -> String {
-    render::render(plan(&self.now().texts, name), &serde_json::to_value(model).unwrap(), reader)
+  pub fn text<T: Data + ?Sized>(&self, name: &str, model: &T, reader: &Reader) -> String {
+    render::render(plan(&self.now().texts, name), model, reader)
   }
   pub fn draw<T: ViewModel>(&self, model: &T, reader: &Reader) -> View {
     self.view(T::VIEW, model, reader)
   }
   pub(crate) fn letter_parts<T: ViewModel>(&self, model: &T, reader: &Reader) -> (String, String, Option<String>) {
     let n = self.now();
-    let value = serde_json::to_value(model).unwrap();
-    let body = render::draw(plan(&n.plans, T::VIEW), &value, reader).to_string();
+    let body = render::draw(plan(&n.plans, T::VIEW), model, reader).to_string();
     let css = n.letters.get(T::VIEW).unwrap_or_else(|| panic!("mark {} as a letter in the app's pages", T::VIEW)).clone();
-    let text = n.texts.get(T::VIEW).map(|p| render::render(p, &value, reader));
+    let text = n.texts.get(T::VIEW).map(|p| render::render(p, model, reader));
     (body, css, text)
   }
   pub fn files(&self) -> BTreeMap<String, String> {

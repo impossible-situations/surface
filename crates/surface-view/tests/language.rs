@@ -72,7 +72,7 @@ fn html(src: &str) -> String {
 }
 fn in_two(plan: &Plan, model: &serde_json::Value, reader: &Reader) -> String {
   let fields = model.as_object().unwrap();
-  let named = fields.keys().map(|k| (k.clone(), json!({LATER: k}))).collect::<serde_json::Map<_, _>>().into();
+  let named = fields.keys().map(|k| (k.clone(), json!({LATER: k}))).collect::<serde_json::Map<_, _>>();
   let nobody = Reader::new("en-AU", "UTC", None, Moment(0));
   let kept: Kept = serde_json::from_slice(&serde_json::to_vec(&kept::keep(plan, &named, &nobody, u64::MAX).unwrap()).unwrap()).unwrap();
   assert!(kept.names().iter().all(|n| fields.contains_key(*n)));
