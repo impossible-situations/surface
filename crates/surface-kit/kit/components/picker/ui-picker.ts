@@ -1,3 +1,4 @@
+import { ask } from "@surface/ask";
 import { chips } from "@surface/chips";
 import { island } from "@surface/island";
 import { listbox } from "@surface/listbox";
@@ -18,7 +19,7 @@ island("ui-picker", (host, parts, signal) => {
   const search = async (typed: string, given: AbortSignal) => {
     const to = new URL(from!, location.href);
     to.searchParams.set("q", typed);
-    await (await import("@surface/ask")).ask(to.href, given);
+    await ask(to.href, given);
   };
   let none = false;
   const paint = listbox(

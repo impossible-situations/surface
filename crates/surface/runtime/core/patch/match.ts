@@ -1,7 +1,6 @@
 import { served, views } from "@surface/core";
+import { doc } from "../shared/dom.ts";
 import { drawn, edited, fields, first, redraw, starts, ticks, unsent } from "./fields.ts";
-
-const doc = document;
 
 const attributes = (from: Element, to: Element) => {
   const folds = from.localName === "details";
@@ -25,9 +24,13 @@ export const older = (a: Element, b: Element) =>
   !match.whole && +(a as HTMLElement).dataset.version! < +(b as HTMLElement).dataset.version!;
 
 const fillGaps = (was: Element, to: Element) => {
-  for (const gap of to.querySelectorAll("[data-same]")) {
-    const kept = [...was.querySelectorAll("[id],[data-key]")].find((el) => same(el, gap));
-    if (kept) gap.replaceWith(kept.cloneNode(true));
+  const gaps = to.querySelectorAll("[data-same]");
+  if (!gaps.length) return;
+  const kept = new Map([...was.querySelectorAll("[id],[data-key]")].map((el) => [keyOf(el), el]));
+  for (const gap of gaps) {
+    const k = keyOf(gap);
+    const hit = k && kept.get(k);
+    if (hit && same(hit, gap)) gap.replaceWith(hit.cloneNode(true));
     else match.lost = true;
   }
 };
@@ -98,6 +101,11 @@ export const morph = (from: Element, to: Element): boolean => {
 };
 
 const children = (from: Element, to: ParentNode) => {
+  if (!from.firstElementChild && !to.firstElementChild) {
+    const text = to.textContent;
+    if (from.textContent !== text) from.textContent = text;
+    return;
+  }
   const keyed = new Map<string, Element>();
   const wanted = new Set([...to.childNodes].map(keyOf));
   for (const child of [...from.children]) {

@@ -32,8 +32,10 @@ island("ui-date-range", (host, parts, signal) => {
   const week = (day: number) => (new Date(day * DAY).getUTCDay() - FIRST[host.dataset.week!]! + 7) % 7;
   const one = (name: string) => (parts[name] as HTMLTemplateElement).content.firstElementChild!.cloneNode(true) as HTMLElement;
 
+  const { days, name: title } = parts;
   let at = ends()[0] ?? today();
   let half: number | undefined;
+  let first = 0;
   const cells: HTMLElement[] = [];
   const rows = Array.from({ length: 6 }, () => {
     const row = document.createElement("tr");
@@ -41,38 +43,54 @@ island("ui-date-range", (host, parts, signal) => {
     row.append(...cells.slice(-7));
     return row;
   });
-  const top = () => start(at) - week(start(at));
+  const headStart = start(at) - week(start(at));
   parts.week.replaceChildren(
     ...Array.from({ length: 7 }, (_, n) => {
       const head = one("weekday");
-      head.textContent = short.format((top() + n) * DAY);
-      head.setAttribute("abbr", long.format((top() + n) * DAY));
+      head.textContent = short.format((headStart + n) * DAY);
+      head.setAttribute("abbr", long.format((headStart + n) * DAY));
       return head;
     }),
   );
-  parts.days.replaceChildren(...rows);
+  days.replaceChildren(...rows);
 
-  const draw = (over?: number) => {
+  const mark = (over?: number) => {
     const [from, to] = half === undefined ? ends() : [Math.min(half, over ?? half), Math.max(half, over ?? half)];
-    const name = named.format(at * DAY);
-    if (parts.name.textContent !== name) parts.name.textContent = name;
     cells.forEach((cell, n) => {
-      const day = top() + n;
-      const button = cell.firstElementChild as HTMLButtonElement;
-      button.textContent = String(new Date(day * DAY).getUTCDate());
-      button.ariaLabel = whole.format(day * DAY);
-      button.value = text(day);
-      button.tabIndex = day === at ? 0 : -1;
-      button.ariaCurrent = day === today() ? "date" : null;
+      const day = first + n;
       cell.ariaSelected = String(day === from || day === to);
       cell.toggleAttribute("data-in", from !== undefined && to !== undefined && day >= from && day <= to);
-      cell.toggleAttribute("data-outside", start(day) !== start(at));
     });
   };
+  const draw = (over?: number) => {
+    const monthStart = start(at);
+    const current = today();
+    first = monthStart - week(monthStart);
+    const name = named.format(at * DAY);
+    if (title.textContent !== name) title.textContent = name;
+    cells.forEach((cell, n) => {
+      const day = first + n;
+      const date = new Date(day * DAY);
+      const button = cell.firstElementChild as HTMLButtonElement;
+      button.textContent = String(date.getUTCDate());
+      button.ariaLabel = whole.format(date);
+      button.value = date.toISOString().slice(0, 10);
+      button.tabIndex = day === at ? 0 : -1;
+      button.ariaCurrent = day === current ? "date" : null;
+      cell.toggleAttribute("data-outside", day - date.getUTCDate() + 1 !== monthStart);
+    });
+    mark(over);
+  };
+  const buttonOf = (day: number) => cells[day - first]!.firstElementChild as HTMLButtonElement;
   const go = (day: number) => {
+    const prev = at;
     at = day;
-    draw(half !== undefined ? day : undefined);
-    cells[at - top()]!.querySelector("button")!.focus();
+    if (start(at) === start(prev)) {
+      buttonOf(prev).tabIndex = -1;
+      buttonOf(at).tabIndex = 0;
+      if (half !== undefined) mark(day);
+    } else draw(half !== undefined ? day : undefined);
+    buttonOf(at).focus();
   };
   const pick = (day: number) => {
     at = day;
@@ -90,22 +108,22 @@ island("ui-date-range", (host, parts, signal) => {
       for (const type of ["input", "change"]) field(which).dispatchEvent(new Event(type, { bubbles: true }));
   };
   const hit = (event: Event) => read((event.target as Element).closest<HTMLButtonElement>("button[value]")?.value ?? "");
-  const hear = (type: string, run: (event: any) => void, on: EventTarget = parts.days) => on.addEventListener(type, run, { signal });
+  const hear = (type: string, run: (event: any) => void, on: EventTarget = days) => on.addEventListener(type, run, { signal });
 
   hear("click", (event) => {
     const day = hit(event);
     if (day === undefined) return;
     pick(day);
-    cells[at - top()]!.querySelector("button")!.focus();
+    buttonOf(at).focus();
   });
-  hear("pointerover", (event) => half !== undefined && draw(hit(event)));
-  hear("pointerleave", () => half !== undefined && draw());
+  hear("pointerover", (event) => half !== undefined && mark(hit(event)));
+  hear("pointerleave", () => half !== undefined && mark());
   hear("keydown", (event: KeyboardEvent) => {
     const day = hit(event);
     if (day === undefined || chord(event)) return;
     if (event.key === "Escape" && half !== undefined) {
       half = undefined;
-      draw();
+      mark();
     } else {
       const across = along(host, event.key);
       const to = {

@@ -4,7 +4,8 @@ import { arrive, calm, slide, tops } from "./shared/slide.ts";
 type Scope = any[];
 type Fn = (...scope: any[]) => any;
 type Run = () => void;
-type Bind = { el: Element; scope: Scope; runs: Run[]; early: Run[]; touch: Run };
+type Touch = (notify?: boolean) => void;
+type Bind = { el: Element; scope: Scope; runs: Run[]; early: Run[]; touch: Touch };
 type Part = ((b: Bind) => void) & { block?: (scope: Scope) => any[]; keyed?: boolean };
 type Row = { key: unknown; el: Element; scope: Scope; runs: Run[] };
 
@@ -46,7 +47,7 @@ export const on =
       fn(...scope);
       acted = !calm.matches;
       try {
-        touch();
+        touch(type !== "input" && type !== "change");
       } finally {
         acted = false;
       }
@@ -64,6 +65,7 @@ const input =
   };
 
 const put = (el: any, value: string) => el.value !== value && (el.value = value);
+const setChecked = (el: any, on: boolean) => el.checked !== on && (el.checked = on);
 const typed = (el: any) => el.value !== el.defaultValue;
 const ticked = (el: any) => el.checked !== el.defaultChecked;
 
@@ -81,18 +83,14 @@ export const number = input(
   },
   typed,
 );
-export const check = input(
-  (el, v) => (el.checked = v),
-  (el) => el.checked,
-  ticked,
-);
+export const check = input(setChecked, (el) => el.checked, ticked);
 export const choice = input(
-  (el, v) => (el.checked = v === el.value),
+  (el, v) => setChecked(el, v === el.value),
   (el, v) => (el.checked ? el.value : v),
   ticked,
 );
 export const member = input(
-  (el, v) => (el.checked = v.includes(el.value)),
+  (el, v) => setChecked(el, v.includes(el.value)),
   (el, v) => (el.checked ? (v.includes(el.value) ? v : [...v, el.value]) : v.filter((x: string) => x !== el.value)),
   ticked,
 );
@@ -120,7 +118,7 @@ export const move = (list: any[], item: unknown, by: number) => {
 
 const partsOf = (table: Part[], el: Element) => (el.getAttribute("data-l")?.split(" ") ?? []).map((i) => table[+i]!);
 
-const bind = (table: Part[], el: Element, scope: Scope, runs: Run[], early: Run[], touch: Run, resumed: boolean) => {
+const bind = (table: Part[], el: Element, scope: Scope, runs: Run[], early: Run[], touch: Touch, resumed: boolean) => {
   const own: Run[] = [];
   for (const part of partsOf(table, el)) part({ el, scope, runs: own, early, touch });
   let child = el.firstElementChild;
@@ -151,7 +149,7 @@ const repeat = (
   scope: Scope,
   runs: Run[],
   early: Run[],
-  touch: Run,
+  touch: Touch,
   resumed: boolean,
 ) => {
   let rows: Row[] = [];
@@ -170,34 +168,48 @@ const repeat = (
     }
   }
   runs.push(() => {
-    const old = new Map(rows.map((r) => [r.key, r]));
-    const were = acted && part.keyed && rows.length < 200 && tops(rows.map((r) => r.el));
-    let at: Element = template;
     const items = part.block(scope);
-    const keys = new Set(items.map((item: any) => item.id ?? item));
-    const kept = rows.filter((r) => keys.has(r.key) || void r.el.remove());
-    const end = (kept.at(-1)?.el ?? template).nextSibling;
-    rows = items.map((item: any) => {
-      const key = item.id ?? item;
-      let r = old.get(key);
-      old.delete(key);
-      if (!r) r = row(blanks.get(part)!.cloneNode(true) as Element, item, false);
+    const unchanged = items.length === rows.length && items.every((item: any, i: number) => (item.id ?? item) === rows[i]!.key);
+    if (unchanged) {
       if (part.keyed) {
-        for (let i = 0; i < scope.length; i++) r.scope[i] = scope[i];
-        r.scope[scope.length] = item;
+        for (let i = 0; i < rows.length; i++) {
+          const r = rows[i]!;
+          for (let j = 0; j < scope.length; j++) r.scope[j] = scope[j];
+          r.scope[scope.length] = items[i];
+        }
       }
-      if (at.nextElementSibling !== r.el) {
-        const parent = template.parentNode as any;
-        const put = (el: Element, before: Node | null) =>
-          el.isConnected && parent.moveBefore ? parent.moveBefore(el, before) : parent.insertBefore(el, before);
-        const over = at.nextElementSibling;
-        if (over?.nextElementSibling === r.el) put(over, end);
-        else put(r.el, at.nextSibling);
+    } else {
+      const old = new Map(rows.map((r) => [r.key, r]));
+      const were = acted && part.keyed && rows.length < 200 ? tops(rows.map((r) => r.el)) : null;
+      let at: Element = template;
+      const keys = new Set(items.map((item: any) => item.id ?? item));
+      const kept = rows.filter((r) => keys.has(r.key) || void r.el.remove());
+      const end = (kept.at(-1)?.el ?? template).nextSibling;
+      rows = items.map((item: any) => {
+        const key = item.id ?? item;
+        let r = old.get(key);
+        old.delete(key);
+        if (!r) r = row(blanks.get(part)!.cloneNode(true) as Element, item, false);
+        if (part.keyed) {
+          for (let i = 0; i < scope.length; i++) r.scope[i] = scope[i];
+          r.scope[scope.length] = item;
+        }
+        if (at.nextElementSibling !== r.el) {
+          const parent = template.parentNode as any;
+          const put = (el: Element, before: Node | null) =>
+            el.isConnected && parent.moveBefore ? parent.moveBefore(el, before) : parent.insertBefore(el, before);
+          const over = at.nextElementSibling;
+          if (over?.nextElementSibling === r.el) put(over, end);
+          else put(r.el, at.nextSibling);
+        }
+        at = r.el;
+        return r;
+      });
+      if (were) {
+        slide(were);
+        for (const { el } of rows) if (!were.has(el)) arrive(el);
       }
-      at = r.el;
-      return r;
-    });
-    if (were) for (const { el } of rows) were.has(el) ? slide(el, were.get(el)!) : arrive(el);
+    }
     for (const r of rows) for (const run of r.runs) run();
   });
   return after;
@@ -208,14 +220,15 @@ export const live = (table: Part[]) => (root: Element) => {
   const scope: Scope = [JSON.parse(saved)];
   const runs: Run[] = [];
   const early: Run[] = [];
-  const update = () => {
+  const update = (notify?: boolean) => {
     const focus = document.activeElement as HTMLElement | null;
     for (const run of runs) run();
     if (focus !== document.activeElement && focus?.isConnected) focus.focus();
+    if (notify) root.dispatchEvent(new Event("input", { bubbles: true }));
   };
-  const reset = (next: string) => {
+  const reset = (next: string, notify?: boolean) => {
     scope[0] = JSON.parse((saved = next));
-    update();
+    update(notify);
   };
   index(table, root);
   bind(table, root, scope, runs, early, update, true);
@@ -224,7 +237,6 @@ export const live = (table: Part[]) => (root: Element) => {
   views.set(root, (next) => (next !== saved || (root as HTMLElement).dataset.state) && reset(next));
   root.addEventListener("reset", (event) => {
     event.preventDefault();
-    reset(saved);
-    root.dispatchEvent(new Event("input", { bubbles: true }));
+    reset(saved, true);
   });
 };

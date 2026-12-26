@@ -2,13 +2,19 @@ import { idle, page } from "@surface/core";
 import { doc, on, patch, touch } from "./shared/dom.ts";
 
 const nav = self.navigation;
+let done: boolean | undefined;
+const warm = (guess: boolean) => {
+  done = guess || !doc.querySelector("[data-guess]");
+  void (guess ? import("@surface/guess") : patch());
+};
 const near = ({ target }: Event) => {
+  if (done) return;
   const el = target instanceof Element && target.closest<HTMLElement>("a[href],form");
-  if (el) void (el.dataset.guess === undefined ? patch() : import("@surface/guess"));
+  if (el) warm("guess" in el.dataset);
 };
 
 on("pointerover focusin", near, { passive: true });
-if (touch) idle(() => void (doc.querySelector("[data-guess]") ? import("@surface/guess") : patch()));
+if (touch) idle(() => warm(!!doc.querySelector("[data-guess]")));
 
 nav?.addEventListener("navigate", (event) => {
   if (

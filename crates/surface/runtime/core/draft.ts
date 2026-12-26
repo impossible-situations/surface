@@ -30,11 +30,11 @@ const ask = async (form: HTMLFormElement, by: HTMLElement | null) => {
       saved = true;
       for (const [el, was] of sent) settle(el, was);
     }
-    const rows = by && !calm.matches ? tops(form.querySelectorAll("[data-key]")) : [];
+    const rows = by && !calm.matches ? tops(form.querySelectorAll("[data-key]")) : null;
     fetched.clear();
     apply(html, asked);
     if (focus?.isConnected && document.activeElement === document.body) focus.focus();
-    for (const [el, top] of rows) if (el.isConnected) slide(el, top);
+    if (rows) slide(rows);
   } catch (error) {
     undelivered(error);
   } finally {

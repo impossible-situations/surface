@@ -11,18 +11,18 @@ export const island = (name: string, start: (host: HTMLElement, parts: Parts, si
       connectedCallback() {
         if (!served.has(this)) served.set(this, this.cloneNode(true) as Element);
         const { signal } = (this.#life = new AbortController());
-        const owns = (el: Element | null) => el?.closest("[data-island]") === this || el?.closest(name) === this;
-        const parts = new Proxy(
+        const owns = (el: Element) => el.closest(`[data-island],${name}`) === this;
+        const parts = new Proxy<Record<PropertyKey, any>>(
           {},
           {
-            get: (_, part) => {
-              for (const el of this.querySelectorAll(`[data-part="${String(part)}"]`)) if (owns(el)) return el;
-              return null;
-            },
+            get: (cache, part) =>
+              this.contains(cache[part])
+                ? cache[part]
+                : (cache[part] = [...this.querySelectorAll(`[data-part="${String(part)}"]`)].find(owns) ?? null),
           },
         );
         const acts = start(this, parts, signal);
-        if (!acts || !Object.keys(acts).length) return;
+        if (!acts) return;
         for (const type of ["click", "input", "change", "keydown", "submit"])
           this.addEventListener(
             type,

@@ -12,6 +12,7 @@ export const page = {
 
 const waking = new WeakMap<Element, Promise<unknown>>();
 const awake = new WeakSet<Element>();
+const waiting = new Set<Element>();
 const wake = (el: HTMLElement) => {
   let started = waking.get(el);
   if (!started) {
@@ -19,6 +20,7 @@ const wake = (el: HTMLElement) => {
       (modules) => {
         for (const { mount } of modules) mount?.(el);
         awake.add(el);
+        waiting.delete(el);
       },
       (error) => {
         waking.delete(el);
@@ -29,24 +31,26 @@ const wake = (el: HTMLElement) => {
   }
   return started;
 };
+const island = "[data-island]";
 const asleep = (el: Element | null | undefined): el is HTMLElement => !!(el as HTMLElement | null)?.dataset.island && !awake.has(el!);
-const within = (el: Element | null) => (el ? [el, ...el.querySelectorAll("[data-island]")].filter(asleep) : []);
+const wakeIn = (el: Element | null) => {
+  if (!el) return;
+  if (asleep(el)) void wake(el);
+  for (const one of el.querySelectorAll(island)) if (asleep(one)) void wake(one);
+};
 export const target = (el: Element) => doc.getElementById(el.getAttribute("popovertarget") ?? el.getAttribute("commandfor") ?? "");
 const opens = "[popovertarget],[commandfor]";
 
 on(
   "pointerover focusin click",
-  ({ target: at, type }) => {
-    if (!(at instanceof Element)) return;
+  ({ target: at }) => {
+    if (!waiting.size || !(at instanceof Element)) return;
     const area = at.closest("[data-area]");
     const by = at.closest(opens);
-    const over = by && target(by);
-    if (type === "click" && over && !over.contains(by)) openers.set(over, by);
-    for (const el of within(area)) void wake(el);
-    for (const control of [by, ...(area?.querySelectorAll(opens) ?? [])])
-      if (control) for (const el of within(target(control))) void wake(el);
-    for (let el: Element | null | undefined = at.closest("[data-island]"); el; el = el.parentElement?.closest("[data-island]"))
-      if (asleep(el)) void wake(el);
+    wakeIn(area);
+    wakeIn(by && target(by));
+    for (const control of area?.querySelectorAll(opens) ?? []) wakeIn(target(control));
+    for (let el: Element | null | undefined = at.closest(island); el; el = el.parentElement?.closest(island)) if (asleep(el)) void wake(el);
   },
   { passive: true },
 );
@@ -54,8 +58,12 @@ on(
 on(
   "click",
   (event) => {
-    const hit = (event.target as Element).closest<HTMLElement>('[data-on^="click:"],[data-live] [type="button"]');
-    const el = hit?.closest("[data-island]");
+    const at = event.target as Element;
+    const by = at.closest(opens);
+    const over = by && target(by);
+    if (over && !over.contains(by)) openers.set(over, by);
+    const hit = at.closest<HTMLElement>('[data-on^="click:"],[data-live] [type="button"]');
+    const el = hit?.closest(island);
     if (!asleep(el)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -68,7 +76,7 @@ on(
   "keydown",
   (event) => {
     const at = event.target as HTMLElement;
-    const el = at.ariaHasPopup === "menu" ? target(at) : at.closest("[data-island]");
+    const el = at.ariaHasPopup === "menu" ? target(at) : at.closest(island);
     if (!asleep(el) || event.metaKey || event.ctrlKey || event.altKey || event.isComposing) return;
     const keys =
       at.closest<HTMLElement>("[data-keys]")?.dataset.keys ||
@@ -91,7 +99,9 @@ const observer = new IntersectionObserver((entries) => {
     }
 });
 export const scan = () => {
-  for (const el of doc.querySelectorAll<HTMLElement>("[data-island]")) {
+  waiting.clear();
+  for (const el of doc.querySelectorAll<HTMLElement>(island)) {
+    if (asleep(el)) waiting.add(el);
     if (seen.has(el)) continue;
     seen.add(el);
     if (el.dataset.load === "visible") observer.observe(el);
