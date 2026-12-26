@@ -13,7 +13,7 @@ use rolldown_common::Output;
 use rolldown_error::{BuildDiagnostic, EventKind};
 use serde::{Deserialize, Serialize};
 use std::{
-  collections::{BTreeMap, BTreeSet},
+  collections::{BTreeMap, BTreeSet, HashMap},
   future::Future,
   path::{Path, PathBuf},
   sync::{
@@ -65,6 +65,18 @@ pub(crate) fn dev() -> [(String, PathBuf); 2] {
 fn of(from: &Path) -> Option<String> {
   std::fs::read(from).ok().map(|b| digest(&b))
 }
+
+#[derive(Default)]
+struct Digests(HashMap<PathBuf, Option<String>>);
+impl Digests {
+  fn of(&mut self, from: &Path) -> Option<&str> {
+    if !self.0.contains_key(from) {
+      self.0.insert(from.to_path_buf(), of(from));
+    }
+    self.0.get(from).and_then(Option::as_deref)
+  }
+}
+
 fn named(always: &[String]) -> String {
   let unique: BTreeSet<&str> = always.iter().map(String::as_str).collect();
   if unique.is_empty() { "core".into() } else { format!("core {}", unique.into_iter().collect::<Vec<_>>().join(" ")) }
@@ -84,6 +96,7 @@ struct Sources<'a> {
   libraries: &'a [Library],
   own: Option<PathBuf>,
   shared: BTreeSet<&'a str>,
+  digests: Digests,
 }
 impl Sources<'_> {
   fn place(&self, from: &str) -> Option<PathBuf> {
@@ -100,18 +113,23 @@ impl Sources<'_> {
   fn serves(&self, r: &Ready) -> bool {
     r.needs.iter().all(|n| self.shared.contains(n.as_str()))
   }
-  fn fresh(&self, r: &Ready) -> bool {
-    r.from.iter().all(|(f, d)| self.place(f).and_then(|p| of(&p)).as_ref() == Some(d))
+  fn fresh(&mut self, r: &Ready) -> bool {
+    r.from.iter().all(|(f, d)| self.place(f).and_then(|p| self.digests.of(&p)) == Some(d.as_str()))
   }
 }
 
 pub fn make(c: &Config, p: &Places, want: &Wanted, work: &Path) -> Result<Code, String> {
   let own = c.behaviours.as_ref().map(|b| p.at(b));
-  let sources = Sources { libraries: &p.libraries, own: own.clone(), shared: c.modules.wanted.iter().map(String::as_str).collect() };
+  let mut sources = Sources {
+    libraries: &p.libraries,
+    own: own.clone(),
+    shared: c.modules.wanted.iter().map(String::as_str).collect(),
+    digests: Digests::default(),
+  };
   let mut code = Code::new();
   let ours = read(&Path::new(FRAMEWORK).join("runtime"));
   let mut take = |name: &str, r: Option<&Ready>, whole: bool| {
-    r.filter(|r| sources.fresh(r) && (whole || sources.serves(r))).map(|r| code.insert(name.into(), r.code.clone())).is_some()
+    r.filter(|r| (whole || sources.serves(r)) && sources.fresh(r)).map(|r| code.insert(name.into(), r.code.clone())).is_some()
   };
   let mut left = Wanted::default();
   for (n, always) in &want.cores {
@@ -132,21 +150,19 @@ pub fn make(c: &Config, p: &Places, want: &Wanted, work: &Path) -> Result<Code, 
     }
   }
   if !left.cores.is_empty() || !left.framework.is_empty() || !left.app.is_empty() {
-    let (fw, ap) = run_async(async {
-      let fw = framework(&left, work).await?;
-      let ap = app(&left.app, &c.modules.wanted, own.as_deref(), work).await?;
-      Ok::<_, String>((fw.0, ap.0))
-    })?;
-    code.extend(fw);
-    code.extend(ap);
+    let (fw, ap) = run_async(async { tokio::try_join!(framework(&left, work), app(&left.app, &c.modules.wanted, own.as_deref(), work)) })?;
+    code.extend(fw.0);
+    code.extend(ap.0);
   }
   Ok(code)
 }
 
 async fn framework(want: &Wanted, work: &Path) -> Result<Bundle, String> {
   let any_surface: External = Arc::new(|s: &str| s.starts_with("@surface/"));
-  let (mut code, mut meta) = bundle(&want.framework, any_surface, Vec::new(), work).await?;
-  if !want.cores.is_empty() {
+  let cores = async {
+    if want.cores.is_empty() {
+      return Ok(Bundle::default());
+    }
     let mut entries = BTreeMap::new();
     for (n, always) in &want.cores {
       let all: String = std::iter::once("core")
@@ -167,14 +183,18 @@ async fn framework(want: &Wanted, work: &Path) -> Result<Bundle, String> {
       }
     }
     let ext: External = Arc::new(move |s: &str| s.strip_prefix("@surface/").is_some_and(|n| others.contains(n)));
-    let (c, m) = bundle(&entries, ext, alias, work).await?;
-    code.extend(c);
-    meta.extend(m);
-  }
+    bundle(&entries, ext, alias, work).await
+  };
+  let ((mut code, mut meta), (c, m)) = tokio::try_join!(bundle(&want.framework, any_surface, Vec::new(), work), cores)?;
+  code.extend(c);
+  meta.extend(m);
   Ok((code, meta))
 }
 
 async fn app(entries: &BTreeMap<String, PathBuf>, shared: &[String], own: Option<&Path>, work: &Path) -> Result<Bundle, String> {
+  if entries.is_empty() {
+    return Ok(Default::default());
+  }
   let allowed: BTreeSet<String> = std::iter::once("core".to_string()).chain(shared.iter().cloned()).collect();
   let mut at: BTreeMap<String, PathBuf> = BTreeMap::from([(COPIED.to_string(), module(COPIED))]);
   for dir in [Some(Path::new(FRAMEWORK).join("runtime/behaviours")), own.map(Path::to_path_buf)].into_iter().flatten() {
@@ -343,24 +363,24 @@ fn built(libraries: &[Library], work: &Path) -> Result<Vec<(PathBuf, Built)>, St
     .chain(libraries.iter().map(|l| std::fs::canonicalize(l.at).map(|p| (l.name.to_string(), p))))
     .collect::<Result<_, _>>()
     .map_err(|e| e.to_string())?;
-  let from = |m: &ChunkMeta| -> BTreeMap<String, String> {
-    m.inputs
-      .iter()
-      .filter_map(|f| std::fs::canonicalize(f).ok())
-      .filter_map(|f| {
-        let (n, r) = roots.iter().filter(|r| f.starts_with(&r.1)).max_by_key(|r| r.1.as_os_str().len())?;
-        let rel = f.strip_prefix(r).ok()?.to_string_lossy().replace('\\', "/");
-        Some((format!("{n}:{rel}"), of(&f)?))
-      })
-      .collect()
-  };
-  let made = |(code, meta): Bundle, keys: &BTreeMap<String, String>| -> Built {
+  let mut digests = Digests::default();
+  let mut made = |(code, meta): Bundle, keys: &BTreeMap<String, String>| -> Built {
     code
       .into_iter()
       .map(|(n, code)| {
         let m = meta.get(&n).expect("rolldown names every output");
+        let from = m
+          .inputs
+          .iter()
+          .filter_map(|f| std::fs::canonicalize(f).ok())
+          .filter_map(|f| {
+            let (n, r) = roots.iter().filter(|r| f.starts_with(&r.1)).max_by_key(|r| r.1.as_os_str().len())?;
+            let rel = f.strip_prefix(r).ok()?.to_string_lossy().replace('\\', "/");
+            Some((format!("{n}:{rel}"), digests.of(&f)?.to_string()))
+          })
+          .collect();
         let needs = m.imports.iter().filter_map(|i| i.strip_prefix("@surface/")).filter(|n| *n != "core").map(String::from).collect();
-        (keys.get(&n).cloned().unwrap_or(n), Ready { from: from(m), needs, code })
+        (keys.get(&n).cloned().unwrap_or(n), Ready { from, needs, code })
       })
       .collect()
   };
@@ -396,12 +416,10 @@ fn built(libraries: &[Library], work: &Path) -> Result<Vec<(PathBuf, Built)>, St
     lib_entries.push((root.clone(), entries));
   }
   let (fw, libs) = run_async(async {
-    let fw = framework(&want, work).await?;
-    let mut libs = Vec::with_capacity(lib_entries.len());
-    for (root, entries) in &lib_entries {
-      libs.push((root.clone(), app(entries, &shared, None, work).await?));
-    }
-    Ok::<_, String>((fw, libs))
+    let libs = try_join_all(
+      lib_entries.iter().map(|(root, entries)| async { Ok::<_, String>((root.clone(), app(entries, &shared, None, work).await?)) }),
+    );
+    tokio::try_join!(framework(&want, work), libs)
   })?;
   let mut all = vec![(home.join("runtime"), made(fw, &keys))];
   for (root, bundle) in libs {

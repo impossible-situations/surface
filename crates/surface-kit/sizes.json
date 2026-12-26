@@ -8,8 +8,8 @@
   },
   "styles": {
     "100": ["alert", "check", "copyable", "empty", "facts", "field", "filter", "icon", "late", "more", "sent"],
-    "250": ["chip", "code", "combobox", "finder", "fold", "hover-card", "narrowed", "notices", "number-field", "password", "popover", "reorder", "scroll", "segments", "signature", "skeleton", "switch", "tip", "toolbar", "tree"],
-    "500": ["button", "date-range", "dialog", "input", "menu", "page", "panel", "picker", "select", "slider", "split", "table", "tabs", "tags"],
+    "250": ["chip", "code", "combobox", "finder", "fold", "hover-card", "narrowed", "notices", "number-field", "password", "popover", "scroll", "segments", "signature", "skeleton", "switch", "tip", "toolbar"],
+    "500": ["button", "date-range", "dialog", "input", "menu", "page", "panel", "picker", "reorder", "select", "slider", "split", "table", "tabs", "tags", "tree"],
     "750": ["side"],
     "1500": ["theme"],
     "7500": ["everything"]

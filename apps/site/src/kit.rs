@@ -129,7 +129,7 @@ fn answer(ask: &Ask, d: Draft, first: &str) -> Response {
 
 fn kit(ask: &Ask, source: Option<String>) -> Response {
   if ask.wants_markdown() {
-    return ask.markdown(index());
+    return ask.markdown_shared(index());
   }
   let shared = source.is_none();
   let tried = source.as_ref().map_or_else(|| ready(ask, "mixed-example"), |s| tried(ask, s));
@@ -142,7 +142,7 @@ fn kit(ask: &Ask, source: Option<String>) -> Response {
 fn one(ask: &Ask, stem: &str, source: Option<String>) -> Response {
   let Some(g) = ALL.iter().find(|g| g.stem == stem) else { return StatusCode::NOT_FOUND.into_response() };
   if ask.wants_markdown() {
-    return ask.markdown(g.markdown());
+    return ask.markdown_shared(g.markdown());
   }
   let shared = source.is_none();
   let tried = match &source {
@@ -315,7 +315,10 @@ fn pages() -> Router {
         )
       }),
     )
-    .route("/kit/skill.md", get(|| async { ([(header::CONTENT_TYPE, "text/markdown; charset=utf-8")], SKILL) }))
+    .route(
+      "/kit/skill.md",
+      get(|| async { ([(header::CONTENT_TYPE, "text/markdown; charset=utf-8"), (header::CACHE_CONTROL, "public, max-age=60")], SKILL) }),
+    )
     .route(
       "/kit/{stem}",
       get(|Path(stem): Path<String>, ask: Ask| async move { one(&ask, &stem, None) }).post(

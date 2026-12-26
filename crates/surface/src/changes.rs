@@ -1,12 +1,12 @@
 use serde::{Deserialize, Serialize};
 use std::{
-  collections::{HashMap, VecDeque},
+  collections::{BTreeSet, HashMap, VecDeque},
   fmt::{self, Display, Write as _},
   future::Future,
   hash::{BuildHasher, Hash, Hasher, RandomState},
   pin::Pin,
   sync::{
-    Arc, Mutex,
+    Arc, Mutex, RwLock,
     atomic::{AtomicBool, Ordering::Relaxed},
   },
   time::Duration,
@@ -83,8 +83,10 @@ enum Kind {
   Told,
 }
 struct Inner {
-  known: Mutex<Known>,
+  known: RwLock<Known>,
   tick: watch::Sender<u64>,
+  shards: [watch::Sender<u64>; 64],
+  reset: watch::Sender<u64>,
   kind: Kind,
   source: Option<Arc<dyn Source>>,
   following: AtomicBool,
@@ -109,8 +111,10 @@ impl Changes {
     let trust = source.as_ref().map_or(Duration::MAX, |s| s.quiet() * 3);
     let order = RandomState::new().hash_one(0) >> 16;
     Changes(Arc::new(Inner {
-      known: Mutex::new(Known { order, at: 1, floor: 0, last: HashMap::new(), heard: None, head: 1, begun: 0 }),
+      known: RwLock::new(Known { order, at: 1, floor: 0, last: HashMap::new(), heard: None, head: 1, begun: 0 }),
       tick: watch::channel(0).0,
+      shards: std::array::from_fn(|_| watch::channel(0).0),
+      reset: watch::channel(0).0,
       kind,
       source,
       following: AtomicBool::new(false),
@@ -138,7 +142,7 @@ impl Changes {
       let mut wait = Duration::ZERO;
       loop {
         let Some((order, at, turn)) = weak.upgrade().map(|i| {
-          let mut k = i.known.lock().unwrap();
+          let mut k = i.known.write().unwrap();
           k.begun += 1;
           (k.order, k.at, k.begun)
         }) else {
@@ -159,7 +163,8 @@ impl Changes {
           Ok(b) => Changes(i).apply(b, turn),
           Err(e) => {
             eprintln!("changes are not being heard: {e}");
-            i.known.lock().unwrap().heard = None;
+            i.known.write().unwrap().heard = None;
+            i.reset.send_modify(|n| *n += 1);
             i.tick.send_modify(|n| *n += 1);
             drop(i);
             sleep(Duration::from_millis(500)).await;
@@ -170,40 +175,72 @@ impl Changes {
     });
   }
 
-  fn apply(&self, b: Batch, turn: u64) {
-    let mut k = self.0.known.lock().unwrap();
-    let (fresh, before) = (k.heard.is_none(), k.at);
-    if b.order != k.order || b.upto < k.at {
-      *k = Known { order: b.order, at: b.upto, floor: b.upto, last: HashMap::new(), heard: None, ..*k }
-    } else if b.from > k.at {
-      *k = Known { order: b.order, at: b.upto, floor: b.from.min(b.upto), last: HashMap::new(), heard: None, ..*k }
+  fn bump_shards(&self, mut mask: u64) {
+    while mask != 0 {
+      let idx = mask.trailing_zeros() as usize;
+      self.0.shards[idx].send_modify(|n| *n += 1);
+      mask &= mask - 1;
     }
+  }
+
+  fn apply(&self, b: Batch, turn: u64) {
+    let mut k = self.0.known.write().unwrap();
+    let (fresh, before) = (k.heard.is_none(), k.at);
+    let mut reset = fresh;
+    if b.order != k.order || b.upto < k.at {
+      *k = Known { order: b.order, at: b.upto, floor: b.upto, last: HashMap::new(), heard: None, ..*k };
+      reset = true;
+    } else if b.from > k.at {
+      *k = Known { order: b.order, at: b.upto, floor: b.from.min(b.upto), last: HashMap::new(), heard: None, ..*k };
+      reset = true;
+    }
+    let mut mask = 0u64;
     for (t, at) in &b.topics {
-      let l = k.last.entry(topic(t)).or_default();
+      let id = topic(t);
+      mask |= 1u64 << (id & 63);
+      let l = k.last.entry(id).or_default();
       *l = (*l).max(*at)
     }
     k.at = b.upto;
     k.head = b.head.max(b.upto);
     k.heard = Some(Instant::now());
+    let floor_before = k.floor;
     k.trim();
+    if k.floor != floor_before {
+      reset = true;
+    }
     drop(k);
     self.0.now.send_replace(turn);
+    if reset {
+      self.0.reset.send_modify(|n| *n += 1);
+    } else if mask != 0 {
+      self.bump_shards(mask);
+    }
     if fresh || !b.topics.is_empty() || before != b.upto {
       self.0.tick.send_modify(|n| *n += 1)
     }
   }
 
   pub(crate) fn mark(&self, topics: &[Topic]) {
-    let mut k = self.0.known.lock().unwrap();
+    let mut k = self.0.known.write().unwrap();
     let at = k.at;
-    for t in topics {
-      k.last.insert(*t, at);
+    let mut mask = 0u64;
+    for &t in topics {
+      k.last.insert(t, at);
+      mask |= 1u64 << (t & 63);
     }
     if self.0.source.is_none() {
       k.at += 1
     }
+    let floor_before = k.floor;
     k.trim();
+    let trimmed = k.floor != floor_before;
     drop(k);
+    if trimmed {
+      self.0.reset.send_modify(|n| *n += 1);
+    } else if mask != 0 {
+      self.bump_shards(mask);
+    }
     self.0.tick.send_modify(|n| *n += 1);
   }
   pub(crate) async fn announce(&self, names: &[String]) -> Cursor {
@@ -218,12 +255,12 @@ impl Changes {
   }
   pub(crate) async fn catch_up(&self) -> Cursor {
     let Some(s) = &self.0.source else { return self.cursor() };
-    let began = self.0.known.lock().unwrap().begun;
+    let began = self.0.known.read().unwrap().begun;
     s.ring();
     self.0.rung.notify_one();
     let mut now = self.0.now.subscribe();
     let heard = timeout(Duration::from_millis(75), now.wait_for(|turn| *turn > began)).await.is_ok_and(|r| r.is_ok());
-    let k = self.0.known.lock().unwrap();
+    let k = self.0.known.read().unwrap();
     Cursor { order: k.order, at: if heard { k.head } else { u64::MAX } }
   }
   pub(crate) async fn all_told(&self, most: Duration) -> bool {
@@ -245,22 +282,46 @@ impl Changes {
   }
 
   pub fn cursor(&self) -> Cursor {
-    let k = self.0.known.lock().unwrap();
+    let k = self.0.known.read().unwrap();
     Cursor { order: k.order, at: k.at }
   }
   pub fn hears(&self) -> bool {
     match self.0.kind {
       Kind::Alone => true,
       Kind::Unheard => false,
-      Kind::Told => self.0.known.lock().unwrap().heard.is_some_and(|h| h.elapsed() < self.0.trust),
+      Kind::Told => self.0.known.read().unwrap().heard.is_some_and(|h| h.elapsed() < self.0.trust),
     }
   }
   pub fn untouched(&self, topics: impl IntoIterator<Item = Topic>, since: Cursor) -> bool {
-    let k = self.0.known.lock().unwrap();
+    let k = self.0.known.read().unwrap();
     since.order == k.order && since.at >= k.floor && topics.into_iter().all(|t| k.last.get(&t).is_none_or(|l| *l < since.at))
+  }
+  pub(crate) fn check(&self, since: Cursor, topics: &BTreeSet<Topic>, heard: bool, need: Option<Cursor>) -> bool {
+    if heard && self.0.kind == Kind::Unheard {
+      return false;
+    }
+    let k = self.0.known.read().unwrap();
+    if heard && self.0.kind == Kind::Told && !k.heard.is_some_and(|h| h.elapsed() < self.0.trust) {
+      return false;
+    }
+    if since.order != k.order || since.at < k.floor {
+      return false;
+    }
+    if let Some(m) = need
+      && (k.order != m.order || k.at < m.at)
+    {
+      return false;
+    }
+    topics.iter().all(|t| k.last.get(t).is_none_or(|l| *l < since.at))
   }
   pub fn watch(&self) -> watch::Receiver<u64> {
     self.0.tick.subscribe()
+  }
+  pub(crate) fn watch_reset(&self) -> watch::Receiver<u64> {
+    self.0.reset.subscribe()
+  }
+  pub(crate) fn watch_shard(&self, idx: usize) -> watch::Receiver<u64> {
+    self.0.shards[idx & 63].subscribe()
   }
 }
 
@@ -317,7 +378,18 @@ impl Log {
   }
   fn now(&self, order: u64, at: u64) -> Batch {
     let p = self.0.past.lock().unwrap();
-    let topics = if order == self.0.order { p.entries.iter().filter(|x| x.1 >= at).cloned().collect() } else { vec![] };
+    let topics = if order == self.0.order {
+      let (a, b) = p.entries.as_slices();
+      if a.last().is_some_and(|x| x.1 >= at) {
+        let i = a.partition_point(|x| x.1 < at);
+        a[i..].iter().chain(b.iter()).cloned().collect()
+      } else {
+        let i = b.partition_point(|x| x.1 < at);
+        b[i..].to_vec()
+      }
+    } else {
+      vec![]
+    };
     Batch { order: self.0.order, upto: p.next, head: p.next, from: p.floor, topics }
   }
   pub async fn after(&self, order: u64, at: u64, wait: Duration) -> Batch {
@@ -482,5 +554,33 @@ mod tests {
     tokio::time::sleep(Duration::from_millis(600)).await;
     heard(&c, &tx, Ok(Batch { from: 60, ..batch(70, &[]) })).await;
     assert!(c.hears() && !c.untouched([topic("a")], Cursor { order: 7, at: 50 }), "changes were missed");
+  }
+
+  #[test]
+  fn marking_a_topic_wakes_only_its_shard() {
+    let c = Changes::alone();
+    let t = topic("goods");
+    let shard = (t & 63) as usize;
+    let hit = c.watch_shard(shard);
+    let miss = c.watch_shard(shard ^ 1);
+    let reset = c.watch_reset();
+    c.mark(&[t]);
+    assert!(hit.has_changed().unwrap());
+    assert!(!miss.has_changed().unwrap());
+    assert!(!reset.has_changed().unwrap());
+  }
+
+  #[test]
+  fn log_slices_across_ring_wraparound() {
+    let log = Log::new(4);
+    for n in 1..=7 {
+      log.tell([format!("t{n}")]);
+    }
+    let order = log.0.order;
+    for at in 1..=9 {
+      let got: Vec<u64> = log.now(order, at).topics.into_iter().map(|x| x.1).collect();
+      let want: Vec<u64> = (4..=7).filter(|n| *n >= at).collect();
+      assert_eq!(got, want, "at={at}");
+    }
   }
 }

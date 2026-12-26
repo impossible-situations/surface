@@ -1,4 +1,5 @@
 use crate::{
+  changes::Changes,
   http::{Ask, print},
   reads::clock,
   show::Receipt,
@@ -21,11 +22,82 @@ use tokio::{
 pub(crate) const AT: &str = "/surface/live";
 const GAP: Duration = Duration::from_millis(200);
 
+struct Hold {
+  id: String,
+  raw: String,
+  receipt: Option<Receipt>,
+}
+
+enum Watch {
+  Shards { mask: u64, rxs: [Option<watch::Receiver<u64>>; 4] },
+  All(watch::Receiver<u64>),
+}
+impl Watch {
+  fn new(changes: &Changes, mask: u64) -> Watch {
+    if mask.count_ones() <= 4 {
+      let mut rxs = [None, None, None, None];
+      let mut m = mask;
+      let mut i = 0;
+      while m != 0 {
+        let idx = m.trailing_zeros() as usize;
+        rxs[i] = Some(changes.watch_shard(idx));
+        m &= m - 1;
+        i += 1;
+      }
+      Watch::Shards { mask, rxs }
+    } else {
+      Watch::All(changes.watch())
+    }
+  }
+  fn sync(&mut self, changes: &Changes, mask: u64) -> u64 {
+    match self {
+      Watch::Shards { mask: cur, .. } if *cur == mask => 0,
+      Watch::All(_) if mask.count_ones() > 4 => 0,
+      _ => {
+        *self = Watch::new(changes, mask);
+        mask
+      }
+    }
+  }
+  fn mark_seen(&mut self) {
+    match self {
+      Watch::Shards { rxs, .. } => {
+        for rx in rxs.iter_mut().flatten() {
+          rx.borrow_and_update();
+        }
+      }
+      Watch::All(rx) => {
+        rx.borrow_and_update();
+      }
+    }
+  }
+  async fn changed(&mut self) -> Result<(), watch::error::RecvError> {
+    async fn wait(rx: &mut Option<watch::Receiver<u64>>) -> Result<(), watch::error::RecvError> {
+      match rx {
+        Some(rx) => rx.changed().await,
+        None => std::future::pending().await,
+      }
+    }
+    match self {
+      Watch::All(rx) => rx.changed().await,
+      Watch::Shards { rxs: [a, b, c, d], .. } => {
+        tokio::select! {
+          r = wait(a) => r,
+          r = wait(b) => r,
+          r = wait(c) => r,
+          r = wait(d) => r,
+        }
+      }
+    }
+  }
+}
+
 struct Live {
   ask: Ask,
   at: String,
-  holds: Vec<(String, String)>,
-  news: watch::Receiver<u64>,
+  holds: Vec<Hold>,
+  reset: watch::Receiver<u64>,
+  watch: Watch,
   until: Instant,
   hello: bool,
   closing: bool,
@@ -42,10 +114,18 @@ pub(crate) async fn live(ask: Ask) -> Response {
   if !at.starts_with('/') || at.starts_with("//") || holds.len() > 16 * 1024 {
     return StatusCode::BAD_REQUEST.into_response();
   }
-  let holds: Vec<_> = holds.split(',').take(64).filter_map(|h| h.split_once('=')).map(|(a, b)| (a.to_string(), b.to_string())).collect();
+  let holds: Vec<Hold> = holds
+    .split(',')
+    .take(64)
+    .filter_map(|h| h.split_once('='))
+    .map(|(a, b)| Hold { id: a.to_string(), receipt: Receipt::read(b), raw: b.to_string() })
+    .collect();
   ask.surface.counts().watching.fetch_add(1, Relaxed);
+  let changes = &ask.surface.reads().changes;
+  let mask = mask_of(&holds);
   let live = Live {
-    news: ask.surface.reads().changes.watch(),
+    reset: changes.watch_reset(),
+    watch: Watch::new(changes, mask),
     until: ends(&ask),
     hello: true,
     closing: false,
@@ -57,6 +137,18 @@ pub(crate) async fn live(ask: Ask) -> Response {
   stream(&ask, live)
 }
 
+fn mask_of(holds: &[Hold]) -> u64 {
+  let mut mask = 0u64;
+  for h in holds {
+    if let Some(r) = &h.receipt {
+      for &t in &r.used.topics {
+        mask |= 1u64 << (t & 63);
+      }
+    }
+  }
+  mask
+}
+
 enum Drew {
   Html(String),
   Same,
@@ -65,12 +157,15 @@ enum Drew {
   Failed,
 }
 impl Live {
-  fn receipts(&self) -> impl Iterator<Item = (&String, Receipt)> {
+  fn receipts(&self) -> impl Iterator<Item = (&String, &Receipt)> {
     let hears = self.ask.surface.reads().changes.hears();
-    self.holds.iter().filter_map(|(id, h)| Some((id, Receipt::read(h)?))).filter(move |(_, r)| hears || !r.used.heard)
+    self.holds.iter().filter_map(|h| Some((&h.id, h.receipt.as_ref()?))).filter(move |(_, r)| hears || !r.used.heard)
   }
   fn stale(&self) -> HashSet<String> {
     self.receipts().filter(|(_, r)| !r.stands(&self.ask)).map(|(id, _)| id.clone()).collect()
+  }
+  fn has_stale_in(&self, added: u64) -> bool {
+    self.receipts().any(|(_, r)| r.used.topics.iter().any(|t| added & (1u64 << (t & 63)) != 0) && !r.stands(&self.ask))
   }
   fn due(&self) -> Option<Instant> {
     self.receipts().filter_map(|(_, r)| r.used.until).min().map(|u| Instant::now() + Duration::from_millis(u.saturating_sub(clock())))
@@ -81,7 +176,15 @@ impl Live {
     if ask.build() != self.ask.build() {
       return Drew::StaleBuild;
     }
-    let holds = self.holds.iter().map(|(a, b)| format!("{a}={b}")).collect::<Vec<_>>().join(",");
+    let mut holds = String::new();
+    for (i, h) in self.holds.iter().enumerate() {
+      if i > 0 {
+        holds.push(',');
+      }
+      holds.push_str(&h.id);
+      holds.push('=');
+      holds.push_str(&h.raw);
+    }
     let mut h = (*ask.headers).clone();
     match holds.parse() {
       Ok(v) => {
@@ -102,16 +205,18 @@ impl Live {
     let mut same = !self.closing;
     let returned = std::mem::take(&mut *sent.lock().unwrap());
     let returned_ids: HashSet<String> = returned.iter().map(|(id, _)| id.clone()).collect();
-    self.holds.retain(|(id, _)| !stale.contains(id) || returned_ids.contains(id));
+    self.holds.retain(|h| !stale.contains(&h.id) || returned_ids.contains(&h.id));
     for (id, is) in returned {
-      match self.holds.iter_mut().find(|h| h.0 == id) {
+      let receipt = Receipt::read(&is);
+      match self.holds.iter_mut().find(|h| h.id == id) {
         Some(h) => {
-          same &= print(&h.1) == print(&is);
-          h.1 = is
+          same &= print(&h.raw) == print(&is);
+          h.raw = is;
+          h.receipt = receipt;
         }
         None => {
           same = false;
-          self.holds.push((id, is))
+          self.holds.push(Hold { id, raw: is, receipt });
         }
       }
     }
@@ -143,7 +248,9 @@ impl Speaker for Live {
     let mut soonest = Instant::now();
     loop {
       let mut failed = false;
-      self.news.borrow_and_update();
+      self.watch.sync(&self.ask.surface.reads().changes, mask_of(&self.holds));
+      self.reset.borrow_and_update();
+      self.watch.mark_seen();
       let stale = self.stale();
       if !stale.is_empty() {
         sleep_until(soonest).await;
@@ -158,7 +265,12 @@ impl Speaker for Live {
             self.over = true;
             return None;
           }
-          Drew::Same => {}
+          Drew::Same => {
+            let added = self.watch.sync(&self.ask.surface.reads().changes, mask_of(&self.holds));
+            if added != 0 && self.has_stale_in(added) {
+              continue;
+            }
+          }
           Drew::Failed => {
             soonest += Duration::from_secs(2);
             failed = true
@@ -168,7 +280,8 @@ impl Speaker for Live {
       let due = if failed { Some(soonest) } else { self.due() }.map_or(quiet, |d| d.max(soonest)).min(quiet).min(self.until);
       tokio::select! {
           _ = sleep_until(due) => { let now = Instant::now(); if now >= self.until { return None }; if now >= quiet { return Some(STILL_HERE.into()) } }
-          r = self.news.changed() => r.ok()?,
+          r = self.reset.changed() => r.ok()?,
+          r = self.watch.changed() => r.ok()?,
           _ = self.ask.surface.stopped() => return None,
       }
     }

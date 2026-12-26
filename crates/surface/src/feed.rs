@@ -86,7 +86,11 @@ impl<T: Send + Sync + 'static> Feed<T> {
       .filter(|(b, _)| *b == self.0.born)
       .and_then(|(_, n)| n.parse::<u64>().ok())
       .filter(|n| *n <= past.0 && past.0 - n <= past.1.len() as u64);
-    (self.0.tell.subscribe(), past.0, from.map(|n| past.1.iter().filter(|x| x.0 > n).map(|x| x.1.clone()).collect()))
+    let missed = from.map(|n| {
+      let skip = past.1.len() - (past.0 - n) as usize;
+      past.1.range(skip..).map(|x| x.1.clone()).collect()
+    });
+    (self.0.tell.subscribe(), past.0, missed)
   }
 
   pub fn stream(&self, ask: Ask, draw: impl for<'a> Fn(&'a Ask, &T) -> Option<Patch<'a>> + Send + 'static) -> Response {

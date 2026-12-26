@@ -38,26 +38,33 @@ export const splitter = (bar: HTMLElement, set: (size: number) => void, signal: 
     { signal },
   );
   bar.addEventListener("dblclick", () => to(start), { signal });
+  let drag: { left: number; top: number; width: number; height: number; rtl: boolean } | undefined;
+  const stop = () => {
+    drag = undefined;
+    delete bar.dataset.dragging;
+  };
   bar.addEventListener(
     "pointerdown",
     (event) => {
       if (event.button) return;
       bar.setPointerCapture(event.pointerId);
       bar.dataset.dragging = "";
+      const { left, top, width, height } = bar.parentElement!.getBoundingClientRect();
+      drag = { left, top, width, height, rtl: across && mirrored(bar) };
     },
     { signal },
   );
   bar.addEventListener(
     "pointermove",
     ({ clientX, clientY }) => {
-      if (bar.dataset.dragging === undefined) return;
-      const { left, top, width, height } = bar.parentElement!.getBoundingClientRect();
+      if (!drag) return;
+      const { left, top, width, height, rtl } = drag;
       if (!width || !height) return;
       const part = across ? (clientX - left) / width : (clientY - top) / height;
-      to((across && mirrored(bar) ? 1 - part : part) * 100);
+      to((rtl ? 1 - part : part) * 100);
     },
     { signal },
   );
-  bar.addEventListener("lostpointercapture", () => delete bar.dataset.dragging, { signal });
-  signal.addEventListener("abort", () => delete bar.dataset.dragging);
+  bar.addEventListener("lostpointercapture", stop, { signal });
+  signal.addEventListener("abort", stop);
 };

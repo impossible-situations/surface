@@ -46,7 +46,7 @@
 }
 .day:hover { background: var(--hover); }
 .cell[data-outside] .day { color: var(--quiet); }
-.day[aria-current="date"] { font-weight: 700; }
+.day[aria-current="date"] { font-weight: 600; }
 .cell[aria-selected="true"] .day {
   background: var(--accent);
   color: var(--on-accent);

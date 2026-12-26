@@ -1,9 +1,10 @@
 /// <reference path="../env.d.ts" />
 import { scan } from "@surface/core";
+import { doc } from "./shared/dom.ts";
 import { formKey } from "./shared/form.ts";
 import { load, natively } from "./shared/load.ts";
 import { calm } from "./shared/slide.ts";
-import { fields, redraw, settle, value } from "./patch/fields.ts";
+import { fields, settle, unsent, value } from "./patch/fields.ts";
 import { match, morph, older, place, same, takeOut } from "./patch/match.ts";
 import { toast } from "./patch/toast.ts";
 
@@ -20,7 +21,6 @@ export const request = (url: string, init: RequestInit = {}, by: (to: URL, init:
   asking.set(token, performance.now());
   return by(to, init).finally(() => setTimeout(() => asking.delete(token), 6000));
 };
-const doc = document;
 const listed = (holds = "") =>
   holds
     .split(",")
@@ -59,10 +59,8 @@ export const hear = (html: string, stream?: string) => {
   while (heard.length && heard[0]![0] < first) heard.shift();
   if (asking.size) {
     const box = parseTemplates(html);
-    for (const part of [...box.content.children] as HTMLTemplateElement[]) {
-      const { toast: t, open, location: path, title } = part.dataset;
-      if (t !== undefined || open !== undefined || path !== undefined || title !== undefined) part.remove();
-    }
+    for (const part of [...box.content.children] as HTMLTemplateElement[])
+      if (["toast", "open", "location", "title"].some((k) => k in part.dataset)) part.remove();
     if (box.content.children.length) heard.push([performance.now(), stream ? `\0${stream}` : location.href, box.innerHTML]);
   }
   apply(html);
@@ -100,50 +98,53 @@ export const apply = (html: string, asked = Infinity) => {
         was,
         holds: inside,
       } = part.dataset;
-      const words = part.content.textContent!;
-      for (const el of part.content.querySelectorAll("[style]")) el.removeAttribute("style");
-      if (region) {
-        const target = doc.getElementById(region);
-        const next = part.content.firstElementChild;
-        const have = drawing(held.get(region));
-        if (was && drawing(was) !== have) {
-          if (!target || !is || drawing(is) !== have) match.lost = true;
-          else {
-            held.set(region, is);
-            [target, ...target.querySelectorAll(fields)].forEach(redraw);
+      if (region || into) {
+        for (const el of part.content.querySelectorAll("[style]")) el.removeAttribute("style");
+        if (region) {
+          const target = doc.getElementById(region);
+          const next = part.content.firstElementChild;
+          const have = drawing(held.get(region));
+          if (was && drawing(was) !== have) {
+            if (!target || !is || drawing(is) !== have) match.lost = true;
+            else {
+              held.set(region, is);
+              unsent(target);
+            }
+          } else if (target && next) {
+            touched(target);
+            const fresh = !older(next, target) && swap(target, next);
+            if (fresh || morph(target, next)) {
+              if (is) held.set(region, is);
+              for (const [id, one] of listed(inside)) held.set(id, one);
+            }
+            (fresh ? next : target).dispatchEvent(new Event("surface:filled"));
           }
-        } else if (target && next) {
-          touched(target);
-          const fresh = !older(next, target) && swap(target, next);
-          if (fresh || morph(target, next)) {
-            if (is) held.set(region, is);
-            for (const [id, one] of listed(inside)) held.set(id, one);
-          }
-          (fresh ? next : target).dispatchEvent(new Event("surface:filled"));
+        } else {
+          const next = part.content.firstElementChild;
+          const list = doc.getElementById(into!);
+          const now = doc.getElementById(move ?? next?.getAttribute("id") ?? "");
+          if (!list || (now && next && older(next, now))) continue;
+          touched(list);
+          if (now) touched(now);
+          const fresh = !!(now && next && swap(now, next));
+          if (!fresh && now && next) morph(now, next);
+          const el = fresh ? next : (now ?? next);
+          if (el) place(list, el, at);
+          if (fresh) next!.dispatchEvent(new Event("surface:filled"));
         }
-      } else if (into) {
-        const next = part.content.firstElementChild;
-        const list = doc.getElementById(into);
-        const now = doc.getElementById(move ?? next?.getAttribute("id") ?? "");
-        if (!list || (now && next && older(next, now))) continue;
-        touched(list);
-        if (now) touched(now);
-        const fresh = !!(now && next && swap(now, next));
-        if (!fresh && now && next) morph(now, next);
-        const el = fresh ? next : (now ?? next);
-        if (el) place(list, el, at);
-        if (fresh) next!.dispatchEvent(new Event("surface:filled"));
       } else if (text) {
         const el = doc.getElementById(text);
         if (!el) continue;
         touched(el);
-        el.textContent = words;
+        el.textContent = part.content.textContent!;
       } else if (gone) {
         const el = doc.getElementById(gone);
-        if (el) touched(el);
-        if (el) takeOut(el);
-      } else if (tone !== undefined) toast(words, tone);
-      else if (title !== undefined) doc.title = words;
+        if (el) {
+          touched(el);
+          takeOut(el);
+        }
+      } else if (tone !== undefined) toast(part.content.textContent!, tone);
+      else if (title !== undefined) doc.title = part.content.textContent!;
       else if (path) to = path;
       else if (open) shown = open;
       else if (follow && !doc.querySelector("[data-island='@surface/follow']")) {
@@ -182,8 +183,8 @@ export const here = () => location.pathname + location.search;
 export const deliver = (html: string, asked: number, from: string) => {
   fetched.clear();
   if (here() === from) return apply(html, asked);
-  const said = [...parseTemplates(html).content.children].filter((part) => (part as HTMLElement).dataset.toast !== undefined);
-  apply(said.map((part) => part.outerHTML).join(""));
+  for (const part of parseTemplates(html).content.children as HTMLCollectionOf<HTMLTemplateElement>)
+    if (part.dataset.toast !== undefined) toast(part.content.textContent!, part.dataset.toast);
   void refresh();
 };
 
@@ -342,7 +343,7 @@ export const send = async (form: HTMLFormElement, by: HTMLElement | null) => {
   const over = form.closest("dialog");
   form.inert = true;
   const wrong = () => [...form.querySelectorAll<HTMLElement>('[aria-invalid="true"]')];
-  const known = focus?.matches("input,select,textarea") ? wrong() : [];
+  const known = focus?.matches(fields) ? wrong() : [];
   const from = here();
   let saved = false;
   let refused = false;
@@ -356,16 +357,16 @@ export const send = async (form: HTMLFormElement, by: HTMLElement | null) => {
     if (failed(answer)) throw Error(`${answer.status}`);
     if (outdated(answer)) {
       if (answer.ok) {
-        const box = parseTemplates(await answer.text());
-        const to = box.content.querySelector<HTMLTemplateElement>("template[data-location]")?.dataset.location;
+        const to = parseTemplates(await answer.text()).content.querySelector<HTMLTemplateElement>("template[data-location]")?.dataset
+          .location;
         return await leave(to ?? location.href);
       }
       form.inert = false;
       return natively(form, by);
     }
     const html = await answer.text();
-    const box = parseTemplates(html);
-    if (over && answer.ok && ![...box.content.children].some((el) => (el as HTMLElement).dataset.region === over.id)) over.close();
+    if (over && answer.ok && ![...parseTemplates(html).content.children].some((el) => (el as HTMLElement).dataset.region === over.id))
+      over.close();
     if (answer.ok) for (const el of form.elements) settle(el, value(el));
     deliver(html, asked, from);
     const status = answer.status;

@@ -75,8 +75,16 @@ pub(super) fn settled(mut a: Response, ask: &Ask) -> Response {
 impl Ask {
   pub(super) fn new(surface: Surface, r: &Request, format: Format) -> Ask {
     let c = &surface.0.config.reader;
-    let zone = cookie(r.headers(), "surface-zone").replace("%2F", "/").replace("%2f", "/");
-    let reader = Reader::new(&c.language, &c.zone, (c.follow && !zone.is_empty()).then_some(&*zone), Reader::now());
+    let now = Reader::now();
+    let zone = if c.follow { cookie(r.headers(), "surface-zone") } else { "" };
+    let reader = if zone.is_empty() {
+      surface.0.reader.later(now)
+    } else if zone.contains("%2F") || zone.contains("%2f") {
+      let decoded = zone.replace("%2F", "/").replace("%2f", "/");
+      Reader::new(&c.language, &c.zone, Some(&decoded), now)
+    } else {
+      Reader::new(&c.language, &c.zone, Some(zone), now)
+    };
     Ask {
       reader,
       patch: format == Format::Patch,
@@ -90,7 +98,7 @@ impl Ask {
       own: Arc::default(),
       sent: Arc::default(),
       receipts: Arc::default(),
-      mine: Arc::new(Mutex::new(Mine::read(cookie(r.headers(), &mine_in(&surface))).map(Arc::new))),
+      mine: Arc::new(Mutex::new(Mine::read(cookie(r.headers(), &surface.0.mine_cookie)).map(Arc::new))),
       wrote: Arc::default(),
       only: None,
       surface,
@@ -156,7 +164,7 @@ impl Ask {
     self.get
   }
   pub fn is_secure(&self) -> bool {
-    self.surface.public(&self.headers)
+    self.surface.0.news.is_none() && self.surface.public(&self.headers)
   }
   pub fn in_timezone(mut self, zone: &str) -> Ask {
     self.reader = self.reader.at_place(zone, false);
@@ -196,7 +204,4 @@ impl Ask {
   }
 }
 
-pub(super) fn mine_in(s: &Surface) -> String {
-  format!("surface-mine{}", s.0.at.replace('/', "-"))
-}
 pub(super) const REMEMBERED: Duration = Duration::from_secs(60);

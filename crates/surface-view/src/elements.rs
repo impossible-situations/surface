@@ -121,8 +121,49 @@ pub(crate) const ENDS_A_PARAGRAPH: &[&str] = &[
   "ul",
 ];
 pub(crate) const TOLD: &[&str] = &["aria-label", "aria-description", "aria-valuetext", "title", "placeholder", "alt", "label"];
-pub(crate) const LINKS: &[&str] = &["href", "src", "action", "formaction", "from", "draft", "stream"];
+pub(crate) const LINKS: &[&str] = &["href", "src", "action", "formaction", "from", "draft", "stream", "cite", "data-arrives"];
+pub(crate) const RESERVED_DATA: &[&str] = &[
+  "data-island",
+  "data-live",
+  "data-l",
+  "data-from",
+  "data-draft",
+  "data-stream",
+  "data-refresh",
+  "data-holds",
+  "data-dev",
+  "data-build",
+  "data-unsaved",
+  "data-auto",
+  "data-guess",
+  "data-version",
+  "data-into",
+  "data-at",
+  "data-move",
+  "data-region",
+  "data-location",
+];
 const SVG: &[&str] = &["svg", "path", "use", "g", "rect", "circle", "line", "polyline", "ellipse", "polygon", "text", "tspan", "defs"];
+const SVG_ATTRS: &[&str] = &[
+  "fill",
+  "fill-opacity",
+  "fill-rule",
+  "stroke",
+  "stroke-width",
+  "stroke-linecap",
+  "stroke-linejoin",
+  "stroke-miterlimit",
+  "stroke-dasharray",
+  "stroke-dashoffset",
+  "stroke-opacity",
+  "opacity",
+  "transform",
+  "clip-rule",
+  "vector-effect",
+  "paint-order",
+  "shape-rendering",
+  "focusable",
+];
 const EVERY: &[&str] = &[
   "id",
   "class",
@@ -212,10 +253,34 @@ pub fn takes(tag: &str) -> Vec<&'static str> {
     "img" => &["src", "alt", "width", "height", "srcset", "sizes", "loading", "decoding", "fetchpriority"],
     "iframe" => &["src", "name", "width", "height", "loading"],
     "blockquote" | "del" | "ins" => &["cite"],
+    "svg" => &["viewBox", "preserveAspectRatio", "xmlns", "width", "height", "x", "y"],
+    "path" => &["d", "pathLength"],
+    "rect" => &["x", "y", "width", "height", "rx", "ry", "pathLength"],
+    "circle" => &["cx", "cy", "r", "pathLength"],
+    "ellipse" => &["cx", "cy", "rx", "ry", "pathLength"],
+    "line" => &["x1", "y1", "x2", "y2", "pathLength"],
+    "polyline" | "polygon" => &["points", "pathLength"],
+    "use" => &["href", "x", "y", "width", "height"],
+    "text" | "tspan" => &[
+      "x",
+      "y",
+      "dx",
+      "dy",
+      "rotate",
+      "textLength",
+      "lengthAdjust",
+      "text-anchor",
+      "dominant-baseline",
+      "font-size",
+      "font-weight",
+      "font-family",
+      "letter-spacing",
+    ],
     _ => &[],
   };
-  own.iter().chain(EVERY).copied().collect()
+  let svg = if SVG.contains(&tag) { SVG_ATTRS } else { &[] };
+  own.iter().chain(svg).chain(EVERY).copied().collect()
 }
 pub fn known(tag: &str, attr: &str) -> bool {
-  SVG.contains(&tag) || ["data-", "aria-", "on-"].iter().any(|p| attr.starts_with(p)) || attr == "refresh" || takes(tag).contains(&attr)
+  ["data-", "aria-", "on-"].iter().any(|p| attr.starts_with(p)) || attr == "refresh" || takes(tag).contains(&attr)
 }

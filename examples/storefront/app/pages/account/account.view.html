@@ -8,7 +8,7 @@
     </form>
   </group>
   <group if="name != ''">
-    <header><h3>{name}</h3><p>{about}</p></header>
+    <header><h2>{name}</h2><p>{about}</p></header>
     <Empty if="orders.is_empty()">No orders yet.</Empty>
     <ul if="!orders.is_empty()" class="orders"><li class="order" each="o in orders" data-key="{o.number}"><span>Order {o.number}<br><small><time value="{o.at}" />, {o.count.count('lamp', 'lamps')}</small></span> <strong>{o.total}</strong></li></ul>
     <form method="post" action="/shop/session/end"><button type="submit">Sign out</button></form>

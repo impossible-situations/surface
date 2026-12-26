@@ -315,7 +315,19 @@ pub fn app() -> App {
           )
         }),
       )
-      .route("/skill.md", get(|| async { ([(header::CONTENT_TYPE, "text/markdown; charset=utf-8")], SKILL) }))
+      .route(
+        "/skill.md",
+        get(|| async { ([(header::CONTENT_TYPE, "text/markdown; charset=utf-8"), (header::CACHE_CONTROL, "public, max-age=60")], SKILL) }),
+      )
+      .route(
+        "/robots.txt",
+        get(|| async {
+          (
+            [(header::CONTENT_TYPE, "text/plain; charset=utf-8"), (header::CACHE_CONTROL, "public, max-age=3600")],
+            "User-agent: *\nAllow: /\n",
+          )
+        }),
+      )
       .route(
         "/framework",
         get(|ask: Ask| async move {

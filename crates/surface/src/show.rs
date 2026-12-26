@@ -2,7 +2,7 @@ use crate::{
   changes::{Cursor, hash},
   held::Drawn,
   http::{Ask, Document, print},
-  reads::{Used, anew, clock, code, noted},
+  reads::{Used, anew, clock, noted, push_code},
 };
 use axum::{http::StatusCode, response::Response};
 use futures_util::future::try_join_all;
@@ -57,18 +57,25 @@ pub(crate) struct Receipt {
 const RECEIPT_HOLDS: usize = 48;
 impl Receipt {
   pub(crate) fn read(held: &str) -> Option<Receipt> {
-    let p: Vec<&str> = held.split('~').skip(1).collect();
-    let n = |i: usize| u64::from_str_radix(p.get(i)?, 36).ok();
-    let topics = p.get(5)?.split('.').filter(|t| !t.is_empty()).map(|t| u64::from_str_radix(t, 36).ok()).collect::<Option<_>>()?;
+    let mut p = held.split('~');
+    p.next()?;
+    let mut n = || u64::from_str_radix(p.next()?, 36).ok();
+    let (inputs, order, at, until, heard) = (n()?, n()?, n()?, n()?, n()?);
+    drop(n);
+    let rest = p.next()?;
+    if p.next().is_some() {
+      return None;
+    }
+    let topics = rest.split('.').filter(|t| !t.is_empty()).map(|t| u64::from_str_radix(t, 36).ok()).collect::<Option<_>>()?;
     Some(Receipt {
-      inputs: n(0)?,
-      since: Cursor { order: n(1)?, at: n(2)? },
+      inputs,
+      since: Cursor { order, at },
       used: Used {
-        until: match n(3)? {
+        until: match until {
           0 => None,
           u => Some(u),
         },
-        heard: n(4)? > 0,
+        heard: heard > 0,
         topics,
         ..Default::default()
       },
@@ -78,15 +85,25 @@ impl Receipt {
     if self.used.loose || self.used.topics.len() > RECEIPT_HOLDS {
       return String::new();
     }
-    format!(
-      "~{}~{}~{}~{}~{}~{}",
-      code(self.inputs),
-      code(self.since.order),
-      code(self.since.at),
-      code(self.used.until.unwrap_or(0)),
-      u8::from(self.used.heard),
-      self.used.topics.iter().map(|t| code(*t)).collect::<Vec<_>>().join(".")
-    )
+    let mut out = String::with_capacity(64 + self.used.topics.len() * 14);
+    out.push('~');
+    push_code(&mut out, self.inputs);
+    out.push('~');
+    push_code(&mut out, self.since.order);
+    out.push('~');
+    push_code(&mut out, self.since.at);
+    out.push('~');
+    push_code(&mut out, self.used.until.unwrap_or(0));
+    out.push('~');
+    out.push(if self.used.heard { '1' } else { '0' });
+    out.push('~');
+    for (i, t) in self.used.topics.iter().enumerate() {
+      if i > 0 {
+        out.push('.');
+      }
+      push_code(&mut out, *t);
+    }
+    out
   }
   pub(crate) fn stands(&self, ask: &Ask) -> bool {
     ask.surface.reads().stands(&self.used, self.since, None, ask.mine().as_deref())
@@ -296,7 +313,7 @@ impl<'a, E: Send + 'a> Part<'a, E> {
         if cfg!(debug_assertions) || cfg!(feature = "tools") {
           personal(self.id, &used.names);
         }
-      } else if !used.loose {
+      } else if !used.loose && (!used.topics.is_empty() || used.until.is_some()) {
         let told = Used { until: Some(used.until.unwrap_or(u64::MAX).min(clock() + 60_000)), ..used.clone() };
         reads.store(key, Arc::new(SharedPart(v.clone(), used.clone())), told, since, v.html.len());
       }
@@ -359,4 +376,83 @@ async fn prove<'a, E: Send + 'a>(
 fn plain(html: &str) -> String {
   let mut pieces = html.split("<time");
   pieces.next().into_iter().map(String::from).chain(pieces.map(|p| p.split_once("</time>").map_or(p, |x| x.1).to_string())).collect()
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::{Changes, Settings, http::tests::surface_with};
+  use axum::{Router, body::Body, extract::Request, routing::get};
+  use std::sync::atomic::AtomicU32;
+  use tower::ServiceExt;
+
+  #[test]
+  fn receipts_reject_extra_or_missing_segments() {
+    let valid = Receipt { inputs: 7, since: Cursor { order: 1, at: 2 }, used: Used { until: Some(9), heard: true, ..Default::default() } };
+    let text = format!("deadbeef{}", valid.text());
+    assert!(Receipt::read(&text).is_some());
+    assert!(Receipt::read(&format!("{text}~extra")).is_none());
+    assert!(Receipt::read("deadbeef~1~2~3~4~0").is_none());
+  }
+
+  #[tokio::test]
+  async fn shared_parts_cache_only_when_topics_or_expiry_are_declared() {
+    let s = surface_with(Settings::new(".").changes(Changes::alone()));
+    let untracked = Arc::new(AtomicU32::new(0));
+    let tracked = Arc::new(AtomicU32::new(0));
+    let (u, t) = (untracked.clone(), tracked.clone());
+    let app = s.around(
+      Router::new()
+        .route(
+          "/untracked",
+          get(move |ask: Ask| {
+            let u = u.clone();
+            async move {
+              ask
+                .show::<std::convert::Infallible>(Document::titled("U"))
+                .part("p", || {
+                  let u = u.clone();
+                  async move { Ok(View::kept(&format!("<p>{}</p>", u.fetch_add(1, Relaxed)))) }
+                })
+                .shared()
+                .send()
+                .await
+                .unwrap()
+            }
+          }),
+        )
+        .route(
+          "/tracked",
+          get(move |ask: Ask| {
+            let t = t.clone();
+            async move {
+              ask
+                .show::<std::convert::Infallible>(Document::titled("T"))
+                .part("p", || {
+                  let (ask, t) = (ask.clone(), t.clone());
+                  async move {
+                    let n = ask
+                      .read("k")
+                      .told("items")
+                      .shared()
+                      .get(|| async { Ok::<_, std::convert::Infallible>(t.fetch_add(1, Relaxed)) })
+                      .await?;
+                    Ok(View::kept(&format!("<p>{n}</p>")))
+                  }
+                })
+                .shared()
+                .send()
+                .await
+                .unwrap()
+            }
+          }),
+        ),
+    );
+    for _ in 0..2 {
+      app.clone().oneshot(Request::builder().uri("/untracked?_format=patch").body(Body::empty()).unwrap()).await.unwrap();
+      app.clone().oneshot(Request::builder().uri("/tracked?_format=patch").body(Body::empty()).unwrap()).await.unwrap();
+    }
+    assert_eq!(untracked.load(Relaxed), 2);
+    assert_eq!(tracked.load(Relaxed), 1);
+  }
 }

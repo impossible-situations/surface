@@ -18,7 +18,7 @@ export const listbox = (
   { ask, many, chosen, found }: Extra = {},
 ) => {
   const options = () => [...list.querySelectorAll<HTMLElement>("[role=option]:not([data-none])")];
-  const shown = () => options().filter((option) => !option.hidden && option.ariaDisabled !== "true");
+  const visible = (all: HTMLElement[]) => all.filter((option) => !option.hidden && option.ariaDisabled !== "true");
   let at: HTMLElement | undefined;
   let early = false;
   let typed = !list.popover;
@@ -30,9 +30,9 @@ export const listbox = (
     at.toggleAttribute("data-at", on);
     if (!chosen) at.ariaSelected = String(on);
   };
-  const paint = () => {
+  const paint = (all = options()) => {
     const values = chosen?.();
-    if (values) for (const option of options()) option.ariaSelected = String(values.includes(option.dataset.value!));
+    if (values) for (const option of all) option.ariaSelected = String(values.includes(option.dataset.value!));
   };
   const point = (next?: HTMLElement) => {
     mark(false);
@@ -61,13 +61,14 @@ export const listbox = (
   };
   const filter = () => {
     const want = typed ? input.value.trim().toLowerCase() : "";
+    const all = options();
     if (!ask)
-      for (const option of options())
-        option.hidden = !` ${option.textContent!.trim().toLowerCase().replace(/\s+/g, " ")}`.includes(` ${want}`);
-    open(shown().length > 0 || !!list.querySelector("[data-none]"));
-    paint();
-    point((!typed && !many && shown().find((option) => option.ariaSelected === "true")) || shown()[0]);
-    found?.(shown().length);
+      for (const option of all) option.hidden = !` ${option.textContent!.trim().toLowerCase().replace(/\s+/g, " ")}`.includes(` ${want}`);
+    const rows = visible(all);
+    open(rows.length > 0 || !!list.querySelector("[data-none]"));
+    paint(all);
+    point((!typed && !many && rows.find((option) => option.ariaSelected === "true")) || rows[0]);
+    found?.(rows.length);
     if (early && at) choose(at);
   };
   const find = () => {
@@ -136,7 +137,7 @@ export const listbox = (
       if (step) {
         if (input.ariaExpanded !== "true") find();
         else {
-          const rows = shown();
+          const rows = visible(options());
           point(step(rows, rows.indexOf(at!)));
         }
       } else if (event.key === "Enter" && (list.ariaBusy === "true" || (!at && !list.popover && !list.childElementCount))) early = true;
@@ -160,5 +161,5 @@ export const listbox = (
     { signal },
   );
   signal.addEventListener("abort", stop);
-  return paint;
+  return () => paint();
 };

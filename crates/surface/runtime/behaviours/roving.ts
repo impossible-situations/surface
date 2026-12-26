@@ -3,18 +3,19 @@ import { along, chord, stop } from "@surface/keys";
 const typing = (el: Element) => el.matches("textarea,input:not([type=checkbox],[type=radio],[type=button])") && (el as HTMLInputElement);
 
 export const roving = (list: HTMLElement, items: () => HTMLElement[], signal: AbortSignal, moved?: (item: HTMLElement) => void) => {
-  const holding = (at: EventTarget | null) => items().findIndex((item) => item.contains(at as Node));
+  const holding = (all: HTMLElement[], at: EventTarget | null) => all.findIndex((item) => item.contains(at as Node));
 
   const fix = () => {
     const all = items();
-    if (all.filter((item) => item.tabIndex === 0).length !== 1) stop(all, all[Math.max(holding(document.activeElement), 0)]);
+    if (all.filter((item) => item.tabIndex === 0).length !== 1) stop(all, all[Math.max(holding(all, document.activeElement), 0)]);
   };
 
   list.addEventListener(
     "focusin",
     ({ target }) => {
-      const item = items()[holding(target)];
-      if (item) stop(items(), item);
+      const all = items();
+      const item = all[holding(all, target)];
+      if (item) stop(all, item);
     },
     { signal },
   );
@@ -22,7 +23,7 @@ export const roving = (list: HTMLElement, items: () => HTMLElement[], signal: Ab
     "keydown",
     (event) => {
       const all = items();
-      const at = holding(event.target);
+      const at = holding(all, event.target);
       const by = along(list, event.key, list.ariaOrientation === "vertical");
       const field = typing(event.target as Element);
       if (at < 0 || chord(event) || event.shiftKey) return;

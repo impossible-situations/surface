@@ -162,7 +162,7 @@ async fn lamp(Path(id): Path<String>, ask: Ask) -> Response {
   let Some(item) = Item::named(&id, &ask.query("finish"), &ask.query("size")) else { return missing(&ask) };
   let shown = product(item);
   if ask.wants_markdown() {
-    return ask.markdown(ask.surface.text("product", &shown, &ask.surface.anyone()));
+    return ask.markdown_shared(ask.surface.text("product", &shown, &ask.surface.anyone()));
   }
   let about = serde_json::json!({
       "@context": "https://schema.org", "@type": "Product", "name": shown.name, "description": shown.about, "sku": shown.id,
@@ -185,7 +185,11 @@ async fn price(State(shop): S, ask: Ask) -> Response {
 
 async fn see_bag(State(shop): S, ask: Ask) -> Response {
   let body = bag(&ask, &shop.sessions.of(&ask), "bag-here", "");
-  page(&ask, ask.view("alone", &Alone { key: "bag".into(), title: "Your bag".into(), body }), Document::titled("Your bag"))
+  page(
+    &ask,
+    ask.view("alone", &Alone { key: "bag".into(), title: "Your bag".into(), body }),
+    Document::titled("Your bag").meta("description", "Items in your Lantern Street bag."),
+  )
 }
 async fn add(State(shop): S, ask: Ask, sent: Bytes) -> Response {
   let Some(item) = Item::from_key(&field(&sent, "item")) else { return StatusCode::BAD_REQUEST.into_response() };
@@ -255,7 +259,11 @@ const WHY: &str = "Sign in to place your order. Your bag comes with you.";
 async fn see_account(State(shop): S, ask: Ask) -> Response {
   let then = ask.query("then") == "bag";
   let body = account(&ask, &shop.sessions.of(&ask), "account-here", if then { WHY } else { "" }, if then { "bag" } else { "" });
-  page(&ask, ask.view("alone", &Alone { key: "account".into(), title: "Your account".into(), body }), Document::titled("Your account"))
+  page(
+    &ask,
+    ask.view("alone", &Alone { key: "account".into(), title: "Your account".into(), body }),
+    Document::titled("Your account").meta("description", "Sign in and review your Lantern Street orders."),
+  )
 }
 async fn sign_in(State(shop): S, ask: Ask, sent: Bytes) -> Response {
   let who = field(&sent, "person");

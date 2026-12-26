@@ -1,4 +1,4 @@
-use crate::shelf::Shelf;
+use crate::shelf::Sharded;
 use memchr::memmem::Finder;
 use std::{
   borrow::Cow,
@@ -23,21 +23,99 @@ impl<'a> Drawn<'a> {
   }
 }
 
-pub(crate) struct Keyed(u64);
+const K: u64 = 0xa076_1d64_78bd_642e;
+const P: u64 = 0xe703_7ed1_a0b4_28da;
+
+#[inline(always)]
+fn mix64(a: u64, b: u64) -> u64 {
+  let r = (a as u128).wrapping_mul(b as u128);
+  (r as u64) ^ ((r >> 64) as u64)
+}
+
+pub(crate) struct Keyed(u64, u64);
+
+pub(crate) struct FastHasher {
+  state: u64,
+  k1: u64,
+}
+
+impl Hasher for FastHasher {
+  #[inline]
+  fn write(&mut self, mut bytes: &[u8]) {
+    let mut s = self.state;
+    let k1 = self.k1;
+    let len = bytes.len() as u64;
+    while bytes.len() >= 16 {
+      let a = u64::from_le_bytes(bytes[..8].try_into().unwrap());
+      let b = u64::from_le_bytes(bytes[8..16].try_into().unwrap());
+      s = mix64(s ^ a, k1 ^ b);
+      bytes = &bytes[16..];
+    }
+    if bytes.len() >= 8 {
+      let a = u64::from_le_bytes(bytes[..8].try_into().unwrap());
+      s = mix64(s ^ a, k1);
+      bytes = &bytes[8..];
+    }
+    if !bytes.is_empty() {
+      let mut tail = 0u64;
+      for (i, &b) in bytes.iter().enumerate() {
+        tail |= (b as u64) << (i * 8);
+      }
+      s = mix64(s ^ tail, k1 ^ P);
+    }
+    self.state = mix64(s ^ len, k1 ^ K);
+  }
+  #[inline]
+  fn write_u64(&mut self, i: u64) {
+    self.state = mix64(self.state ^ i, self.k1 ^ K);
+  }
+  #[inline]
+  fn finish(&self) -> u64 {
+    mix64(self.state, self.k1 ^ P)
+  }
+}
+
 impl BuildHasher for Keyed {
-  type Hasher = DefaultHasher;
-  fn build_hasher(&self) -> DefaultHasher {
-    let mut h = DefaultHasher::new();
-    h.write_u64(self.0);
-    h
+  type Hasher = FastHasher;
+  #[inline]
+  fn build_hasher(&self) -> FastHasher {
+    FastHasher { state: self.0, k1: self.1 }
+  }
+}
+
+impl Keyed {
+  fn new(key: Option<&[u8]>) -> Keyed {
+    let (k0, k1) = match key {
+      Some(k) => {
+        let mut h0 = DefaultHasher::new();
+        (0u8, k).hash(&mut h0);
+        let mut h1 = DefaultHasher::new();
+        (1u8, k).hash(&mut h1);
+        (h0.finish(), h1.finish())
+      }
+      None => {
+        let s = RandomState::new();
+        (s.hash_one(0u64), s.hash_one(1u64))
+      }
+    };
+    Keyed(k0, k1 | 1)
+  }
+  #[inline]
+  fn mix(&self, a: u64, b: &str) -> u64 {
+    let mut h = self.build_hasher();
+    h.write_u64(a);
+    h.write(b.as_bytes());
+    h.finish()
   }
 }
 
 pub(crate) struct Held {
   by: Keyed,
-  kept: Mutex<Shelf<u64, Arc<Outline>>>,
+  kept: Sharded<u64, Arc<Outline>>,
   id: Name,
   key: Name,
+  live: Finder<'static>,
+  stream: Finder<'static>,
 }
 
 pub(crate) struct Sent {
@@ -45,12 +123,19 @@ pub(crate) struct Sent {
   pub short: Option<Arc<str>>,
 }
 
-struct Open<'a, H> {
+struct KeyedOpen<'a> {
+  hasher: FastHasher,
+  is_id: bool,
+  key: &'a str,
+  prev: Option<usize>,
+}
+
+struct Open<'a> {
   tag: &'a str,
   from: usize,
   path: u64,
   nodes: u64,
-  keyed: Option<H>,
+  keyed: Option<KeyedOpen<'a>>,
 }
 
 pub(crate) fn tag_end(s: &str) -> Option<usize> {
@@ -69,9 +154,6 @@ pub(crate) fn tag_end(s: &str) -> Option<usize> {
   None
 }
 
-fn moves(html: &str) -> bool {
-  html.contains(" data-live=\"") || html.contains(" data-stream=\"")
-}
 const SMALL: usize = 1024;
 const SPARE: usize = 48;
 
@@ -89,56 +171,60 @@ impl Name {
 impl Held {
   pub(crate) fn new(most: usize, key: Option<&[u8]>) -> Held {
     Held {
-      by: Keyed(key.map_or_else(
-        || RandomState::new().hash_one(0),
-        |k| {
-          let mut h = DefaultHasher::new();
-          k.hash(&mut h);
-          h.finish()
-        },
-      )),
-      kept: Mutex::new(Shelf::new(most)),
+      by: Keyed::new(key),
+      kept: Sharded::new(most),
       id: Name::new(" id=\""),
       key: Name::new(" data-key=\""),
+      live: Finder::new(" data-live=\""),
+      stream: Finder::new(" data-stream=\""),
     }
+  }
+
+  fn moves(&self, s: &str) -> bool {
+    let b = s.as_bytes();
+    self.live.find(b).is_some() || self.stream.find(b).is_some()
   }
 
   pub(crate) fn send(&self, d: &Drawn<'_>, had: Option<&str>, small: bool) -> Option<Sent> {
     let html = &*d.html;
     if html.len() < SMALL {
-      return (small && !moves(html)).then(|| Sent { is: format!("{:x}", self.by.hash_one(html)), short: None });
+      return (small && !self.moves(html)).then(|| Sent { is: format!("{:x}", self.by.hash_one(html)), short: None });
     }
-    let had = had.and_then(|h| u64::from_str_radix(h, 16).ok()).and_then(|h| self.kept.lock().unwrap().find(&h));
+    let had = had.and_then(|h| u64::from_str_radix(h, 16).ok()).and_then(|h| self.kept.find(h));
     let mut first = None;
     let outline = d
       .outline
       .get_or_init(|| {
-        let (outline, short) = (!moves(html)).then(|| self.outline(html, had.as_deref()))??;
+        let (outline, short) = self.outline(html, had.as_deref())?;
         first = Some(short);
         Some(Arc::new(outline))
       })
       .clone()?;
-    self.kept.lock().unwrap().keep(outline.whole, outline.clone(), outline.marks.len());
+    self.kept.keep_if_stale(outline.whole, outline.clone(), outline.marks.len());
     let short = had.and_then(|had| {
-      let mut last = d.short.lock().unwrap();
-      if let Some((_, s)) = last.as_ref().filter(|l| l.0 == had.whole) {
+      if let Some((_, s)) = d.short.lock().unwrap().as_ref().filter(|l| l.0 == had.whole) {
         return Some(s.clone());
       }
-      let s: Arc<str> = first.map_or_else(|| Some(self.outline(html, Some(&had))?.1), Some)?.into();
-      *last = Some((had.whole, s.clone()));
+      let s: Arc<str> = match first {
+        Some(s) => s.into(),
+        None => self.outline(html, Some(&had))?.1.into(),
+      };
+      *d.short.lock().unwrap() = Some((had.whole, s.clone()));
       Some(s)
     });
     Some(Sent { is: format!("{:x}", outline.whole), short })
   }
 
   fn outline(&self, html: &str, had: Option<&Outline>) -> Option<(Outline, String)> {
-    let mix = |a: u64, b: &str| self.by.hash_one((a, b));
-    let mut open: Vec<Open<'_, _>> = vec![Open { tag: "", from: 0, path: 0, nodes: 0, keyed: None }];
+    let mut open: Vec<Open<'_>> = vec![Open { tag: "", from: 0, path: 0, nodes: 0, keyed: None }];
+    let mut keyed_top: Option<usize> = None;
     let (mut marks, mut short, mut at, mut roots, mut told) =
       (vec![], String::with_capacity(if had.is_some() { html.len() } else { 0 }), 0, 0, 0);
-    let mut tell = |open: &mut Vec<Open<'_, _>>, to: usize| {
-      if let Some(h) = open.iter_mut().rev().find_map(|o| o.keyed.as_mut()) {
-        Hasher::write(h, &html.as_bytes()[told..to])
+    let mut tell = |open: &mut [Open<'_>], top: Option<usize>, to: usize| {
+      if let Some(idx) = top
+        && let Some(k) = open[idx].keyed.as_mut()
+      {
+        k.hasher.write(&html.as_bytes()[told..to]);
       }
       told = to;
     };
@@ -150,14 +236,14 @@ impl Held {
     while at < html.len() {
       let Some(lt) = html[at..].find('<') else {
         let on = open.last_mut()?;
-        on.nodes = mix(on.nodes, "#");
+        on.nodes = self.by.mix(on.nodes, "#");
         said(&mut short, &html[at..]);
-        tell(&mut open, html.len());
+        tell(&mut open, keyed_top, html.len());
         break;
       };
       if lt > 0 {
         let on = open.last_mut()?;
-        on.nodes = mix(on.nodes, "#");
+        on.nodes = self.by.mix(on.nodes, "#");
         said(&mut short, &html[at..at + lt]);
       }
       let from = at + lt;
@@ -174,38 +260,47 @@ impl Held {
       if all.starts_with("</") {
         said(&mut short, all);
         if open.last()?.keyed.is_some() {
-          tell(&mut open, to)
+          tell(&mut open, keyed_top, to);
         }
         let done = open.pop().filter(|o| !open.is_empty() && all[2..].strip_prefix(o.tag) == Some(">"))?;
-        self.close(done, &mut open, &mut marks, &mut short, had);
+        self.close(done, &mut open, &mut keyed_top, &mut marks, &mut short, had);
         continue;
+      }
+      if self.moves(all) {
+        return None;
       }
       let tag = &all[1..1 + all[1..].find(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/')?];
       roots += (open.len() == 1) as usize;
       let on = open.last_mut()?;
-      let key = self.id.of(all).or_else(|| self.key.of(all)).filter(|k| !k.is_empty());
+      let key = match self.id.of(all) {
+        Some(k) => (!k.is_empty()).then_some((true, k)),
+        None => self.key.of(all).filter(|k| !k.is_empty()).map(|k| (false, k)),
+      };
       let path = match key {
-        Some(k) => mix(on.path, k),
+        Some((_, k)) => self.by.mix(on.path, k),
         None => {
-          on.nodes = mix(on.nodes, tag);
-          mix(on.path ^ on.nodes, "")
+          on.nodes = self.by.mix(on.nodes, tag);
+          self.by.mix(on.path ^ on.nodes, "")
         }
       };
-      if key.is_some() {
-        tell(&mut open, from)
-      }
-      open.push(Open { tag, from: short.len(), path, nodes: 0, keyed: key.map(|_| self.by.build_hasher()) });
+      let keyed = key.map(|(is_id, k)| {
+        tell(&mut open, keyed_top, from);
+        let prev = keyed_top;
+        keyed_top = Some(open.len());
+        KeyedOpen { hasher: self.by.build_hasher(), is_id, key: k, prev }
+      });
+      open.push(Open { tag, from: short.len(), path, nodes: 0, keyed });
       said(&mut short, all);
       if VOID.contains(&tag) || all.ends_with("/>") {
         if key.is_some() {
-          tell(&mut open, to)
+          tell(&mut open, keyed_top, to);
         }
         let done = open.pop()?;
-        self.close(done, &mut open, &mut marks, &mut short, had)
+        self.close(done, &mut open, &mut keyed_top, &mut marks, &mut short, had);
       }
     }
     let &(root, whole) = marks.last()?;
-    if open.len() != 1 || roots != 1 || root != mix(0, self.id.of(&html[..tag_end(html)?])?) {
+    if open.len() != 1 || roots != 1 || root != self.by.mix(0, self.id.of(&html[..tag_end(html)?])?) {
       return None;
     }
     marks.sort_unstable();
@@ -217,35 +312,44 @@ impl Held {
     Some((Outline { whole, marks }, short))
   }
 
-  fn close<H: Hasher>(
+  fn close(
     &self,
-    done: Open<'_, H>,
-    open: &mut [Open<'_, H>],
+    done: Open<'_>,
+    open: &mut [Open<'_>],
+    keyed_top: &mut Option<usize>,
     marks: &mut Vec<(u64, u64)>,
     short: &mut String,
     had: Option<&Outline>,
   ) {
-    let Some(h) = done.keyed else { return };
-    let is = h.finish();
+    let Some(k) = done.keyed else { return };
+    *keyed_top = k.prev;
+    let is = k.hasher.finish();
     marks.push((done.path, is));
-    if let Some(h) = open.iter_mut().rev().find_map(|o| o.keyed.as_mut()) {
-      h.write_u64(is)
+    if let Some(idx) = *keyed_top
+      && let Some(parent) = open[idx].keyed.as_mut()
+    {
+      parent.hasher.write_u64(is);
     }
     if !had.is_some_and(|o| is != 0 && o.marks.binary_search_by_key(&done.path, |m| m.0).is_ok_and(|i| o.marks[i].1 == is)) {
       return;
     }
-    let head = &short[done.from..done.from + tag_end(&short[done.from..]).map_or(0, |i| i + 1)];
-    let (name, key) = if let Some(k) = self.id.of(head) { ("id", k) } else { ("data-key", self.key.of(head).unwrap_or("")) };
-    if key.is_empty() || short.len() - done.from < SPARE + key.len() + 2 * done.tag.len() {
+    if short.len() - done.from < SPARE + k.key.len() + 2 * done.tag.len() {
       return;
     }
-    let stub = if VOID.contains(&done.tag) {
-      format!("<{0} {name}=\"{key}\" data-same>", done.tag)
-    } else {
-      format!("<{0} {name}=\"{key}\" data-same></{0}>", done.tag)
-    };
+    let name = if k.is_id { "id" } else { "data-key" };
     short.truncate(done.from);
-    short.push_str(&stub);
+    short.push('<');
+    short.push_str(done.tag);
+    short.push(' ');
+    short.push_str(name);
+    short.push_str("=\"");
+    short.push_str(k.key);
+    short.push_str("\" data-same>");
+    if !VOID.contains(&done.tag) {
+      short.push_str("</");
+      short.push_str(done.tag);
+      short.push('>');
+    }
   }
 }
 

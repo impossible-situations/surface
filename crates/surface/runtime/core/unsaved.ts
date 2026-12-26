@@ -1,7 +1,7 @@
 import { page } from "@surface/core";
+import { doc } from "./shared/dom.ts";
 import { formKey } from "./shared/form.ts";
 
-const doc = document;
 const nav = self.navigation;
 const clean = new WeakMap<HTMLFormElement, string>();
 const pressed = new WeakMap<HTMLFormElement, number>();
@@ -9,6 +9,20 @@ const body = (form: HTMLFormElement) => formKey(new FormData(form));
 const changed = (form: HTMLFormElement) => !!pressed.get(form) || (clean.has(form) && clean.get(form) !== body(form));
 const any = () => [...doc.querySelectorAll<HTMLFormElement>("form[data-unsaved]")].some(changed);
 const mark = (form: HTMLFormElement) => (form.dataset.unsaved = changed(form) ? "yes" : "");
+const touched = (el: any) =>
+  el.type === "file"
+    ? !!el.files?.length
+    : el.type === "checkbox" || el.type === "radio"
+      ? el.checked !== el.defaultChecked
+      : el.options
+        ? el.multiple
+          ? [...el.options].some((o: HTMLOptionElement) => o.selected !== o.defaultSelected)
+          : el.selectedIndex !==
+            Math.max(
+              [...el.options].findIndex((o: HTMLOptionElement) => o.defaultSelected),
+              0,
+            )
+        : "defaultValue" in el && el.localName !== "output" && el.value !== el.defaultValue;
 const asServed = (form: HTMLFormElement) => {
   const copy = form.cloneNode(true) as HTMLFormElement;
   const id = form.getAttribute("id");
@@ -26,12 +40,14 @@ const asServed = (form: HTMLFormElement) => {
 };
 
 export const mount = (form: HTMLFormElement) => {
-  clean.set(form, asServed(form));
-  mark(form);
+  const early = [...form.elements].some(touched);
+  clean.set(form, early ? asServed(form) : body(form));
+  if (early) mark(form);
+  else form.dataset.unsaved = "";
   try {
     if (sessionStorage.getItem("surface-keep")) void import("@surface/patch");
   } catch {}
-  for (const type of ["input", "click", "change", "reset"]) form.addEventListener(type, () => queueMicrotask(() => mark(form)));
+  for (const type of ["input", "change", "reset"]) form.addEventListener(type, () => queueMicrotask(() => mark(form)));
   form.addEventListener("submit", ({ submitter }) => {
     const { draft } = form.dataset;
     if (draft && submitter?.getAttribute("formaction") === draft) pressed.set(form, (pressed.get(form) ?? 0) + 1);
@@ -40,8 +56,10 @@ export const mount = (form: HTMLFormElement) => {
   form.addEventListener("surface:settled", (event) => {
     const { saved, draft, by } = (event as CustomEvent<{ saved: boolean; draft: boolean; by: HTMLElement | null }>).detail;
     if (draft && by) pressed.set(form, Math.max((pressed.get(form) ?? 0) - 1, 0));
-    if (saved && !draft) clean.set(form, body(form));
-    mark(form);
+    if (saved && !draft) {
+      clean.set(form, body(form));
+      form.dataset.unsaved = pressed.get(form) ? "yes" : "";
+    } else mark(form);
   });
 };
 

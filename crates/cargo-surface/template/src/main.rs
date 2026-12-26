@@ -67,10 +67,13 @@ fn shelf(ask: &Ask, books: &[Book], sent: Added, error: &str) -> Response {
             error: error.into(),
         },
     );
+    let doc = Document::titled("Reading list")
+        .meta("description", "Books to read and notes on them.")
+        .meta("color-scheme", "light dark");
     if error.is_empty() {
-        ask.page(&[("main", main)], Document::titled("Reading list"))
+        ask.page(&[("main", main)], doc)
     } else {
-        ask.refuse(&[("main", main)], Document::titled("Reading list"))
+        ask.refuse(&[("main", main)], doc)
     }
 }
 
@@ -97,10 +100,10 @@ async fn add(State(books): Books, ask: Ask, Form(sent): Form<Added>) -> Response
 }
 
 fn one(ask: &Ask, book: &Book) -> Response {
-    ask.page(
-        &[("main", ask.view("book", book))],
-        Document::titled(&book.title),
-    )
+    let doc = Document::titled(&book.title)
+        .meta("description", format!("{} by {}.", book.title, book.author))
+        .meta("color-scheme", "light dark");
+    ask.page(&[("main", ask.view("book", book))], doc)
 }
 
 async fn show(State(books): Books, Path(id): Path<String>, ask: Ask) -> Response {

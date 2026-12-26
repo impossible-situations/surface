@@ -24,6 +24,7 @@ pub struct Theme {
 }
 
 const WORK: u64 = 100_000;
+const MOST_BYTES: usize = 256 * 1024;
 
 impl Theme {
   pub fn read(offer: &Offer, own: Vec<(String, String)>, page: &str) -> Result<Theme, Vec<Fault>> {
@@ -32,6 +33,9 @@ impl Theme {
   pub fn over(mut files: Files, offer: &Offer, own: Vec<(String, String)>, page: &str) -> Result<Theme, Vec<Fault>> {
     let Offer { assets, modules, .. } = offer;
     let refuse = |file: &str, text: String, help: &str| vec![Fault::new(file, Pos::START, "theme", text, Some(help.into()))];
+    if own.iter().fold(0usize, |acc, (n, t)| acc.saturating_add(n.len()).saturating_add(t.len())) > MOST_BYTES {
+      return Err(refuse("theme.json", "a theme exceeds the size limit".into(), "keep the theme's files under 256 KiB"));
+    }
     if let Some((n, _)) = own.iter().find(|(n, _)| {
       let low = n.to_ascii_lowercase();
       [".ts", ".js", ".mjs", ".cjs", ".mts", ".cts"].iter().any(|ext| low.ends_with(ext))
@@ -44,6 +48,14 @@ impl Theme {
       LAYERED.contains(&leaf) || leaf == FACES
     }) {
       return Err(refuse(n, "a theme cannot bring layered styles".into(), "set tokens in tokens.json and style your views"));
+    }
+    if let Some((n, _)) = own.iter().find(|(n, text)| {
+      n.to_ascii_lowercase().ends_with(".css") && {
+        let low = normalize_css(text);
+        ["@import", "@font-face", "url(", "image-set(", "src("].iter().any(|bad| low.contains(bad))
+      }
+    }) {
+      return Err(refuse(n, "a theme's styles cannot fetch external resources".into(), "use plain CSS values and tokens"));
     }
     let schema = own
       .iter()
@@ -163,6 +175,59 @@ pub fn folder(dir: &str) -> Result<Vec<(String, String)>, String> {
   Ok(out)
 }
 
+fn normalize_css(text: &str) -> String {
+  let mut out = String::with_capacity(text.len());
+  let bytes = text.as_bytes();
+  let mut i = 0;
+  while i < bytes.len() {
+    if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
+      i += 2;
+      while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+        i += 1;
+      }
+      i = (i + 2).min(bytes.len());
+    } else if bytes[i] == b'\\' {
+      i += 1;
+      if i >= bytes.len() {
+        break;
+      }
+      if bytes[i].is_ascii_hexdigit() {
+        let mut code = 0u32;
+        let mut n = 0;
+        while i < bytes.len() && n < 6 && bytes[i].is_ascii_hexdigit() {
+          code = code * 16 + (bytes[i] as char).to_digit(16).unwrap();
+          i += 1;
+          n += 1;
+        }
+        if bytes.get(i) == Some(&b'\r') && bytes.get(i + 1) == Some(&b'\n') {
+          i += 2;
+        } else if bytes.get(i).is_some_and(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0c)) {
+          i += 1;
+        }
+        if let Some(c) = char::from_u32(code).filter(|&c| c != '\0') {
+          for lc in c.to_lowercase() {
+            out.push(lc);
+          }
+        }
+      } else if let Some(c) = text[i..].chars().next() {
+        i += c.len_utf8();
+        if !matches!(c, '\n' | '\r' | '\x0c') {
+          for lc in c.to_lowercase() {
+            out.push(lc);
+          }
+        }
+      }
+    } else {
+      let c = text[i..].chars().next().unwrap();
+      i += c.len_utf8();
+      for lc in c.to_lowercase() {
+        out.push(lc);
+      }
+    }
+  }
+  out
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -218,6 +283,21 @@ mod tests {
     for name in ["reset.css", "tokens.css", "base.css", "faces.css", "001:tokens.css"] {
       refuses((name, ":root { --x: red; }"), "layered");
     }
+    for bad in [
+      "@import url(https://evil.test/x.css);",
+      "@IMPORT 'x.css';",
+      "@\\69mport 'https://evil.test/x.css';",
+      "@font-face { font-family: x; }",
+      ".root { background: URL(https://evil.test/a.png); }",
+      ".root { background: u\\72 l(https://evil.test/a.png); }",
+      ".root { background: \\75\\72\\6c(https://evil.test/a.png); }",
+      ".root { background: image-set('a.png' 1x); }",
+      ".root { background: src('a.png'); }",
+    ] {
+      refuses(("home.css", bad), "external resources");
+    }
+    let huge = "a".repeat(MOST_BYTES + 1);
+    refuses(("home.css", &huge), "size limit");
     refuses(("home.view.html", "<h1>{secret}</h1>"), "`secret` is not a field");
     refuses(("home.view.md", "# {title}"), "has a case for `stock` being `out`");
   }

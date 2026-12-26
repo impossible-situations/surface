@@ -12,7 +12,7 @@ const UNSTAMPED: &str = "0.0.0";
 const AGAIN: i32 = 75;
 const SKILL: &str = include_str!("../skills/surface/SKILL.md");
 const KIT: &str = include_str!("../skills/surface-kit/SKILL.md");
-const FILES: [(&str, &str); 13] = [
+const FILES: [(&str, &str); 14] = [
   ("Cargo.toml", include_str!("../template/manifest.toml")),
   (".gitignore", include_str!("../template/ignore")),
   ("CLAUDE.md", include_str!("../template/CLAUDE.md")),
@@ -21,6 +21,7 @@ const FILES: [(&str, &str); 13] = [
   ("tsconfig.json", include_str!("../template/tsconfig.json")),
   ("src/main.rs", include_str!("../template/src/main.rs")),
   ("src/models.rs", include_str!("../template/src/models.rs")),
+  ("app/theme/favicon.svg", include_str!("../template/app/theme/favicon.svg")),
   ("app/theme/tokens.css", include_str!("../template/app/theme/tokens.css")),
   ("app/pages/shelf/shelf.view.html", include_str!("../template/app/pages/shelf/shelf.view.html")),
   ("app/pages/shelf/shelf.css", include_str!("../template/app/pages/shelf/shelf.css")),

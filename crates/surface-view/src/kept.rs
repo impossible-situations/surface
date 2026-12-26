@@ -147,8 +147,15 @@ pub(crate) fn set_aside(pieces: &mut Vec<Piece>, o: &mut String, n: &Ir, v: &Var
 }
 
 pub fn keep(p: &Plan, model: &Value, reader: &Reader, work: u64) -> Result<Kept, Stopped> {
-  let mut v = Vars { names: model.as_object().into_iter().flatten().map(|(k, v)| (k.as_str(), v)).collect(), reader };
-  let mut out = Out { markdown: p.markdown, name: &p.name, o: String::with_capacity(8 * 1024), left: work, spent: 0, kept: Some(vec![]) };
+  let mut v = Vars { names: model.as_object().into_iter().flatten().map(|(k, v)| (k.as_str(), v)).collect(), reader, known: None };
+  let mut out = Out {
+    markdown: p.markdown,
+    name: &p.name,
+    o: String::with_capacity(crate::render::cap(&p.ir)),
+    left: work,
+    spent: 0,
+    kept: Some(vec![]),
+  };
   out.all(&p.ir, &mut v, false)?;
   let mut pieces = out.kept.take().unwrap_or_default();
   pieces.push(Piece::Html(out.o));
@@ -188,30 +195,17 @@ impl Kept {
       spent: 0,
       kept: None,
     };
+    let mut v = Vars { names: Vec::new(), reader, known: Some(known) };
     for p in &self.pieces {
       match p {
         Piece::Html(h) => out.o.push_str(h),
         Piece::Wait(n, scope, blank) => {
-          let scope: Vec<(&str, std::borrow::Cow<'_, Value>)> = scope.iter().map(|(k, v)| (k.as_str(), known_in(v, known))).collect();
-          let mut v = Vars { names: scope.iter().map(|(k, v)| (*k, &**v)).collect(), reader };
+          v.names.clear();
+          v.names.extend(scope.iter().map(|(k, v)| (k.as_str(), v)));
           out.all(std::slice::from_ref(n), &mut v, *blank)?;
         }
       }
     }
     Ok(out.o)
   }
-}
-fn known_in<'k>(v: &'k Value, known: &'k HashMap<&str, Value>) -> std::borrow::Cow<'k, Value> {
-  use std::borrow::Cow;
-  if let Some(n) = name(v) {
-    return known.get(n).map_or(Cow::Owned(Value::Null), Cow::Borrowed);
-  }
-  if !holds(v) {
-    return Cow::Borrowed(v);
-  }
-  Cow::Owned(match v {
-    Value::Array(l) => l.iter().map(|x| known_in(x, known).into_owned()).collect(),
-    Value::Object(o) => o.iter().map(|(k, x)| (k.clone(), known_in(x, known).into_owned())).collect::<Map<_, _>>().into(),
-    v => v.clone(),
-  })
 }

@@ -20,11 +20,12 @@ pub use types::Env;
 pub(crate) use types::on_the_server;
 
 use crate::{
-  Moment, Money, Ty,
+  Moment, Ty,
   reader::{Look, Reader},
+  render::{esc, esc_tail},
 };
 use serde_json::Value;
-use std::borrow::Cow;
+use std::{borrow::Cow, collections::HashMap, fmt::Write as _};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BinOp {
@@ -93,6 +94,7 @@ pub enum Form {
   Money,
   Moment(Look),
   Link,
+  Srcset,
   Encoded,
 }
 
@@ -157,6 +159,21 @@ impl Expr {
 pub struct Vars<'a> {
   pub names: Vec<(&'a str, &'a Value)>,
   pub reader: &'a Reader,
+  pub(crate) known: Option<&'a HashMap<&'a str, Value>>,
+}
+impl<'a> Vars<'a> {
+  pub(crate) fn lookup(&self, name: &str) -> &'a Value {
+    self.names.iter().rev().find(|x| x.0 == name).map_or(&NONE, |x| x.1)
+  }
+  pub(crate) fn resolve(&self, x: &'a Value) -> &'a Value {
+    if let Some(known) = self.known
+      && let Some(n) = crate::kept::name(x)
+    {
+      known.get(n).unwrap_or(&NONE)
+    } else {
+      x
+    }
+  }
 }
 
 #[derive(Clone, Debug)]
@@ -231,9 +248,9 @@ pub fn eval<'a>(e: &'a Expr, v: &Vars<'a>) -> V<'a> {
     Expr::Int(n) => V::Int(*n),
     Expr::Bool(b) => V::Bool(*b),
     Expr::Path(p) => {
-      let mut x = v.names.iter().rev().find(|x| x.0 == p[0]).map_or(&NONE, |x| x.1);
+      let mut x = v.resolve(v.lookup(&p[0]));
       for f in &p[1..] {
-        x = &x[f.as_str()]
+        x = v.resolve(&x[f.as_str()]);
       }
       V::Held(x)
     }
@@ -281,15 +298,25 @@ pub fn eval<'a>(e: &'a Expr, v: &Vars<'a>) -> V<'a> {
           x => x.str().unwrap_or("").is_empty(),
         }),
         "count" => said(v.reader.count(x.int().unwrap_or(0), &eval(&a[0], v).text(), &eval(&a[1], v).text())),
-        "at" => V::Text(x.held()[&*eval(&a[0], v).text()].as_str().unwrap_or("").into()),
+        "at" => V::Text(v.resolve(&x.held()[&*eval(&a[0], v).text()]).as_str().unwrap_or("").into()),
         "above" => {
           let (x, y) = (x.held(), eval(&a[0], v).held());
-          V::Bool(x["currency"] == y["currency"] && x["minor"].as_i64() > y["minor"].as_i64())
+          V::Bool(
+            v.resolve(&x["currency"]) == v.resolve(&y["currency"]) && v.resolve(&x["minor"]).as_i64() > v.resolve(&y["minor"]).as_i64(),
+          )
         }
-        "trim" => said(x.str().unwrap_or("").trim_matches(|c: char| c.is_ascii_whitespace()).into()),
+        "trim" => match x {
+          V::Held(Value::String(s)) => V::Text(Cow::Borrowed(s.trim_ascii())),
+          V::Text(Cow::Borrowed(s)) => V::Text(Cow::Borrowed(s.trim_ascii())),
+          V::Text(Cow::Owned(s)) => {
+            let t = s.trim_ascii();
+            V::Text(Cow::Owned(if t.len() == s.len() { s } else { t.into() }))
+          }
+          _ => V::Text(Cow::Borrowed("")),
+        },
         "contains" => {
           let y = eval(&a[0], v);
-          V::Bool(x.list().iter().any(|i| V::Held(i).same(&y)))
+          V::Bool(x.list().iter().any(|i| V::Held(v.resolve(i)).same(&y)))
         }
         m => Look::named(m).map_or(V::Held(&NONE), |look| said(v.reader.moment(Moment(x.int().unwrap_or(0)), look))),
       }
@@ -297,7 +324,7 @@ pub fn eval<'a>(e: &'a Expr, v: &Vars<'a>) -> V<'a> {
     Expr::Concat(p) => {
       let mut s = String::new();
       for x in p {
-        s.push_str(&eval(x, v).text())
+        write_expr(x, v, &mut s, false);
       }
       said(s)
     }
@@ -309,28 +336,204 @@ pub fn eval<'a>(e: &'a Expr, v: &Vars<'a>) -> V<'a> {
         Form::Moment(l) => said(v.reader.moment(Moment(x.int().unwrap_or(0)), *l)),
         Form::Money => {
           let m = x.held();
-          said(match (m["minor"].as_i64(), m["currency"].as_str()) {
-            (Some(minor), Some(c)) => v.reader.money(&Money { minor, currency: c.into() }),
-            _ => String::new(),
-          })
+          let mut o = String::new();
+          if let (Some(minor), Some(c)) = (v.resolve(&m["minor"]).as_i64(), v.resolve(&m["currency"]).as_str()) {
+            v.reader.write_money(minor, c, &mut o);
+          }
+          said(o)
         }
         Form::Encoded => said(encoded(&x.text())),
         Form::Link => {
           let s = x.text();
           if safe(&s) { V::Text(s) } else { V::Text("about:invalid".into()) }
         }
+        Form::Srcset => {
+          let s = x.text();
+          if safe_srcset(&s) { V::Text(s) } else { V::Text("about:invalid".into()) }
+        }
       }
     }
   }
 }
 
+fn write_val(x: V<'_>, o: &mut String, html: bool) {
+  match x {
+    V::Text(s) => {
+      if html {
+        esc(&s, o);
+      } else {
+        o.push_str(&s);
+      }
+    }
+    V::Held(Value::String(s)) => {
+      if html {
+        esc(s, o);
+      } else {
+        o.push_str(s);
+      }
+    }
+    V::Held(Value::Null) => {}
+    V::Held(Value::Number(n)) => {
+      let _ = write!(o, "{n}");
+    }
+    V::Held(&Value::Bool(b)) | V::Bool(b) => o.push_str(if b { "true" } else { "false" }),
+    V::Int(n) => {
+      let _ = write!(o, "{n}");
+    }
+    V::Held(other) => {
+      let s = other.to_string();
+      if html {
+        esc(&s, o);
+      } else {
+        o.push_str(&s);
+      }
+    }
+  }
+}
+
+pub(crate) fn write_expr(e: &Expr, v: &Vars<'_>, o: &mut String, html: bool) {
+  match e {
+    Expr::Str(s) => {
+      if html {
+        esc(s, o);
+      } else {
+        o.push_str(s);
+      }
+    }
+    Expr::Int(n) => {
+      let _ = write!(o, "{n}");
+    }
+    Expr::Bool(b) => o.push_str(if *b { "true" } else { "false" }),
+    Expr::Concat(p) => {
+      for x in p {
+        write_expr(x, v, o, html);
+      }
+    }
+    Expr::As(x, _) => write_expr(x, v, o, html),
+    Expr::Cond(c, a, b) => write_expr(if eval(c, v).yes() { a } else { b }, v, o, html),
+    Expr::Call(x, m, a) if m == "count" => {
+      let n = eval(x, v).int().unwrap_or(0);
+      v.reader.write_number(n, o);
+      o.push(' ');
+      write_expr(if n == 1 { &a[0] } else { &a[1] }, v, o, html);
+    }
+    Expr::Call(x, m, _) if Look::named(m).is_some() => {
+      v.reader.write_moment(Moment(eval(x, v).int().unwrap_or(0)), Look::named(m).unwrap(), o);
+    }
+    Expr::Show(x, k) => match k {
+      Form::Number => v.reader.write_number(eval(x, v).int().unwrap_or(0), o),
+      Form::Moment(l) => v.reader.write_moment(Moment(eval(x, v).int().unwrap_or(0)), *l, o),
+      Form::Money => {
+        let x = eval(x, v);
+        let m = x.held();
+        if let (Some(minor), Some(c)) = (v.resolve(&m["minor"]).as_i64(), v.resolve(&m["currency"]).as_str()) {
+          let start = o.len();
+          v.reader.write_money(minor, c, o);
+          if html {
+            esc_tail(o, start);
+          }
+        }
+      }
+      Form::Encoded => match eval(x, v) {
+        V::Text(s) => write_encoded(&s, o),
+        V::Held(Value::String(s)) => write_encoded(s, o),
+        V::Held(Value::Null) => {}
+        V::Int(n) => {
+          let _ = write!(o, "{n}");
+        }
+        V::Held(Value::Number(n)) if n.as_i64().is_some() => {
+          let _ = write!(o, "{n}");
+        }
+        V::Bool(b) | V::Held(&Value::Bool(b)) => o.push_str(if b { "true" } else { "false" }),
+        other => write_encoded(&other.text(), o),
+      },
+      Form::Link | Form::Srcset => {
+        let start = o.len();
+        write_expr(x, v, o, false);
+        let ok = if matches!(k, Form::Link) { safe(&o[start..]) } else { safe_srcset(&o[start..]) };
+        if !ok {
+          o.truncate(start);
+          o.push_str("about:invalid");
+        } else if html {
+          esc_tail(o, start);
+        }
+      }
+    },
+    _ => write_val(eval(e, v), o, html),
+  }
+}
+
+pub(crate) fn write_encoded(s: &str, o: &mut String) {
+  const HEX: &[u8; 16] = b"0123456789ABCDEF";
+  o.reserve(s.len());
+  let mut from = 0;
+  for (i, b) in s.bytes().enumerate() {
+    if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
+      continue;
+    }
+    if from < i {
+      o.push_str(&s[from..i]);
+    }
+    o.push('%');
+    o.push(HEX[(b >> 4) as usize] as char);
+    o.push(HEX[(b & 0xf) as usize] as char);
+    from = i + 1;
+  }
+  if from < s.len() {
+    o.push_str(&s[from..]);
+  }
+}
+
 pub fn encoded(s: &str) -> String {
-  s.bytes()
-    .map(|b| if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
-    .collect()
+  let mut o = String::with_capacity(s.len());
+  write_encoded(s, &mut o);
+  o
 }
 
 pub fn safe(s: &str) -> bool {
-  let s: String = s.chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect::<String>().to_lowercase();
-  s.split_once(':').is_none_or(|(scheme, _)| scheme.contains(['/', '?', '#']) || ["http", "https", "mailto", "tel"].contains(&scheme))
+  let mut buf = [0u8; 7];
+  let mut len = 0usize;
+  let mut first = '\0';
+  for (i, c) in s.chars().filter(|c| !c.is_whitespace() && !c.is_control()).enumerate() {
+    if i == 0 {
+      first = c;
+      match c {
+        '\\' => return false,
+        '/' => continue,
+        '?' | '#' => return true,
+        _ => {}
+      }
+    } else if first == '/' {
+      return !matches!(c, '/' | '\\');
+    }
+    if c == ':' {
+      return matches!(&buf[..len], b"http" | b"https" | b"mailto" | b"tel");
+    }
+    if matches!(c, '/' | '?' | '#') {
+      return true;
+    }
+    if len < buf.len() {
+      buf[len] = if c.is_ascii() { (c as u8).to_ascii_lowercase() } else { 0 };
+      len += 1;
+    }
+  }
+  true
+}
+
+pub fn safe_srcset(s: &str) -> bool {
+  s.split(',').all(|part| {
+    let mut toks = part.split_ascii_whitespace();
+    let Some(url) = toks.next() else { return true };
+    if !safe(url) {
+      return false;
+    }
+    match (toks.next(), toks.next()) {
+      (None, _) => true,
+      (Some(d), None) => {
+        let Some(num) = d.strip_suffix(['w', 'x']) else { return false };
+        !num.is_empty() && num.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+      }
+      (Some(_), Some(_)) => false,
+    }
+  })
 }

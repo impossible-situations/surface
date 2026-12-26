@@ -7,26 +7,29 @@ const anchored = CSS.supports("position-area: block-end");
 const waiting = new WeakMap<Element, (result: Result) => void>();
 export const isOpen = (el: Element) => el.matches(":popover-open,[open]");
 
-export const place = (el: HTMLElement, x: number, y: number) => {
+export const place = (el: HTMLElement, x: number, y: number, w = el.offsetWidth, h = el.offsetHeight) => {
   el.dataset.at = "point";
   el.style.margin = "0";
-  el.style.left = `${Math.max(8, Math.min(x, innerWidth - el.offsetWidth - 8))}px`;
-  el.style.top = `${Math.max(8, Math.min(y, innerHeight - el.offsetHeight - 8))}px`;
+  el.style.left = `${Math.max(8, Math.min(x, innerWidth - w - 8))}px`;
+  el.style.top = `${Math.max(8, Math.min(y, innerHeight - h - 8))}px`;
 };
 
 export const anchor = (el: HTMLElement, by?: Element, side: "below" | "above" | "end" | "right" = "below", matchWidth = false) => {
   if (anchored || !by) return;
   const { left, right, top, bottom, width } = by.getBoundingClientRect();
   if (matchWidth) el.style.minInlineSize = `${width}px`;
-  if (side === "right") place(el, right + el.offsetWidth > innerWidth ? left - el.offsetWidth : right, top);
-  else if (side === "end") place(el, right - el.offsetWidth, bottom + 4);
+  const { offsetWidth: w, offsetHeight: h } = el;
+  let x = left;
+  let y = bottom + 4;
+  if (side === "right") {
+    x = right + w > innerWidth ? left - w : right;
+    y = top;
+  } else if (side === "end") x = right - w;
   else if (side === "above") {
-    const fits = top - el.offsetHeight - 4 >= 8 || bottom + 4 + el.offsetHeight > innerHeight;
-    place(el, left + (width - el.offsetWidth) / 2, fits ? top - el.offsetHeight - 4 : bottom + 4);
-  } else {
-    const fits = bottom + 4 + el.offsetHeight <= innerHeight || top - 4 - el.offsetHeight < 8;
-    place(el, left, fits ? bottom + 4 : top - el.offsetHeight - 4);
-  }
+    x = left + (width - w) / 2;
+    if (top - h - 4 >= 8 || bottom + 4 + h > innerHeight) y = top - h - 4;
+  } else if (bottom + 4 + h > innerHeight && top - h - 4 >= 8) y = top - h - 4;
+  place(el, x, y, w, h);
 };
 
 const answer = (el: Element) => {

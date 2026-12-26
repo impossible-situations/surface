@@ -1,3 +1,4 @@
+import { ask } from "@surface/ask";
 import { hover } from "@surface/hover";
 import { island } from "@surface/island";
 
@@ -8,7 +9,7 @@ island("ui-hover-card", (host, parts, signal) => {
     if (asked) return;
     asked = true;
     try {
-      await (await import("@surface/ask")).ask(content.dataset.ask, signal);
+      await ask(content.dataset.ask, signal);
       delete content.dataset.ask;
     } catch (error) {
       asked = false;

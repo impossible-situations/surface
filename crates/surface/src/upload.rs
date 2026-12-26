@@ -6,12 +6,14 @@ use axum::{
 };
 use futures_util::StreamExt;
 use std::{fmt, time::Duration};
+use tokio::time::Instant;
 
 pub struct Upload {
   body: BodyDataStream,
   held: Vec<u8>,
   mark: Vec<u8>,
   left: usize,
+  deadline: Instant,
   place: State,
 }
 #[derive(PartialEq)]
@@ -65,6 +67,12 @@ fn find(all: &[u8], what: &[u8]) -> Option<usize> {
   memchr::memmem::find(all, what)
 }
 
+fn clean_file(raw: String) -> Option<String> {
+  let clean: String = raw.chars().filter(|c| !c.is_ascii_control()).collect();
+  let base = clean.rsplit(['/', '\\']).next().unwrap_or("");
+  (!matches!(base, "" | "." | "..")).then(|| base.to_string())
+}
+
 impl<S: Send + Sync> FromRequest<S> for Upload {
   type Rejection = StatusCode;
   async fn from_request(r: Request, _: &S) -> Result<Upload, StatusCode> {
@@ -88,6 +96,7 @@ impl<S: Send + Sync> FromRequest<S> for Upload {
       body: r.into_body().into_data_stream(),
       held: b"\r\n".to_vec(),
       left: MOST,
+      deadline: Instant::now() + QUIET * 10,
       place: State::Start,
     })
   }
@@ -103,7 +112,12 @@ impl Upload {
     if let State::Failed(e) = self.place {
       return Err(e);
     }
-    let next = tokio::time::timeout(QUIET, self.body.next()).await.map_err(|_| {
+    let remaining = self.deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+      self.place = State::Failed(UploadError::Slow);
+      return Err(UploadError::Slow);
+    }
+    let next = tokio::time::timeout(QUIET.min(remaining), self.body.next()).await.map_err(|_| {
       self.place = State::Failed(UploadError::Slow);
       UploadError::Slow
     })?;
@@ -214,7 +228,7 @@ impl Upload {
       None
     };
     let name = value("name").ok_or_else(|| broken(&mut self.place))?;
-    let file = value("filename");
+    let file = value("filename").and_then(clean_file);
     self.place = State::Inside;
     Ok(Some(Field { name, file }))
   }
@@ -312,7 +326,7 @@ mod tests {
         all.extend_from_slice(&b)
       }
       assert_eq!(all, b"%PDF-\r\n--Xy\r\n", "in pieces of {size}");
-      assert_eq!(u.next().await.unwrap().unwrap().file.as_deref(), Some(""));
+      assert_eq!(u.next().await.unwrap().unwrap().file, None);
       assert_eq!((u.next().await, u.next().await), (Ok(None), Ok(None)));
     }
   }
@@ -353,5 +367,45 @@ mod tests {
       assert_eq!(u.chunk().await, Err(UploadError::Broken));
       assert_eq!(u.next().await, Err(UploadError::Broken));
     }
+  }
+  #[tokio::test]
+  async fn uploaded_filenames_are_sanitized_to_safe_basenames() {
+    for (raw, want) in [
+      ("../../etc/passwd", Some("passwd")),
+      ("C:\\Users\\a\\doc.pdf", Some("doc.pdf")),
+      ("dir/a%0D%0Ab\0.txt", Some("ab.txt")),
+      (".", None),
+      ("..", None),
+      ("../..", None),
+      ("dir/", None),
+      (".\0.", None),
+    ] {
+      let body = format!("--XyZ\r\nContent-Disposition: form-data; name=\"f\"; filename=\"{raw}\"\r\n\r\nx\r\n--XyZ--\r\n");
+      let mut u = form(body.as_bytes(), 16).await;
+      assert_eq!(u.next().await.unwrap().unwrap().file.as_deref(), want, "{raw}");
+    }
+  }
+  #[tokio::test(start_paused = true)]
+  async fn slow_drip_uploads_hit_the_total_deadline() {
+    let stream = futures_util::stream::unfold(0u32, |n| async move {
+      tokio::time::sleep(Duration::from_secs(20)).await;
+      let bytes = if n == 0 { b"--XyZ\r\nContent-Disposition: form-data; name=\"f\"\r\n\r\n".to_vec() } else { b"x".to_vec() };
+      Some((Ok::<_, std::io::Error>(bytes), n + 1))
+    });
+    let r = Request::builder().header("content-type", "multipart/form-data; boundary=XyZ").body(Body::from_stream(stream)).unwrap();
+    let mut u = Upload::from_request(r, &()).await.unwrap();
+    assert!(u.next().await.is_ok());
+    let mut result = Ok(());
+    loop {
+      match u.chunk().await {
+        Ok(Some(_)) => {}
+        Ok(None) => break,
+        Err(e) => {
+          result = Err(e);
+          break;
+        }
+      }
+    }
+    assert_eq!(result, Err(UploadError::Slow));
   }
 }

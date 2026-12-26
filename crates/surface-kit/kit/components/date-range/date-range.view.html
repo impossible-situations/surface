@@ -15,7 +15,7 @@
     <ui-date-range class="calendar" data-load="visible" data-for="{id}" data-today="{today}" data-week="{week}">
       <div class="bar">
         <button kind="icon" aria-label="Month before" on-click="before()"><Icon name="chevron-left" /></button>
-        <strong id="{id}-month" data-part="name" aria-live="polite"></strong>
+        <strong id="{id}-month" data-part="name" aria-live="polite">Calendar</strong>
         <button kind="icon" aria-label="Month after" on-click="after()"><Icon name="chevron-right" /></button>
       </div>
       <table class="month" role="grid" aria-multiselectable="true" aria-labelledby="{id}-month"><thead><tr data-part="week"></tr></thead><tbody data-part="days"></tbody></table>
