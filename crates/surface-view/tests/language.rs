@@ -313,14 +313,34 @@ fn nothing_from_data_can_become_markup_or_script() {
     assert!(!out.to_lowercase().contains("<script>alert") && !out.contains("<!--") && !out.contains("\"><s"), "{src}\n{out}");
     assert_eq!(out.matches("</textarea").count(), src.matches("</textarea").count(), "{src}\n{out}");
   }
-  for bad in
-    ["javascript:alert(1)", " JaVaScRiPt:alert(1)", "java\tscript:alert(1)", "\u{1}javascript:alert(1)", "data:text/html,x", "vbscript:x"]
-  {
-    for src in ["<a href=\"{x}\">y</a>", "<iframe src=\"{x}\" title=\"y\"></iframe>"] {
+  for bad in [
+    "javascript:alert(1)",
+    " JaVaScRiPt:alert(1)",
+    "java\tscript:alert(1)",
+    "\u{1}javascript:alert(1)",
+    "data:text/html,x",
+    "vbscript:x",
+    "//evil.com",
+    "/\\evil.com",
+    "\\\\evil.com",
+    "/\t/evil.com",
+  ] {
+    for src in [
+      "<a href=\"{x}\">y</a>",
+      "<iframe src=\"{x}\" title=\"y\"></iframe>",
+      "<blockquote cite=\"{x}\">y</blockquote>",
+      "<img src=\"/a.png\" srcset=\"/a.png 1x, {x} 2x\" alt=\"y\">",
+    ] {
       assert!(draw(src, bad).contains("about:invalid"), "{bad} {src}");
     }
   }
   assert_eq!(draw("<a href=\"/find?q={x}&amp;to=1\">y</a>", "a&b=c#d?/"), "<a href=\"/find?q=a%26b%3Dc%23d%3F%2F&amp;to=1\">y</a>");
+  assert!(draw("<a href=\"/{x}/evil.com\">y</a>", "").contains("about:invalid"));
+  assert_eq!(draw("<a href=\"/{x}/evil.com\">y</a>", "ok"), "<a href=\"/ok/evil.com\">y</a>");
+  assert_eq!(
+    draw("<img src=\"/a.png\" srcset=\"{x}\" alt=\"y\">", "/a.png 1x, /b.png 2x"),
+    "<img src=\"/a.png\" alt=\"y\" srcset=\"/a.png 1x, /b.png 2x\">"
+  );
 }
 #[test]
 fn an_entity_is_the_character_it_stands_for() {
@@ -477,4 +497,64 @@ fn a_mistake_in_a_long_text_is_named_where_it_is() {
   let md =
     Set::read(&files(&[("page.view.md", "# {name}\n\nIt costs {cost}.\n\nAsk {nobody}.\n")]), &[]).unwrap_or_else(|f| panic!("{}", f[0]));
   assert!(md.text("page", &ty()).err().unwrap()[0].to_string().contains("page.view.md:5:5"));
+}
+
+#[test]
+fn svg_and_reserved_attributes_follow_the_pages_policy() {
+  for (src, says) in [
+    ("<svg OnLoad=\"alert(1)\"></svg>", "inline handler"),
+    ("<svg Style=\"color:red\"></svg>", "inline style"),
+    ("<svg style=\"color:red\"></svg>", "inline style"),
+    ("<svg><use xlink:href=\"javascript:alert(1)\"></use></svg>", "xlink:href"),
+    ("<svg><use XLINK:HREF=\"/assets/icons.svg#x\"></use></svg>", "xlink:href"),
+    ("<svg><use HREF=\"javascript:alert(1)\"></use></svg>", "has no attribute `HREF`"),
+    ("<svg><use href=\"javascript:alert(1)\"></use></svg>", "could run a script"),
+    ("<svg bogus=\"1\"></svg>", "has no attribute `bogus`"),
+    ("<div data-island=\"x\"></div>", "reserved for the framework"),
+    ("<div data-ISLAND=\"x\"></div>", "reserved for the framework"),
+    ("<div data-live=\"page\"></div>", "reserved for the framework"),
+    ("<div data-l=\"0\"></div>", "reserved for the framework"),
+    ("<div data-from=\"/x\"></div>", "reserved for the framework"),
+    ("<div data-draft=\"/x\"></div>", "reserved for the framework"),
+    ("<div data-stream=\"/x\"></div>", "reserved for the framework"),
+    ("<div data-refresh=\"5\"></div>", "reserved for the framework"),
+    ("<div data-holds=\"a\"></div>", "reserved for the framework"),
+    ("<div data-dev=\"1\"></div>", "reserved for the framework"),
+    ("<div data-build=\"1\"></div>", "reserved for the framework"),
+    ("<button data-on=\"click:x\">x</button>", "reserved for the framework"),
+    ("<div data-arrives=\"javascript:alert(1)\"></div>", "could run a script"),
+    ("<a href=\"//evil.com\">x</a>", "protocol-relative"),
+    ("<a href=\"/\\evil.com\">x</a>", "protocol-relative"),
+    ("<a href=\"\\\\evil.com\">x</a>", "protocol-relative"),
+    ("<a href=\" / /evil.com\">x</a>", "protocol-relative"),
+    ("<blockquote cite=\"javascript:alert(1)\">x</blockquote>", "could run a script"),
+    ("<blockquote cite=\"//evil.com\">x</blockquote>", "protocol-relative"),
+    ("<img src=\"/a.png\" srcset=\"/a.png 1x, javascript:alert(1) 2x\" alt=\"x\">", "srcset"),
+    ("<img src=\"/a.png\" srcset=\"/a.png 1x, //evil.com/b.png 2x\" alt=\"x\">", "srcset"),
+  ] {
+    refuses(src, says);
+  }
+  assert!(
+    plan("<svg viewBox=\"0 0 16 16\" preserveAspectRatio=\"none\" fill=\"currentColor\" aria-hidden=\"true\"><path d=\"M0 0h16\" stroke-width=\"2\" transform=\"translate(1 1)\" /><use href=\"/assets/icons.svg#x\" /></svg>")
+      .is_ok()
+  );
+  assert!(plan("<a data-on href=\"/x\">x</a>").is_ok());
+  assert!(plan("<img src=\"/a.png\" srcset=\"/a.png 1x, https://example.com/b.png 2x\" alt=\"x\">").is_ok());
+}
+
+#[test]
+fn an_empty_runtime_attribute_is_omitted_like_a_written_one() {
+  let ty = Ty::read("Page", &json!({"x": "text"})).unwrap();
+  let src = "<p aria-describedby=\"{x}\" aria-current=\"{x}\" title=\"{x}\" data-x=\"{x}\">y</p><input aria-label=\"Q\" value=\"{x}\"><img src=\"/a.png\" alt=\"{x}\">";
+  let set = Set::read(&files(&[("page.view.html", src)]), &[]).unwrap_or_else(|f| panic!("{}", f[0]));
+  let plan = set.plan("page", &ty).unwrap_or_else(|f| panic!("{}", f[0]));
+  let reader = Reader::new("en-AU", "UTC", None, Moment(0));
+  let empty = render::render(&plan, &json!({"x": ""}), &reader);
+  assert_eq!(empty, "<p data-x>y</p><input aria-label=\"Q\" value><img src=\"/a.png\" alt>");
+  assert_eq!(in_two(&plan, &json!({"x": ""}), &reader), empty);
+  let filled = render::render(&plan, &json!({"x": "ok"}), &reader);
+  assert_eq!(
+    filled,
+    "<p aria-describedby=\"ok\" aria-current=\"ok\" title=\"ok\" data-x=\"ok\">y</p><input aria-label=\"Q\" value=\"ok\"><img src=\"/a.png\" alt=\"ok\">"
+  );
 }

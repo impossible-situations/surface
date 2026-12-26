@@ -93,6 +93,7 @@ pub enum Form {
   Money,
   Moment(Look),
   Link,
+  Srcset,
   Encoded,
 }
 
@@ -319,6 +320,10 @@ pub fn eval<'a>(e: &'a Expr, v: &Vars<'a>) -> V<'a> {
           let s = x.text();
           if safe(&s) { V::Text(s) } else { V::Text("about:invalid".into()) }
         }
+        Form::Srcset => {
+          let s = x.text();
+          if safe_srcset(&s) { V::Text(s) } else { V::Text("about:invalid".into()) }
+        }
       }
     }
   }
@@ -331,6 +336,49 @@ pub fn encoded(s: &str) -> String {
 }
 
 pub fn safe(s: &str) -> bool {
-  let s: String = s.chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect::<String>().to_lowercase();
-  s.split_once(':').is_none_or(|(scheme, _)| scheme.contains(['/', '?', '#']) || ["http", "https", "mailto", "tel"].contains(&scheme))
+  let mut buf = [0u8; 7];
+  let mut len = 0usize;
+  let mut first = '\0';
+  for (i, c) in s.chars().filter(|c| !c.is_whitespace() && !c.is_control()).enumerate() {
+    if i == 0 {
+      first = c;
+      match c {
+        '\\' => return false,
+        '/' => continue,
+        '?' | '#' => return true,
+        _ => {}
+      }
+    } else if first == '/' {
+      return !matches!(c, '/' | '\\');
+    }
+    if c == ':' {
+      return matches!(&buf[..len], b"http" | b"https" | b"mailto" | b"tel");
+    }
+    if matches!(c, '/' | '?' | '#') {
+      return true;
+    }
+    if len < buf.len() {
+      buf[len] = if c.is_ascii() { (c as u8).to_ascii_lowercase() } else { 0 };
+      len += 1;
+    }
+  }
+  true
+}
+
+pub fn safe_srcset(s: &str) -> bool {
+  s.split(',').all(|part| {
+    let mut toks = part.split_ascii_whitespace();
+    let Some(url) = toks.next() else { return true };
+    if !safe(url) {
+      return false;
+    }
+    match (toks.next(), toks.next()) {
+      (None, _) => true,
+      (Some(d), None) => {
+        let Some(num) = d.strip_suffix(['w', 'x']) else { return false };
+        !num.is_empty() && num.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+      }
+      (Some(_), Some(_)) => false,
+    }
+  })
 }

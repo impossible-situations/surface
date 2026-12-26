@@ -54,6 +54,7 @@ impl Comp<'_> {
       if matches!(at.name.as_str(), "live" | "if" | "each") {
         continue;
       }
+      let lower = at.name.to_ascii_lowercase();
       let known = island && elements::known("div", &at.name) || elements::known(&e.tag, &at.name);
       let held = at.name != "class" && (t.plain.iter().any(|x| x.0 == at.name) || t.attrs.iter().any(|x| x.0 == at.name));
       let text = at.val.clone();
@@ -69,7 +70,8 @@ impl Comp<'_> {
             ),
           );
         }
-        if !known && !at.name.starts_with("on") {
+        let inline_handler = lower.starts_with("on") && lower.len() > 2 && !at.name.starts_with("on-");
+        if !known && !inline_handler && lower != "style" && lower != "xlink:href" {
           return c.fault(
             at.pos,
             "markup",
@@ -257,6 +259,7 @@ impl Comp<'_> {
 
   fn attr(&mut self, e: &El, at: &At, v: Option<&str>, env: &Env, a: &Args, t: &mut Tag) {
     let (n, pos) = (at.name.as_str(), at.pos);
+    let lower = n.to_ascii_lowercase();
     let feature = |c: &mut Self, t: &mut Tag, module: &str, idle: bool| {
       c.needs(module, pos, &format!("`{n}`"));
       t.islands.push(module.into());
@@ -284,11 +287,50 @@ impl Comp<'_> {
           }
         }
       },
-      "style" => self.fault(
+      _ if lower == "style" => self.fault(
         pos,
         "security",
         ("an inline style is refused by the page's policy".into(), Some("put it in the component's stylesheet".into())),
       ),
+      _ if lower == "xlink:href" => self.fault(pos, "security", ("`xlink:href` is refused".into(), Some("use `href` instead".into()))),
+      _ if elements::RESERVED_DATA.contains(&lower.as_str()) || (lower == "data-on" && v.is_some()) => self.fault(
+        pos,
+        "security",
+        (
+          format!("`{n}` is reserved for the framework"),
+          Some(match lower.as_str() {
+            "data-from" | "data-draft" | "data-stream" | "data-refresh" | "data-unsaved" | "data-guess" | "data-version" | "data-into"
+            | "data-at" | "data-move" | "data-region" => format!("write `{}` instead", &lower[5..]),
+            "data-auto" => "write `filter` instead".into(),
+            "data-live" => "write `live` instead".into(),
+            "data-on" => "write `on-<event>=\"…\"` instead".into(),
+            _ => "remove it; the framework writes this attribute itself".into(),
+          }),
+        ),
+      ),
+      _ if lower == "data-keys" => {
+        let ok = v.is_some_and(|s| {
+          let mut depth = 0i32;
+          !s.is_empty()
+            && s.bytes().all(|b| {
+              if b == b'(' {
+                depth += 1;
+              } else if b == b')' {
+                depth -= 1;
+              }
+              depth >= 0 && (b.is_ascii_alphanumeric() || matches!(b, b'|' | b'_' | b'(' | b')' | b'^' | b'$' | b'-'))
+            })
+            && depth == 0
+        });
+        if !ok {
+          return self.fault(
+            pos,
+            "security",
+            ("`data-keys` must list key names separated by `|`".into(), Some("write e.g. data-keys=\"Arrow|Home|End\"".into())),
+          );
+        }
+        t.plain.push(("data-keys".into(), v.map(String::from)))
+      }
       "unsaved" => {
         feature(self, t, "unsaved", true);
         t.plain.push(("data-unsaved".into(), None))
@@ -308,7 +350,7 @@ impl Comp<'_> {
         }
         t.plain.push(("data-guess".into(), v.map(String::from)))
       }
-      "version" | "into" | "at" | "move" | "gone" | "region" => self.print(e, &format!("data-{n}"), n, v.unwrap_or(""), pos, env, a, t),
+      "version" | "into" | "at" | "move" | "gone" | "region" => self.print(&format!("data-{n}"), n, v.unwrap_or(""), pos, env, a, t),
       "enctype" if v == Some("multipart/form-data") => {
         self.needs("upload", pos, "a form with files");
         t.plain.push((n.into(), v.map(String::from)))
@@ -327,7 +369,7 @@ impl Comp<'_> {
           },
           !(own || n == "from" && opens),
         );
-        self.print(e, &format!("data-{n}"), n, v.unwrap_or(""), pos, env, a, t)
+        self.print(&format!("data-{n}"), n, v.unwrap_or(""), pos, env, a, t)
       }
       "data-part" => {
         if let (Some(i), Some(v)) = (self.islands.last_mut(), v) {
@@ -437,14 +479,14 @@ impl Comp<'_> {
           t.parts.push(id)
         }
       }
-      _ if n.starts_with("on") && n.len() > 2 => self.fault(
+      _ if lower.starts_with("on") && lower.len() > 2 => self.fault(
         pos,
         "security",
-        (format!("`{n}` is an inline handler, which the page's policy refuses"), Some(format!("write on-{}=\"…\"", &n[2..]))),
+        (format!("`{n}` is an inline handler, which the page's policy refuses"), Some(format!("write on-{}=\"…\"", &lower[2..]))),
       ),
       _ => match v {
         None => t.plain.push((n.into(), None)),
-        Some(v) => self.print(e, n, n, v, pos, env, a, t),
+        Some(v) => self.print(n, n, v, pos, env, a, t),
       },
     }
     if n == "aria-keyshortcuts" {
@@ -453,15 +495,19 @@ impl Comp<'_> {
   }
 
   #[allow(clippy::too_many_arguments)]
-  fn print(&mut self, e: &El, out: &str, n: &str, v: &str, pos: Pos, env: &Env, a: &Args, t: &mut Tag) {
-    let link = elements::LINKS.contains(&n) || e.tag == "use" && n == "href";
-    let mode = if elements::TOLD.contains(&n) { Mode::Reader } else { Mode::Machine };
+  fn print(&mut self, out: &str, n: &str, v: &str, pos: Pos, env: &Env, a: &Args, t: &mut Tag) {
+    let lower = n.to_ascii_lowercase();
+    let link = elements::LINKS.contains(&lower.as_str()) || lower == "xlink:href";
+    let mode = if elements::TOLD.contains(&lower.as_str()) { Mode::Reader } else { Mode::Machine };
     let Some((mut x, ty, l)) = self.value(v, pos, env, a, mode) else { return };
     if matches!(ty, Ty::List(_) | Ty::Struct(_) | Ty::View | Ty::Wrong) {
       return self.fault(pos, "expression", (format!("{} does not print as text", ty.name()), None));
     }
     if link {
       let Some(y) = self.link(x, l, pos, env) else { return };
+      x = y
+    } else if lower == "srcset" {
+      let Some(y) = self.srcset(x, l, pos) else { return };
       x = y
     }
     if n.starts_with("data-") {
@@ -495,6 +541,29 @@ impl Comp<'_> {
     }
   }
 
+  fn srcset(&mut self, x: Expr, live: bool, pos: Pos) -> Option<Expr> {
+    if let Expr::Str(s) = &x {
+      if !expr::safe_srcset(s) {
+        self.blame(
+          pos,
+          "security",
+          ("a srcset entry could run a script or leave the site".into(), Some("each address may use https or start with /".into())),
+        );
+        return None;
+      }
+      return Some(x);
+    }
+    if live {
+      self.fault(
+        pos,
+        "security",
+        ("a srcset that changes in the browser is refused".into(), Some("compute the image choices on the server".into())),
+      );
+      return None;
+    }
+    Some(Expr::Show(x.into(), Form::Srcset))
+  }
+
   fn link(&mut self, x: Expr, live: bool, pos: Pos, env: &Env) -> Option<Expr> {
     let first = match &x {
       Expr::Str(s) => Some(s.clone()),
@@ -516,18 +585,21 @@ impl Comp<'_> {
       return Some(Expr::Show(x.into(), Form::Link));
     };
     if !expr::safe(&s) {
-      self.blame(
-        pos,
-        "security",
+      let lead = s.chars().find(|c| !c.is_whitespace() && !c.is_control());
+      let what = if matches!(lead, Some('/' | '\\')) {
+        (format!("`{s}` is a protocol-relative link"), Some("write an https:// address or a single leading /".into()))
+      } else {
         (
           format!("`{}` could run a script", s.split(':').next().unwrap_or(&s)),
           Some("a link may use https, mailto or tel, or start with /".into()),
-        ),
-      );
+        )
+      };
+      self.blame(pos, "security", what);
       return None;
     }
     let Some(rest) = s.strip_prefix("/assets/") else {
-      return Some(match x {
+      let bare_slash = matches!(&x, Expr::Concat(_)) && s.chars().filter(|c| !c.is_whitespace() && !c.is_control()).eq(['/']);
+      let encoded = match x {
         Expr::Concat(v) => Expr::Concat(
           v.into_iter()
             .map(|x| match x {
@@ -537,7 +609,19 @@ impl Comp<'_> {
             .collect(),
         ),
         x => x,
-      });
+      };
+      if bare_slash {
+        if live {
+          self.fault(
+            pos,
+            "security",
+            ("a link that changes in the browser has to start with a written path".into(), Some("write it as /path/{…}".into())),
+          );
+          return None;
+        }
+        return Some(Expr::Show(encoded.into(), Form::Link));
+      }
+      return Some(encoded);
     };
     let (file, mark) = rest.split_once('#').map_or((rest, None), |(f, m)| (f, Some(m.to_string())));
     let Some(real) = self.set.assets.get(file) else {

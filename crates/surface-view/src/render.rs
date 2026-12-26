@@ -72,7 +72,12 @@ fn put(n: &str, e: &Expr, v: &Vars<'_>, o: &mut String) {
     Some(b) if word_bool(n) => attr(n, if b { "true" } else { "false" }, o),
     Some(false) => {}
     Some(true) => attr(n, "", o),
-    None => attr(n, &x.text(), o),
+    None => {
+      let s = x.text();
+      if !s.is_empty() || n.starts_with("data-") || matches!(n, "value" | "alt") {
+        attr(n, &s, o)
+      }
+    }
   }
 }
 

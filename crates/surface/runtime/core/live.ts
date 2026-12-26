@@ -26,14 +26,16 @@ export const text =
   (b) =>
     watch(b, fn, (v) => (b.el.textContent = v), b.el.textContent);
 
-export const attr =
-  (name: string, fn: Fn): Part =>
-  (b) =>
+export const attr = (name: string, fn: Fn): Part => {
+  const word = /^(aria-|data-|draggable$|spellcheck$)/.test(name);
+  const keep = /^(data-|value$|alt$)/.test(name);
+  return (b) =>
     watch(b, fn, (v) => {
-      const next = typeof v === "boolean" && !/^(aria-|data-|draggable$|spellcheck$)/.test(name) ? (v ? "" : null) : String(v);
+      const next = typeof v === "boolean" && !word ? (v ? "" : null) : v === "" && !keep ? null : String(v);
       if (next === null) b.el.removeAttribute(name);
       else if (next !== b.el.getAttribute(name)) b.el.setAttribute(name, next);
     });
+};
 
 let acted = false;
 
