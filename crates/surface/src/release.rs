@@ -85,7 +85,7 @@ impl Compiled {
     let tmp = build.join(format!(".views.{}.json", std::process::id()));
     std::fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, build.join("views.json")).map_err(|e| e.to_string())?;
-    Compiled::read(build).map(|_| ())
+    Ok(())
   }
   pub fn read(build: &Path) -> Result<Compiled, String> {
     #[derive(Deserialize)]
@@ -94,11 +94,13 @@ impl Compiled {
     }
     let at = build.join("views.json");
     let bytes = std::fs::read(&at).map_err(|e| format!("{}: {e}. Run `build` first", at.display()))?;
-    let mark: Mark = serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", at.display()))?;
-    if mark.made != MADE {
-      return Err(format!("{}: another version of the framework made this build. Run `build` again", at.display()));
+    let mismatch = || format!("{}: another version of the framework made this build. Run `build` again", at.display());
+    match serde_json::from_slice::<Compiled>(&bytes) {
+      Ok(c) if c.made == MADE => Ok(c),
+      Ok(_) => Err(mismatch()),
+      Err(_) if serde_json::from_slice::<Mark>(&bytes).is_ok_and(|m| m.made != MADE) => Err(mismatch()),
+      Err(e) => Err(format!("{}: {e}", at.display())),
     }
-    serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", at.display()))
   }
   pub fn fits(&self, pages: &[Page]) -> Result<(), String> {
     let bad: Vec<_> = pages.iter().filter(|p| self.types.get(p.name.as_ref()) != Some(&p.mark())).map(|p| p.name.as_ref()).collect();

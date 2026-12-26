@@ -10,6 +10,9 @@ pub(crate) enum Format {
 pub(super) const FORMAT: &str = "_format";
 impl Format {
   pub(super) fn split(uri: &Uri) -> (Format, Uri) {
+    if uri.scheme().is_none() && uri.authority().is_none() && uri.query().is_none_or(|q| !q.contains(FORMAT)) {
+      return (Format::Page, uri.clone());
+    }
     let mut f = Format::Page;
     let rest: Vec<&str> = uri
       .query()
@@ -56,6 +59,8 @@ mod tests {
     assert_eq!(split("/a?_format=patch"), (true, "/a".into()));
     assert_eq!(split("/a?_format=other"), (false, "/a".into()));
     assert_eq!(split("/a?my_format=patch"), (false, "/a?my_format=patch".into()));
+    assert_eq!(split("/a?q=1"), (false, "/a?q=1".into()));
+    assert_eq!(split("https://app.test/a?q=1"), (false, "/a?q=1".into()));
     assert_eq!(Format::Patch.on("/a#b"), "/a?_format=patch#b");
     assert_eq!(Format::Patch.on("/a?q=1"), "/a?q=1&_format=patch");
     assert_eq!(Format::Page.on("/a"), "/a");

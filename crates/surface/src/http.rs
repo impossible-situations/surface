@@ -27,11 +27,11 @@ use crate::{
   store::{Folder, Store},
 };
 use axum::{
-  Json, Router,
+  Router,
   body::{Body, Bytes},
   extract::{FromRequest, Request, State},
   http::{
-    HeaderMap, HeaderName, StatusCode,
+    HeaderMap, HeaderName, HeaderValue, StatusCode,
     header::{self, AsHeaderName},
   },
   middleware,
@@ -40,46 +40,63 @@ use axum::{
 };
 use format::Format;
 use serde::{Serialize, de::DeserializeOwned};
-use serde_json::json;
 use shown::Shown;
 use std::{
   borrow::Cow,
   collections::{BTreeMap, HashMap},
   convert::Infallible,
   fmt::Display,
-  path::PathBuf,
+  path::{Path, PathBuf},
   pin::Pin,
   sync::{
     Arc, Mutex, OnceLock, RwLock,
     atomic::{AtomicBool, Ordering},
   },
 };
-use surface_view::{Model, Ty, View, form, ir::Plan, reader::Reader, render};
+use surface_view::{Model, Moment, Ty, View, form, ir::Plan, reader::Reader, render};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tower::{Layer, Service, ServiceExt};
-use tower_http::compression::{
-  CompressionLayer,
-  predicate::{NotForContentType, Predicate, SizeAbove},
+use tower_http::{
+  CompressionLevel,
+  compression::{
+    CompressionLayer,
+    predicate::{NotForContentType, Predicate, SizeAbove},
+  },
 };
 
 pub(crate) const BUILD: HeaderName = HeaderName::from_static("surface-build");
 const OUTLINES: usize = 2_000_000;
 const SHARED: &str = "public, max-age=60";
 const OWN: &str = "private, no-cache";
+const ALIVE: &str = concat!(r#"{"status":"alive","surface":""#, env!("CARGO_PKG_VERSION"), r#""}"#);
+const READY: &str = concat!(r#"{"status":"ready","surface":""#, env!("CARGO_PKG_VERSION"), r#""}"#);
+const DRAINING: &str = concat!(r#"{"status":"draining","surface":""#, env!("CARGO_PKG_VERSION"), r#""}"#);
+
+pub(super) struct KindHead {
+  pub(super) map_script: String,
+  pub(super) map_hash: String,
+  pub(super) loader_script: String,
+}
 
 pub(crate) struct Now {
   pub release: Release,
-  pub plans: Vec<Plan>,
-  pub texts: Vec<Plan>,
+  pub plans: HashMap<String, Plan>,
+  pub texts: HashMap<String, Plan>,
   letters: BTreeMap<String, String>,
-  maps: HashMap<String, (String, String)>,
+  maps: HashMap<String, KindHead>,
+  pub(super) assets: HashMap<String, Bytes>,
+  pub(super) build_header: HeaderValue,
+  pub(super) app_css_href: String,
+  pub(super) face_preload: String,
+  pub(super) favicon_link: String,
+  pub(super) dev_script: String,
 }
 fn loader(kind: &str) -> String {
   if kind.is_empty() { "core".into() } else { format!("core.{kind}") }
 }
-fn plan<'a>(plans: &'a [Plan], name: &str) -> &'a Plan {
-  plans.iter().find(|p| p.name == name).unwrap_or_else(|| panic!("add {name} to the app's pages"))
+fn plan<'a>(plans: &'a HashMap<String, Plan>, name: &str) -> &'a Plan {
+  plans.get(name).unwrap_or_else(|| panic!("add {name} to the app's pages"))
 }
 impl Now {
   fn view<T: Serialize>(&self, name: &str, model: &T, reader: &Reader) -> View {
@@ -108,6 +125,9 @@ struct Inner {
   #[cfg(feature = "tools")]
   parts: Vec<PathBuf>,
   remembers: Option<(String, String)>,
+  mine_cookie: String,
+  reader: Reader,
+  lang: String,
 }
 
 #[derive(Clone)]
@@ -119,15 +139,51 @@ impl Now {
       release.files.keys().filter_map(|n| n.strip_prefix("core.")?.strip_suffix("js")).map(|k| k.trim_end_matches('.').to_string());
     let maps = kinds
       .map(|k| {
+        let src = release.script(&loader(&k)).expect("just found");
         let mut imports = release.imports.clone();
-        imports.insert("@surface/core".into(), release.script(&loader(&k)).expect("just found"));
+        imports.insert("@surface/core".into(), src.clone());
         let map = serde_json::json!({"imports": imports}).to_string();
-        let hash = seal(&map);
-        (k, (map, hash))
+        let map_hash = seal(&map);
+        let map_script = format!("<script type=\"importmap\">{map}</script>");
+        let loader_script = format!("<script type=\"module\" src=\"{src}\"></script>");
+        (k, KindHead { map_script, map_hash, loader_script })
       })
       .collect();
-    let plans = plans.into_iter().map(|p| p.placed(&|n| release.script(n))).collect();
-    Now { release, plans, texts, letters, maps }
+    let plans = plans
+      .into_iter()
+      .map(|p| {
+        let p = p.placed(&|n| release.script(n));
+        (p.name.clone(), p)
+      })
+      .collect();
+    let texts = texts.into_iter().map(|p| (p.name.clone(), p)).collect();
+    let build_header = HeaderValue::from_str(&release.id).unwrap_or_else(|_| HeaderValue::from_static(""));
+    let app_css_href = release.files.get("app.css").map_or_else(String::new, |f| format!("/assets/{f}"));
+    let face_preload = release
+      .face
+      .as_ref()
+      .and_then(|f| release.files.get(f))
+      .map_or_else(String::new, |f| format!("<link rel=\"preload\" href=\"/assets/{f}\" as=\"font\" type=\"font/woff2\" crossorigin>"));
+    let favicon_link = release
+      .files
+      .get("favicon.svg")
+      .map_or_else(String::new, |f| format!("<link rel=\"icon\" type=\"image/svg+xml\" href=\"/assets/{f}\">"));
+    let dev_script =
+      release.files.get("surface.dev.js").map_or_else(String::new, |f| format!("<script type=\"module\" src=\"/assets/{f}\"></script>"));
+    Now { release, plans, texts, letters, maps, assets: HashMap::new(), build_header, app_css_href, face_preload, favicon_link, dev_script }
+  }
+  pub(crate) fn load(&mut self, build: &Path) {
+    let dir = build.join("assets");
+    self.assets.clear();
+    for f in self.release.files.values() {
+      if let Ok(b) = std::fs::read(dir.join(f)) {
+        self.assets.insert(f.clone(), Bytes::from(b));
+      }
+      let br = format!("{f}.br");
+      if let Ok(b) = std::fs::read(dir.join(&br)) {
+        self.assets.insert(br, Bytes::from(b));
+      }
+    }
   }
 }
 
@@ -136,15 +192,23 @@ impl Surface {
     config: Config,
     p: &Places,
     settings: Settings,
-    now: Now,
+    mut now: Now,
     news: Option<watch::Receiver<News>>,
     window: Window,
   ) -> Surface {
+    now.load(&p.build);
     let changes = settings.changes.unwrap_or_else(Changes::unheard);
     changes.follow();
     let proofs = (cfg!(feature = "tools") && std::env::var_os("SURFACE_PROVE").is_some()).then(Mutex::default);
+    let mine_cookie = format!("surface-mine{}", settings.at.replace('/', "-"));
+    let reader = Reader::new(&config.reader.language, &config.reader.zone, None, Moment(0));
+    let lang = escape(&config.reader.language).into_owned();
+    let remembers = config.remembers.script().map(|(script, hash)| (format!("<script>{script}</script>"), format!(" 'sha256-{hash}'")));
     Surface(Arc::new(Inner {
-      remembers: config.remembers.script(),
+      remembers,
+      mine_cookie,
+      reader,
+      lang,
       shown: news.is_some().then(Shown::default),
       #[cfg(feature = "tools")]
       parts: config.themes.iter().map(|t| p.at(t)).collect(),
@@ -176,7 +240,8 @@ impl Surface {
 
   pub fn around(&self, pages: Router) -> Router {
     assert!(self.0.routes.set(pages.clone()).is_ok(), "around() takes all of an app's pages at once");
-    pages.merge(self.own()).layer(self.layer())
+    let app = pages.merge(self.own()).layer(self.layer());
+    if self.0.among { app } else { app.merge(files(vec![self.clone()])) }
   }
   pub(crate) fn visit<'a>(&'a self, ask: Ask) -> Pin<Box<dyn Future<Output = Response> + Send + 'a>> {
     Box::pin(async move {
@@ -201,7 +266,8 @@ impl Surface {
     let Ok(b) = axum::body::to_bytes(r.into_body(), 16 << 20).await else {
       return Err(StatusCode::INTERNAL_SERVER_ERROR);
     };
-    Ok((status, kind, String::from_utf8_lossy(&b).into_owned()))
+    let body = String::from_utf8(b.into()).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned());
+    Ok((status, kind, body))
   }
   pub(crate) fn reads(&self) -> &Reads {
     &self.0.reads
@@ -218,8 +284,7 @@ impl Surface {
   fn own(&self) -> Router {
     let at = &self.0.at;
     let own = Router::new().route(&format!("{at}{}", live::AT), get(live::live));
-    let own = if self.0.news.is_some() { own.merge(news::routes(at)) } else { own }.with_state(self.clone());
-    if self.0.among { own } else { own.merge(files(vec![self.clone()])) }
+    if self.0.news.is_some() { own.merge(news::routes(at)) } else { own }.with_state(self.clone())
   }
   pub(crate) fn layer(
     &self,
@@ -235,16 +300,23 @@ impl Surface {
       .and(NotForContentType::new("font/"))
       .and(NotForContentType::new("text/event-stream"));
     (
-      CompressionLayer::new().compress_when(small),
+      CompressionLayer::new().quality(CompressionLevel::Fastest).compress_when(small),
       middleware::from_fn_with_state::<_, _, (State<Surface>, Request)>(self.clone(), guard::guard),
     )
   }
   pub fn health(&self) -> Router {
     let s = self.clone();
-    let said = |status: &str| Json(json!({"status": status, "surface": env!("CARGO_PKG_VERSION")}));
-    let ready =
-      async move || if s.draining() { (StatusCode::SERVICE_UNAVAILABLE, said("draining")) } else { (StatusCode::OK, said("ready")) };
-    Router::new().route("/healthz/alive", get(async move || said("alive"))).route("/healthz/ready", get(ready))
+    let ready = async move || {
+      if s.draining() {
+        (StatusCode::SERVICE_UNAVAILABLE, [(header::CONTENT_TYPE, "application/json")], DRAINING)
+      } else {
+        (StatusCode::OK, [(header::CONTENT_TYPE, "application/json")], READY)
+      }
+    };
+    Router::new()
+      .route("/healthz/alive", get(async || ([(header::CONTENT_TYPE, "application/json")], ALIVE)))
+      .route("/healthz/ready", get(ready))
+      .route_layer(middleware::from_fn_with_state(Arc::<[Surface]>::from([self.clone()]), guard::headers))
   }
   pub(crate) fn window(&self) -> Window {
     self.0.window
@@ -267,7 +339,8 @@ impl Surface {
   }
 
   #[cfg(feature = "tools")]
-  pub(crate) fn swap(&self, n: Now) {
+  pub(crate) fn swap(&self, mut n: Now) {
+    n.load(&self.0.build);
     *self.0.now.write().unwrap() = Arc::new(n)
   }
   pub(crate) fn now(&self) -> Arc<Now> {
@@ -288,7 +361,7 @@ impl Surface {
     let value = serde_json::to_value(model).unwrap();
     let body = render::draw(plan(&n.plans, T::VIEW), &value, reader).to_string();
     let css = n.letters.get(T::VIEW).unwrap_or_else(|| panic!("mark {} as a letter in the app's pages", T::VIEW)).clone();
-    let text = n.texts.iter().find(|t| t.name == T::VIEW).map(|p| render::render(p, &value, reader));
+    let text = n.texts.get(T::VIEW).map(|p| render::render(p, &value, reader));
     (body, css, text)
   }
   pub fn files(&self) -> BTreeMap<String, String> {
@@ -308,8 +381,7 @@ impl Surface {
     self.reads().changes.announce(names).await
   }
   pub fn anyone(&self) -> Reader {
-    let r = &self.0.config.reader;
-    Reader::new(&r.language, &r.zone, None, Reader::now())
+    self.0.reader.later(Reader::now())
   }
 }
 

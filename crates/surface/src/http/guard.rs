@@ -1,6 +1,6 @@
 use super::{
   Ask, Surface,
-  ask::{REMEMBERED, mine_in, settled},
+  ask::{REMEMBERED, settled},
   format::{FORMAT, Format},
   said,
 };
@@ -105,6 +105,10 @@ pub(crate) async fn headers(State(all): State<Arc<[Surface]>>, r: Request, next:
 
 pub(super) async fn guard(State(s): State<Surface>, mut r: Request, next: Next) -> Response {
   let strict = s.0.news.is_none() && s.public(r.headers());
+  let path = r.uri().path();
+  if path.starts_with("/assets/") || matches!(path, "/healthz/alive" | "/healthz/ready") {
+    return finish(next.run(r).await, strict);
+  }
   if s.0.news.is_some() && !s.allowed_dev_host(r.headers()) {
     return finish(StatusCode::FORBIDDEN.into_response(), strict);
   }
@@ -128,7 +132,7 @@ pub(super) async fn guard(State(s): State<Surface>, mut r: Request, next: Next) 
     && let Some(m) = ask.mine()
     && let Ok(c) = HeaderValue::from_str(&format!(
       "{}={}; Path=/; Max-Age={}; HttpOnly; SameSite=Lax{}",
-      mine_in(&ask.surface),
+      ask.surface.0.mine_cookie,
       m.text(),
       REMEMBERED.as_secs(),
       if strict { "; Secure" } else { "" }
@@ -252,5 +256,18 @@ mod tests {
       assert_eq!(resp.status(), StatusCode::SEE_OTHER, "{dest}");
       assert_eq!(resp.headers().get(header::LOCATION).unwrap(), "/page?a=1", "{dest}");
     }
+
+    let health = s.health();
+    let pub_health = health
+      .clone()
+      .oneshot(Request::builder().uri("/healthz/ready").header(header::HOST, "app.test").body(Body::empty()).unwrap())
+      .await
+      .unwrap();
+    assert_eq!(pub_health.status(), StatusCode::OK);
+    assert_eq!(pub_health.headers().get(header::REFERRER_POLICY).unwrap(), "strict-origin-when-cross-origin");
+    assert_eq!(pub_health.headers().get(header::STRICT_TRANSPORT_SECURITY).unwrap(), "max-age=63072000; includeSubDomains; preload");
+    let local_health = health.oneshot(Request::builder().uri("/healthz/ready").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(local_health.headers().get(header::X_CONTENT_TYPE_OPTIONS).unwrap(), "nosniff");
+    assert!(!local_health.headers().contains_key(header::STRICT_TRANSPORT_SECURITY));
   }
 }

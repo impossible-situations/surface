@@ -27,21 +27,71 @@ pub struct Patch<'a> {
   status: StatusCode,
   plain: bool,
   shared: bool,
+  no_store: bool,
 }
 impl Ask {
   pub fn answer(&self) -> Patch<'_> {
-    Patch { ask: self, kind: "", body: String::new(), short: None, status: StatusCode::OK, plain: true, shared: false }
+    Patch { ask: self, kind: "", body: String::new(), short: None, status: StatusCode::OK, plain: true, shared: false, no_store: false }
   }
 }
-impl Patch<'_> {
-  fn write(&mut self, part: &str) {
-    self.body += part;
-    if let Some(s) = &mut self.short {
-      *s += part
-    }
+
+fn write_template(out: &mut String, kind: &str, value: &str, body: &str) {
+  out.reserve(32 + kind.len() + value.len() + body.len());
+  out.push_str("<template data-");
+  out.push_str(kind);
+  out.push_str("=\"");
+  out.push_str(value);
+  out.push_str("\">");
+  out.push_str(body);
+  out.push_str("</template>");
+}
+
+fn write_region(out: &mut String, id: &str, is: &str, inside: &str, was: Option<&str>, html: &str) {
+  out.reserve(48 + id.len() + is.len() + inside.len() + was.map_or(0, |w| w.len() + 12) + html.len());
+  out.push_str("<template data-region=\"");
+  out.push_str(id);
+  out.push_str("\" data-is=\"");
+  out.push_str(is);
+  out.push('"');
+  if !inside.is_empty() {
+    out.push_str(" data-holds=\"");
+    out.push_str(inside);
+    out.push('"');
   }
+  if let Some(was) = was {
+    out.push_str(" data-was=\"");
+    out.push_str(was);
+    out.push('"');
+  }
+  out.push('>');
+  out.push_str(html);
+  out.push_str("</template>");
+}
+
+fn write_place(out: &mut String, list: &str, at: &str, id: &str, body: &str) {
+  out.reserve(48 + list.len() + at.len() + id.len() + body.len());
+  out.push_str("<template data-into=\"");
+  out.push_str(list);
+  out.push_str("\" data-at=\"");
+  out.push_str(at);
+  out.push('"');
+  if !id.is_empty() {
+    out.push_str(" data-move=\"");
+    out.push_str(id);
+    out.push('"');
+  }
+  out.push('>');
+  out.push_str(body);
+  out.push_str("</template>");
+}
+
+impl Patch<'_> {
   fn add(mut self, kind: &str, value: &str, body: &str) -> Self {
-    self.write(&format!("<template data-{kind}=\"{}\">{body}</template>", escape(value)));
+    let value = escape(value);
+    write_template(&mut self.body, kind, &value, body);
+    if let Some(s) = &mut self.short {
+      write_template(s, kind, &value, body);
+    }
     self
   }
   pub fn title(self, t: &str) -> Self {
@@ -61,22 +111,19 @@ impl Patch<'_> {
     let Some((is, short)) = (!self.shared).then(|| self.ask.fingerprint(id, v, had)).flatten() else {
       return self.add("region", id, &v.html);
     };
-    let open = format!(
-      "<template data-region=\"{}\" data-is=\"{is}\"{}",
-      escape(id),
-      if inside.is_empty() { String::new() } else { format!(" data-holds=\"{inside}\"") }
-    );
-    let whole = format!("{open}>{}</template>", v.html);
+    let escaped_id = escape(id);
     if let (Some(s), Some(had)) = (short, had) {
-      self.short.get_or_insert_with(|| self.body.clone()).push_str(&format!("{open} data-was=\"{}\">{s}</template>", escape(print(had))))
-    } else if let Some(s) = &mut self.short {
-      *s += &whole
+      let was = escape(print(had));
+      let out = self.short.get_or_insert_with(|| self.body.clone());
+      write_region(out, &escaped_id, &is, inside, Some(&was), &s);
+    } else if let Some(out) = &mut self.short {
+      write_region(out, &escaped_id, &is, inside, None, &v.html);
     }
-    self.body += &whole;
+    write_region(&mut self.body, &escaped_id, &is, inside, None, &v.html);
     self
   }
   pub fn insert(mut self, list: &str, at: At<'_>, html: &View) -> Self {
-    self.place(list, at, "", &html.to_string());
+    self.place(list, at, "", html.as_str());
     self
   }
   pub fn text(self, id: &str, words: &str) -> Self {
@@ -100,8 +147,16 @@ impl Patch<'_> {
     self
   }
   pub(crate) fn follows(mut self) -> Self {
-    let at = format!("{}{}", self.ask.surface.0.at, live::AT);
-    self.write(&format!("<template data-follow=\"{at}\"></template>"));
+    let write = |out: &mut String| {
+      out.push_str("<template data-follow=\"");
+      out.push_str(&self.ask.surface.0.at);
+      out.push_str(live::AT);
+      out.push_str("\"></template>");
+    };
+    write(&mut self.body);
+    if let Some(s) = &mut self.short {
+      write(s);
+    }
     self
   }
   pub(crate) fn of(mut self, kind: &'static str) -> Self {
@@ -109,7 +164,7 @@ impl Patch<'_> {
     self
   }
   pub(crate) fn partly(mut self) -> Self {
-    self.short.get_or_insert_with(|| self.body.clone());
+    self.no_store = true;
     self
   }
   pub async fn refresh_or(mut self, otherwise: &str) -> Response {
@@ -132,6 +187,7 @@ impl Patch<'_> {
     };
     self.body.insert_str(0, &body);
     self.short = None;
+    self.no_store = false;
     let mut resp = self.send();
     if let Some(k) = kind
       && let Ok(v) = HeaderValue::from_str(&k)
@@ -146,8 +202,13 @@ impl Patch<'_> {
       At::End => "end",
       At::Before(id) => id,
     };
-    let moved = if id.is_empty() { String::new() } else { format!(" data-move=\"{}\"", escape(id)) };
-    self.write(&format!("<template data-into=\"{}\" data-at=\"{}\"{moved}>{body}</template>", escape(list), escape(at)));
+    let list = escape(list);
+    let at = escape(at);
+    let id = escape(id);
+    write_place(&mut self.body, &list, &at, &id, body);
+    if let Some(s) = &mut self.short {
+      write_place(s, &list, &at, &id, body);
+    }
   }
   pub fn toast(mut self, words: &str) -> Self {
     self.plain = false;
@@ -182,29 +243,30 @@ impl Patch<'_> {
     r
   }
   fn sent(self) -> Response {
-    let id = self.ask.build().to_string();
+    let build = self.ask.now.build_header.clone();
+    let cache = if self.shared && !self.no_store {
+      SHARED
+    } else if self.no_store || self.short.is_some() {
+      "no-store"
+    } else {
+      OWN
+    };
     let head = [
-      (header::CONTENT_TYPE, "text/html; charset=utf-8".to_string()),
-      (
-        header::CACHE_CONTROL,
-        if self.shared {
-          SHARED
-        } else if self.short.is_some() {
-          "no-store"
-        } else {
-          OWN
-        }
-        .into(),
-      ),
-      (header::VARY, vary(self.shared).into()),
-      (header::CONTENT_SECURITY_POLICY, "default-src 'none'; frame-ancestors 'none'".into()),
-      (BUILD, id.clone()),
+      (header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8")),
+      (header::CACHE_CONTROL, HeaderValue::from_static(cache)),
+      (header::VARY, HeaderValue::from_static(vary(self.shared))),
+      (header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'")),
+      (BUILD, build.clone()),
     ];
-    if !self.ask.get || !self.plain || self.status != StatusCode::OK {
+    if !self.ask.get || !self.plain || self.status != StatusCode::OK || self.no_store {
       return (self.status, head, self.short.unwrap_or(self.body)).into_response();
     }
-    let tag = format!("\"{}\"", surface_view::digest(self.body.as_bytes()));
-    let etag = format!("W/{tag}");
+    let digest = surface_view::digest(self.body.as_bytes());
+    let mut etag = String::with_capacity(digest.len() + 4);
+    etag.push_str("W/\"");
+    etag.push_str(&digest);
+    etag.push('"');
+    let tag = &etag[2..];
     let matches = self
       .ask
       .headers
@@ -214,19 +276,20 @@ impl Patch<'_> {
       .flat_map(|v| v.split(','))
       .map(str::trim)
       .any(|v| v == "*" || v.strip_prefix("W/").unwrap_or(v) == tag);
+    let etag_val = HeaderValue::from_str(&etag).unwrap();
     if matches {
       return (
         StatusCode::NOT_MODIFIED,
         [
-          (header::ETAG, etag),
-          (header::CACHE_CONTROL, if self.shared { SHARED } else { OWN }.into()),
-          (header::VARY, vary(self.shared).into()),
-          (BUILD, id),
+          (header::ETAG, etag_val),
+          (header::CACHE_CONTROL, HeaderValue::from_static(if self.shared { SHARED } else { OWN })),
+          (header::VARY, HeaderValue::from_static(vary(self.shared))),
+          (BUILD, build),
         ],
       )
         .into_response();
     }
-    (self.status, head, [(header::ETAG, etag)], self.short.unwrap_or(self.body)).into_response()
+    (self.status, head, [(header::ETAG, etag_val)], self.short.unwrap_or(self.body)).into_response()
   }
 }
 
@@ -247,10 +310,10 @@ mod tests {
   use axum::{Router, body::Body, extract::Request, http::HeaderMap, routing::get};
   use tower::ServiceExt;
 
-  async fn patch_body(app: &Router, uri: &str, heads: &[(&str, &str)]) -> (HeaderMap, String) {
+  async fn patch_body(app: &Router, uri: &str, heads: &[(&str, &str)]) -> (StatusCode, HeaderMap, String) {
     let req = heads.iter().fold(Request::builder().uri(uri), |r, (k, v)| r.header(*k, *v)).body(Body::empty()).unwrap();
     let (parts, body) = app.clone().oneshot(req).await.unwrap().into_parts();
-    (parts.headers, String::from_utf8(axum::body::to_bytes(body, 1 << 20).await.unwrap().to_vec()).unwrap())
+    (parts.status, parts.headers, String::from_utf8(axum::body::to_bytes(body, 1 << 20).await.unwrap().to_vec()).unwrap())
   }
 
   #[tokio::test]
@@ -263,13 +326,37 @@ mod tests {
         .route("/first", get(move |ask: Ask| async move { ask.answer().region("main", &View::kept(&long)).send() }))
         .route("/next", get(move |ask: Ask| async move { ask.answer().region("main", &View::kept(&next)).send() })),
     );
-    let (h1, b1) = patch_body(&app, "/first?_format=patch", &[]).await;
+    let (_, h1, b1) = patch_body(&app, "/first?_format=patch", &[]).await;
     assert_eq!(h1.get(header::CONTENT_SECURITY_POLICY).unwrap(), "default-src 'none'; frame-ancestors 'none'");
     let is = b1.split("data-is=\"").nth(1).unwrap().split('"').next().unwrap();
     let forged = format!("main={is}~\" onload=\"alert(1)");
-    let (_, b2) = patch_body(&app, "/next?_format=patch", &[("surface-holds", &forged)]).await;
+    let (_, h2, b2) = patch_body(&app, "/next?_format=patch", &[("surface-holds", &forged)]).await;
     assert!(b2.contains(&format!("data-was=\"{is}\"")), "{b2}");
     assert!(!b2.contains("onload"), "{b2}");
+    assert_eq!(h2.get(header::CACHE_CONTROL).unwrap(), "no-store");
+    let etag = h2.get(header::ETAG).unwrap().to_str().unwrap();
+    let (st3, _, _) = patch_body(&app, "/next?_format=patch", &[("surface-holds", &forged), ("if-none-match", etag)]).await;
+    assert_eq!(st3, StatusCode::NOT_MODIFIED);
+  }
+
+  #[tokio::test]
+  async fn partial_patches_skip_etag_while_full_patches_return_304() {
+    let s = surface();
+    let app = s.around(
+      Router::new()
+        .route("/full", get(async |ask: Ask| ask.answer().title("Same").send()))
+        .route("/part", get(async |ask: Ask| ask.answer().title("Same").partly().send())),
+    );
+    let (st, h, _) = patch_body(&app, "/full?_format=patch", &[]).await;
+    assert_eq!(st, StatusCode::OK);
+    let etag = h.get(header::ETAG).unwrap().to_str().unwrap();
+    let (st304, _, _) = patch_body(&app, "/full?_format=patch", &[("if-none-match", etag)]).await;
+    assert_eq!(st304, StatusCode::NOT_MODIFIED);
+
+    let (stp, hp, _) = patch_body(&app, "/part?_format=patch", &[]).await;
+    assert_eq!(stp, StatusCode::OK);
+    assert_eq!(hp.get(header::CACHE_CONTROL).unwrap(), "no-store");
+    assert!(hp.get(header::ETAG).is_none());
   }
 
   #[tokio::test]
@@ -283,11 +370,11 @@ mod tests {
       }),
     ));
     for good in ["/next", "https://example.test/ok", "http://example.test/ok"] {
-      let (_, b) = patch_body(&app, &format!("/go?_format=patch&to={}", urlencoding(good)), &[]).await;
+      let (_, _, b) = patch_body(&app, &format!("/go?_format=patch&to={}", urlencoding(good)), &[]).await;
       assert!(b.contains("data-location="), "{good}: {b}");
     }
     for bad in ["javascript:alert(1)", "data:text/html,hi", "//evil.test", "/\\evil.test", "https://evil.test/\n"] {
-      let (_, b) = patch_body(&app, &format!("/go?_format=patch&to={}", urlencoding(bad)), &[]).await;
+      let (_, _, b) = patch_body(&app, &format!("/go?_format=patch&to={}", urlencoding(bad)), &[]).await;
       assert!(!b.contains("data-location="), "{bad}: {b}");
     }
   }
