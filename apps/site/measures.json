@@ -11,7 +11,7 @@
   {
    "site": "seating",
    "path": "/supper",
-   "page": 3346,
+   "page": 3352,
    "styles": 2861,
    "scripts": 7068,
    "fonts": 20412
@@ -27,7 +27,7 @@
   {
    "site": "home",
    "path": "/",
-   "page": 6808,
+   "page": 6807,
    "styles": 6335,
    "scripts": 2683,
    "fonts": 20412
@@ -35,9 +35,9 @@
   {
    "site": "kit",
    "path": "/kit",
-   "page": 6238,
+   "page": 6222,
    "styles": 8776,
-   "scripts": 7801,
+   "scripts": 1854,
    "fonts": 20412
   }
  ],
