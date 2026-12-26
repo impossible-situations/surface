@@ -209,7 +209,6 @@ mod tests {
     assert_eq!(second, first);
     assert_eq!(deps.at, cached_at);
 
-    std::fs::File::options().write(true).open(&dep).unwrap().set_modified(SystemTime::now() + Duration::from_secs(2)).unwrap();
     std::fs::write(&dep, format!("app: {} {}\n", a.display(), b.display())).unwrap();
     std::fs::File::options().write(true).open(&dep).unwrap().set_modified(SystemTime::now() + Duration::from_secs(5)).unwrap();
     let third = deps.times();

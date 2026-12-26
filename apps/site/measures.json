@@ -3,17 +3,17 @@
   {
    "site": "workshop",
    "path": "/jobs",
-   "page": 2065,
+   "page": 2064,
    "styles": 4662,
-   "scripts": 2000,
+   "scripts": 1975,
    "fonts": 20412
   },
   {
    "site": "seating",
    "path": "/supper",
-   "page": 3264,
+   "page": 3274,
    "styles": 2861,
-   "scripts": 7074,
+   "scripts": 7068,
    "fonts": 20412
   },
   {
@@ -21,23 +21,23 @@
    "path": "/shop/canal",
    "page": 3458,
    "styles": 4207,
-   "scripts": 7396,
+   "scripts": 7383,
    "fonts": 20412
   },
   {
    "site": "home",
    "path": "/",
-   "page": 6632,
+   "page": 6630,
    "styles": 6335,
-   "scripts": 2696,
+   "scripts": 2683,
    "fonts": 20412
   },
   {
    "site": "kit",
    "path": "/kit",
-   "page": 6168,
+   "page": 6169,
    "styles": 8776,
-   "scripts": 7809,
+   "scripts": 7801,
    "fonts": 20412
   }
  ],
@@ -46,7 +46,7 @@
   "back.js": 75,
   "byte-log.js": 996,
   "commands.js": 219,
-  "core.js": 2000,
+  "core.js": 1975,
   "draft.js": 956,
   "fill.js": 705,
   "filter.js": 248,
@@ -55,7 +55,7 @@
   "guess.js": 1813,
   "keep.js": 669,
   "later.js": 737,
-  "links.js": 518,
+  "links.js": 511,
   "live.js": 1982,
   "overlay.js": 981,
   "patch.js": 4991,

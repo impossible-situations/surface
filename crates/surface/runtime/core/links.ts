@@ -2,13 +2,8 @@ import { idle, page } from "@surface/core";
 import { doc, on, patch, touch } from "./shared/dom.ts";
 
 const nav = self.navigation;
-let done: boolean | undefined;
-const warm = (guess: boolean) => {
-  done = guess || !doc.querySelector("[data-guess]");
-  void (guess ? import("@surface/guess") : patch());
-};
+const warm = (guess: boolean) => void (guess ? import("@surface/guess") : patch());
 const near = ({ target }: Event) => {
-  if (done) return;
   const el = target instanceof Element && target.closest<HTMLElement>("a[href],form");
   if (el) warm("guess" in el.dataset);
 };

@@ -326,7 +326,7 @@ impl Comp<'_> {
           return self.fault(
             pos,
             "security",
-            ("`data-keys` must list key names separated by `|`".into(), Some("write e.g. data-keys=\"Arrow|Home|End\"".into())),
+            ("`data-keys` must list key names separated by `|`".into(), Some("write a list such as data-keys=\"Arrow|Home|End\"".into())),
           );
         }
         t.plain.push(("data-keys".into(), v.map(String::from)))
@@ -497,7 +497,7 @@ impl Comp<'_> {
   #[allow(clippy::too_many_arguments)]
   fn print(&mut self, out: &str, n: &str, v: &str, pos: Pos, env: &Env, a: &Args, t: &mut Tag) {
     let lower = n.to_ascii_lowercase();
-    let link = elements::LINKS.contains(&lower.as_str()) || lower == "xlink:href";
+    let link = elements::LINKS.contains(&lower.as_str());
     let mode = if elements::TOLD.contains(&lower.as_str()) { Mode::Reader } else { Mode::Machine };
     let Some((mut x, ty, l)) = self.value(v, pos, env, a, mode) else { return };
     if matches!(ty, Ty::List(_) | Ty::Struct(_) | Ty::View | Ty::Wrong) {
@@ -547,7 +547,10 @@ impl Comp<'_> {
         self.blame(
           pos,
           "security",
-          ("a srcset entry could run a script or leave the site".into(), Some("each address may use https or start with /".into())),
+          (
+            "a srcset entry has an unsafe address or invalid descriptor".into(),
+            Some("each address may use https:// or start with /, followed by an optional width or density".into()),
+          ),
         );
         return None;
       }

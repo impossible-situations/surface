@@ -51,7 +51,7 @@ impl Theme {
     }
     if let Some((n, _)) = own.iter().find(|(n, text)| {
       n.to_ascii_lowercase().ends_with(".css") && {
-        let low = text.to_ascii_lowercase();
+        let low = normalize_css(text);
         ["@import", "@font-face", "url(", "image-set(", "src("].iter().any(|bad| low.contains(bad))
       }
     }) {
@@ -175,6 +175,59 @@ pub fn folder(dir: &str) -> Result<Vec<(String, String)>, String> {
   Ok(out)
 }
 
+fn normalize_css(text: &str) -> String {
+  let mut out = String::with_capacity(text.len());
+  let bytes = text.as_bytes();
+  let mut i = 0;
+  while i < bytes.len() {
+    if bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'*') {
+      i += 2;
+      while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+        i += 1;
+      }
+      i = (i + 2).min(bytes.len());
+    } else if bytes[i] == b'\\' {
+      i += 1;
+      if i >= bytes.len() {
+        break;
+      }
+      if bytes[i].is_ascii_hexdigit() {
+        let mut code = 0u32;
+        let mut n = 0;
+        while i < bytes.len() && n < 6 && bytes[i].is_ascii_hexdigit() {
+          code = code * 16 + (bytes[i] as char).to_digit(16).unwrap();
+          i += 1;
+          n += 1;
+        }
+        if bytes.get(i) == Some(&b'\r') && bytes.get(i + 1) == Some(&b'\n') {
+          i += 2;
+        } else if bytes.get(i).is_some_and(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0c)) {
+          i += 1;
+        }
+        if let Some(c) = char::from_u32(code).filter(|&c| c != '\0') {
+          for lc in c.to_lowercase() {
+            out.push(lc);
+          }
+        }
+      } else if let Some(c) = text[i..].chars().next() {
+        i += c.len_utf8();
+        if !matches!(c, '\n' | '\r' | '\x0c') {
+          for lc in c.to_lowercase() {
+            out.push(lc);
+          }
+        }
+      }
+    } else {
+      let c = text[i..].chars().next().unwrap();
+      i += c.len_utf8();
+      for lc in c.to_lowercase() {
+        out.push(lc);
+      }
+    }
+  }
+  out
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -233,8 +286,11 @@ mod tests {
     for bad in [
       "@import url(https://evil.test/x.css);",
       "@IMPORT 'x.css';",
+      "@\\69mport 'https://evil.test/x.css';",
       "@font-face { font-family: x; }",
       ".root { background: URL(https://evil.test/a.png); }",
+      ".root { background: u\\72 l(https://evil.test/a.png); }",
+      ".root { background: \\75\\72\\6c(https://evil.test/a.png); }",
       ".root { background: image-set('a.png' 1x); }",
       ".root { background: src('a.png'); }",
     ] {

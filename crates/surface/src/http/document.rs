@@ -319,23 +319,23 @@ impl Ask {
   }
 }
 
-fn idle_preloads<'r>(
+fn idle_preloads<'a, 'r: 'a>(
   regions: impl Iterator<Item = &'r str>,
-  body: &str,
-  imports: &std::collections::BTreeMap<String, String>,
+  body: &'a str,
+  imports: &'a std::collections::BTreeMap<String, String>,
   follow: bool,
   out: &mut String,
 ) {
-  let mut seen: Vec<String> = Vec::new();
-  let mut add = |href: &str| {
-    if href.starts_with("/assets/") && !href.contains(['<', '>']) && !seen.iter().any(|s| s == href) {
-      seen.push(href.into());
+  let mut seen: Vec<&'a str> = Vec::new();
+  let mut add = |href: &'a str| {
+    if href.starts_with("/assets/") && !href.contains(['<', '>', '"']) && !seen.contains(&href) {
+      seen.push(href);
       out.push_str("<link rel=\"modulepreload\" href=\"");
       out.push_str(href);
       out.push_str("\">");
     }
   };
-  let mut scan = |mut s: &str| {
+  let mut scan = |mut s: &'a str| {
     while let Some(i) = s.find("data-island=\"") {
       s = &s[i + 13..];
       let Some((names, rest)) = s.split_once('"') else { break };
@@ -423,16 +423,14 @@ mod tests {
   #[tokio::test]
   async fn idle_islands_emit_modulepreload_after_importmap_while_lazy_ones_do_not() {
     let mut settings = Settings::new(".");
-    settings.frame = Some(Arc::new(|_| Chrome {
-      head: String::new(),
-      body: r#"<site-dock data-island="/assets/site-dock.1.js" data-load="idle"></site-dock>"#.into(),
-    }));
+    settings.frame =
+      Some(Arc::new(|_| Chrome { head: String::new(), body: r#"<x-bar data-island="/assets/bar.1.js" data-load="idle"></x-bar>"#.into() }));
     let s = surface_with(settings);
     let body = concat!(
       r#"<div data-island="/assets/fill.1.js /assets/room.1.js" data-load="idle"></div>"#,
       r#"<span data-island="/assets/fill.1.js" class="x" data-load="idle"></span>"#,
       r#"<div data-island="/assets/visible.1.js" data-load="visible"></div>"#,
-      r#"<ui-menu data-island="/assets/ui-menu.1.js"></ui-menu>"#,
+      r#"<x-menu data-island="/assets/menu.1.js"></x-menu>"#,
     );
     let app = s.around(Router::new().route("/p", get(async move |ask: Ask| ask.document(Document::titled("P").body(body)))));
     let resp = app.oneshot(Request::builder().uri("/p").body(Body::empty()).unwrap()).await.unwrap();
@@ -444,8 +442,8 @@ mod tests {
     assert!(head.find("href=\"/assets/fill.1.js\"").unwrap() > map, "{head}");
     assert!(head.find("href=\"/assets/room.1.js\"").unwrap() > map, "{head}");
     assert!(!head.contains("visible.1.js"), "{head}");
-    assert!(!head.contains("ui-menu.1.js"), "{head}");
-    assert!(!head.contains("site-dock.1.js"), "{head}");
+    assert!(!head.contains("menu.1.js"), "{head}");
+    assert!(!head.contains("bar.1.js"), "{head}");
   }
 
   #[tokio::test]

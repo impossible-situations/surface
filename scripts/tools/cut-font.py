@@ -27,13 +27,15 @@ def flatten_kern(font):
       if st.Format == 2:
         for r1 in st.Class1Record:
           for r2 in r1.Class2Record:
-            if hasattr(r2.Value1, "XAdvDevice"):
-              del r2.Value1.XAdvDevice
+            for val in (r2.Value1, r2.Value2):
+              if hasattr(val, "XAdvDevice"):
+                del val.XAdvDevice
       elif st.Format == 1:
         for ps in st.PairSet:
           for pvr in ps.PairValueRecord:
-            if hasattr(pvr.Value1, "XAdvDevice"):
-              del pvr.Value1.XAdvDevice
+            for val in (pvr.Value1, pvr.Value2):
+              if hasattr(val, "XAdvDevice"):
+                del val.XAdvDevice
 
 
 def cut(source, limits, wanted, to, features=KEEP):

@@ -282,7 +282,7 @@ impl Patch<'_> {
         StatusCode::NOT_MODIFIED,
         [
           (header::ETAG, etag_val),
-          (header::CACHE_CONTROL, HeaderValue::from_static(if self.shared { SHARED } else { OWN })),
+          (header::CACHE_CONTROL, HeaderValue::from_static(cache)),
           (header::VARY, HeaderValue::from_static(vary(self.shared))),
           (BUILD, build),
         ],
