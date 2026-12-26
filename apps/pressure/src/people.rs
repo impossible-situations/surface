@@ -58,9 +58,10 @@ pub async fn named(mut r: Request, next: Next) -> Response {
   if let Ok(v) = HeaderValue::from_str(&cookies) {
     Arc::make_mut(&mut ask.headers).insert(header::COOKIE, v);
   }
+  let secure = if ask.is_secure() { "; Secure" } else { "" };
   r.extensions_mut().insert(ask);
   let mut a = next.run(r).await;
-  if let Ok(v) = HeaderValue::from_str(&format!("name={name}; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax")) {
+  if let Ok(v) = HeaderValue::from_str(&format!("name={name}; Path=/; Max-Age=2592000; HttpOnly; SameSite=Lax{secure}")) {
     a.headers_mut().append(header::SET_COOKIE, v);
   }
   a

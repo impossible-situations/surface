@@ -29,7 +29,7 @@
   --bar: 4px;
 
   --hue: 158;
-  --accent: light-dark(oklch(0.44 0.07 var(--hue)), oklch(0.5 0.08 var(--hue)));
+  --accent: light-dark(oklch(0.44 0.07 var(--hue)), oklch(0.54 0.08 var(--hue)));
   --on-accent: oklch(0.99 0 0);
   --floor: light-dark(oklch(0.955 0.008 var(--hue)), oklch(0.17 0.008 var(--hue)));
   --ground: light-dark(oklch(0.995 0.001 var(--hue)), oklch(0.215 0.01 var(--hue)));

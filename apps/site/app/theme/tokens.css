@@ -2,7 +2,7 @@
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --hue: 250;
   --marker: light-dark(oklch(0.9 0.19 122), oklch(0.62 0.16 128));
-  --on-marker: light-dark(oklch(0.2 0.03 250), oklch(0.98 0.01 120));
+  --on-marker: light-dark(oklch(0.2 0.03 250), oklch(0.18 0.02 250));
   --accent: light-dark(oklch(0.22 0.03 250), oklch(0.95 0.01 250));
   --on-accent: light-dark(oklch(0.99 0.002 250), oklch(0.18 0.02 250));
   --floor: light-dark(oklch(0.985 0.003 250), oklch(0.17 0.012 250));

@@ -14,7 +14,7 @@ island("scheme-pick", (host, _parts, signal) => {
     "change",
     (event) => {
       const { value } = event.target as HTMLInputElement;
-      document.cookie = `scheme=${value}; Path=/; SameSite=Lax; Max-Age=${value ? 31536000 : 0}`;
+      document.cookie = `scheme=${value}; Path=/; SameSite=Lax; Max-Age=${value ? 31536000 : 0}${location.protocol === "https:" ? "; Secure" : ""}`;
       show();
     },
     { signal },

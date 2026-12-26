@@ -59,7 +59,7 @@ async fn shop(Path(id): Path<String>, ask: Ask) -> Result<Response, Response> {
   if ask.wants_markdown()
     && let Some(text) = theme.markdown(&data, &reader)
   {
-    return Ok(ask.markdown(text.map_err(stopped)?));
+    return Ok(ask.markdown_shared(text.map_err(stopped)?));
   }
   let body = theme.page(&data, &reader).map_err(stopped)?;
   Ok(ask.document(Document {
@@ -356,9 +356,10 @@ async fn done(State(a): S, Path(id): Path<String>, ask: Ask) -> Response {
 }
 async fn look(ask: Ask, b: Bytes) -> Response {
   let mut r = Redirect::to(&from(&ask)).into_response();
+  let secure = if ask.is_secure() { "; Secure" } else { "" };
   for (k, v) in form_urlencoded::parse(&b).filter(|x| ["brand", "scheme"].contains(&&*x.0) && x.1.chars().all(|c| c.is_ascii_alphabetic()))
   {
-    if let Ok(c) = format!("{k}={v}; Path=/; Max-Age=31536000; SameSite=Lax").parse() {
+    if let Ok(c) = format!("{k}={v}; Path=/; Max-Age=31536000; SameSite=Lax{secure}").parse() {
       r.headers_mut().append(header::SET_COOKIE, c);
     }
   }

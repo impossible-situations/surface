@@ -125,8 +125,10 @@ async fn supper(State(room): S, ask: Ask) -> Response {
     let me = plan.people.get(&key).map_or_else(|| room.person(&key).name, |p| p.name.clone());
     ask.view("plan", &Plan { at, me, here: here(&ask, &plan, &key), tables })
   };
-  let document = Document { body: ask.view("outer", &Outer {}).to_string(), ..Document::titled("Supper at the boathouse") };
-  let mut r = ask.page(&[("main", main)], document.meta("color-scheme", "light dark"));
+  let document = Document { body: ask.view("outer", &Outer {}).to_string(), ..Document::titled("Supper at the boathouse") }
+    .meta("description", "Shared seating plan for supper at the boathouse.")
+    .meta("color-scheme", "light dark");
+  let mut r = ask.page(&[("main", main)], document);
   if made {
     let secure = if ask.is_secure() { "; Secure" } else { "" };
     let set = format!("{}={key}; Path=/; HttpOnly; SameSite=Lax{secure}", cookie(&ask));

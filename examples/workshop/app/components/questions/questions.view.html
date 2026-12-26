@@ -2,10 +2,14 @@
   <param name="items" takes="list">
   <div class="root">
     <div each="q in items" data-key="{q.id}" id="at-{q.id}" class="item">
-      <Field if="q.kind == 'line'" id="{q.id}" error="{q.error}">
+      <Field if="q.kind == 'line' && q.hint != ''" id="{q.id}" error="{q.error}">
         <Field.Label>{q.label}<span if="q.required" aria-hidden="true"> *</span></Field.Label>
         <input type="{q.input}" name="{q.name}" value="{q.value}" required="{q.required}" min="{q.min}" max="{q.max}" step="{q.step}" autocomplete="off">
-        <Field.Hint if="q.hint != ''">{q.hint}</Field.Hint>
+        <Field.Hint>{q.hint}</Field.Hint>
+      </Field>
+      <Field if="q.kind == 'line' && q.hint == ''" id="{q.id}" error="{q.error}">
+        <Field.Label>{q.label}<span if="q.required" aria-hidden="true"> *</span></Field.Label>
+        <input type="{q.input}" name="{q.name}" value="{q.value}" required="{q.required}" min="{q.min}" max="{q.max}" step="{q.step}" autocomplete="off">
       </Field>
       <Field if="q.kind == 'area'" id="{q.id}" error="{q.error}">
         <Field.Label>{q.label}<span if="q.required" aria-hidden="true"> *</span></Field.Label>
