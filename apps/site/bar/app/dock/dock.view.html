@@ -16,7 +16,7 @@
       <a class="site" each="s in sites" href="{s.href}" aria-current="{s.name == site ? 'page' : 'false'}" on-click="leave()"><strong class="name">{s.name}</strong> <small class="about">{s.about}</small></a>
     </nav>
 
-    <scheme-pick class="card" id="dock-look" popover role="radiogroup" aria-label="Appearance">
+    <scheme-pick class="card" id="dock-look" popover data-load="idle" role="radiogroup" aria-label="Appearance">
       <label class="choice"><input class="dot" type="radio" name="dock-scheme" value="light"> Light</label>
       <label class="choice"><input class="dot" type="radio" name="dock-scheme" value="dark"> Dark</label>
       <label class="choice"><input class="dot" type="radio" name="dock-scheme" value="" checked> Same as this device</label>
