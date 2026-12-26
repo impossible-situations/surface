@@ -1,6 +1,6 @@
 use crate::{
   changes::{Changes, Cursor, Topic, topic},
-  shelf::Shelf,
+  shelf::{Identity, Sharded},
 };
 use std::{
   any::{Any, TypeId},
@@ -92,10 +92,20 @@ impl Counts {
   }
 }
 
+struct Drawing {
+  gates: HashMap<u128, Weak<tokio::sync::Mutex<()>>, Identity>,
+  prune_at: usize,
+}
+impl Drawing {
+  fn new() -> Drawing {
+    Drawing { gates: HashMap::with_hasher(Identity), prune_at: 256 }
+  }
+}
+
 pub(crate) struct Reads {
   by: [RandomState; 2],
-  shelf: Mutex<Shelf<u128, Arc<Record>>>,
-  drawing: Mutex<HashMap<u128, Weak<tokio::sync::Mutex<()>>>>,
+  shelf: Sharded<u128, Arc<Record>>,
+  drawing: Mutex<Drawing>,
   pub changes: Changes,
   pub counts: Counts,
 }
@@ -126,24 +136,32 @@ impl Mine {
     })
   }
   pub(crate) fn text(&self) -> String {
-    format!(
-      "{}.{}.{}.{}",
-      code(self.order),
-      code(self.at),
-      code(self.when),
-      if self.all || self.topics.len() > COOKIE_HOLDS {
-        "all".into()
-      } else {
-        self.topics.iter().map(|t| code(*t)).collect::<Vec<_>>().join("-")
+    let all = self.all || self.topics.len() > COOKIE_HOLDS;
+    let mut out = String::with_capacity(48 + if all { 3 } else { self.topics.len() * 14 });
+    push_code(&mut out, self.order);
+    out.push('.');
+    push_code(&mut out, self.at);
+    out.push('.');
+    push_code(&mut out, self.when);
+    out.push('.');
+    if all {
+      out.push_str("all");
+    } else {
+      for (i, t) in self.topics.iter().enumerate() {
+        if i > 0 {
+          out.push('-');
+        }
+        push_code(&mut out, *t);
       }
-    )
+    }
+    out
   }
   fn touches(&self, topics: &BTreeSet<Topic>) -> bool {
     !topics.is_empty() && (self.all || !self.topics.is_disjoint(topics))
   }
 }
 
-pub(crate) fn code(mut n: u64) -> String {
+pub(crate) fn push_code(out: &mut String, mut n: u64) {
   let mut buf = [0u8; 13];
   let mut i = buf.len();
   loop {
@@ -154,7 +172,12 @@ pub(crate) fn code(mut n: u64) -> String {
       break;
     }
   }
-  std::str::from_utf8(&buf[i..]).expect("ascii").to_string()
+  out.push_str(std::str::from_utf8(&buf[i..]).expect("ascii"));
+}
+pub(crate) fn code(n: u64) -> String {
+  let mut out = String::with_capacity(13);
+  push_code(&mut out, n);
+  out
 }
 
 const SKEW: u64 = 2_000;
@@ -163,8 +186,8 @@ impl Reads {
   pub(crate) fn new(changes: Changes, most: usize) -> Reads {
     Reads {
       by: [RandomState::new(), RandomState::new()],
-      shelf: Mutex::new(Shelf::new(most)),
-      drawing: Mutex::default(),
+      shelf: Sharded::new(most),
+      drawing: Mutex::new(Drawing::new()),
       changes,
       counts: Counts::default(),
     }
@@ -177,44 +200,59 @@ impl Reads {
     if used.loose || used.until.is_some_and(|u| u <= clock()) {
       return false;
     }
-    if used.heard && !self.changes.hears() {
-      return false;
-    }
-    if !self.changes.untouched(used.topics.iter().copied(), since) {
-      return false;
-    }
-    mine.is_none_or(|m| {
-      !m.touches(&used.topics) || born.is_some_and(|b| b > m.when.saturating_add(SKEW)) || {
-        let p = self.changes.cursor();
-        p.order == m.order && p.at >= m.at
-      }
-    })
+    let need = mine
+      .filter(|m| m.touches(&used.topics) && !born.is_some_and(|b| b > m.when.saturating_add(SKEW)))
+      .map(|m| Cursor { order: m.order, at: m.at });
+    self.changes.check(since, &used.topics, used.heard, need)
   }
   fn find(&self, key: u128, mine: Option<&Mine>) -> Option<Arc<Record>> {
-    let r = self.shelf.lock().unwrap().find(&key)?;
+    let r = self.shelf.find(key)?;
     self.stands(&r.used, r.since, Some(r.born), mine).then_some(r)
   }
   fn keep(&self, key: u128, r: Record, weight: usize) -> Arc<Record> {
     let r = Arc::new(r);
-    self.shelf.lock().unwrap().keep(key, r.clone(), weight);
+    self.shelf.keep(key, r.clone(), weight);
     r
   }
   fn claim(&self, key: u128, used: &Used, weight: usize, mine: Option<&Mine>) -> Arc<Record> {
-    let mut shelf = self.shelf.lock().unwrap();
-    if let Some(r) = shelf.find(&key).filter(|r| self.stands(&r.used, r.since, Some(r.born), mine)) {
+    let shard = self.shelf.shard(key);
+    let mut stale = None;
+    loop {
+      let found = shard.read().unwrap().find(&key);
+      if let Some(r) = found {
+        if self.stands(&r.used, r.since, Some(r.born), mine) {
+          return r;
+        }
+        stale = Some(r);
+      }
+      let since = self.changes.cursor();
+      let born = clock();
+      let mut shelf = shard.write().unwrap();
+      if let Some(cur) = shelf.find(&key)
+        && stale.as_ref().is_none_or(|prev| !Arc::ptr_eq(&cur, prev))
+      {
+        drop(shelf);
+        if self.stands(&cur.used, cur.since, Some(cur.born), mine) {
+          return cur;
+        }
+        stale = Some(cur);
+        continue;
+      }
+      let r = Arc::new(Record { since, born, used: used.clone(), cell: OnceCell::new() });
+      shelf.keep(key, r.clone(), weight);
       return r;
     }
-    let r = Arc::new(Record { since: self.changes.cursor(), born: clock(), used: used.clone(), cell: OnceCell::new() });
-    shelf.keep(key, r.clone(), weight);
-    r
   }
   pub(crate) async fn turn(&self, key: u128) -> Option<OwnedMutexGuard<()>> {
     let gate = {
       let mut drawing = self.drawing.lock().unwrap();
-      drawing.retain(|_, g| g.strong_count() > 0);
-      drawing.get(&key).and_then(Weak::upgrade).unwrap_or_else(|| {
+      if drawing.gates.len() > drawing.prune_at {
+        drawing.gates.retain(|_, g| g.strong_count() > 0);
+        drawing.prune_at = (drawing.gates.len() * 2).max(256);
+      }
+      drawing.gates.get(&key).and_then(Weak::upgrade).unwrap_or_else(|| {
         let gate = Arc::default();
-        drawing.insert(key, Arc::downgrade(&gate));
+        drawing.gates.insert(key, Arc::downgrade(&gate));
         gate
       })
     };
@@ -237,7 +275,7 @@ type Cell = Arc<OnceCell<(Value, Option<u64>)>>;
 
 #[derive(Default)]
 pub(crate) struct Own {
-  cells: Mutex<HashMap<u128, Cell>>,
+  cells: Mutex<HashMap<u128, Cell, Identity>>,
   apart: Mutex<Used>,
   pub tally: Arc<Counts>,
 }
