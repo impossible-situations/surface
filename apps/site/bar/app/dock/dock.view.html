@@ -1,7 +1,7 @@
 <aside aria-label="Site bar">
   <site-dock class="root" data-load="idle" data-notes="{notes}" data-own="{own}">
     <button class="tab" popovertarget="dock-sites" aria-label="{site}. Choose another section">
-      <svg class="glyph" viewBox="0 0 16 16" aria-hidden="true"><path transform="translate(3.5 3.5) rotate(180)" d="M-2.5 -3.5L2.416 -3.5A1 1 0 0 1 3.402 -2.333A7 7 0 0 1 -2.333 3.402A1 1 0 0 1 -3.5 2.416L-3.5 -2.5A1 1 0 0 1 -2.5 -3.5Z"/><path transform="translate(12.5 3.5)" d="M-2.5 -3.5L2.416 -3.5A1 1 0 0 1 3.402 -2.333A7 7 0 0 1 -2.333 3.402A1 1 0 0 1 -3.5 2.416L-3.5 -2.5A1 1 0 0 1 -2.5 -3.5Z"/><path transform="translate(12.5 12.5)" d="M-2.5 -3.5L2.416 -3.5A1 1 0 0 1 3.402 -2.333A7 7 0 0 1 -2.333 3.402A1 1 0 0 1 -3.5 2.416L-3.5 -2.5A1 1 0 0 1 -2.5 -3.5Z"/><path transform="translate(3.5 12.5) rotate(180)" d="M-2.5 -3.5L2.416 -3.5A1 1 0 0 1 3.402 -2.333A7 7 0 0 1 -2.333 3.402A1 1 0 0 1 -3.5 2.416L-3.5 -2.5A1 1 0 0 1 -2.5 -3.5Z"/></svg>
+      <svg class="glyph" viewBox="0 0 16 16" aria-hidden="true"><defs><path id="dock-mark" d="M-2.5 -3.5L2.416 -3.5A1 1 0 0 1 3.402 -2.333A7 7 0 0 1 -2.333 3.402A1 1 0 0 1 -3.5 2.416L-3.5 -2.5A1 1 0 0 1 -2.5 -3.5Z"/></defs><use href="#dock-mark" transform="translate(3.5 3.5) rotate(180)"/><use href="#dock-mark" transform="translate(12.5 3.5)"/><use href="#dock-mark" transform="translate(12.5 12.5)"/><use href="#dock-mark" transform="translate(3.5 12.5) rotate(180)"/></svg>
       <span>{site}</span>
     </button>
     <button class="tab" popovertarget="dock-about">
@@ -16,7 +16,7 @@
       <a class="site" each="s in sites" href="{s.href}" aria-current="{s.name == site ? 'page' : 'false'}" on-click="leave()"><strong class="name">{s.name}</strong> <small class="about">{s.about}</small></a>
     </nav>
 
-    <scheme-pick class="card" id="dock-look" popover role="radiogroup" aria-label="Appearance" data-load="idle">
+    <scheme-pick class="card" id="dock-look" popover role="radiogroup" aria-label="Appearance">
       <label class="choice"><input class="dot" type="radio" name="dock-scheme" value="light"> Light</label>
       <label class="choice"><input class="dot" type="radio" name="dock-scheme" value="dark"> Dark</label>
       <label class="choice"><input class="dot" type="radio" name="dock-scheme" value="" checked> Same as this device</label>

@@ -300,7 +300,7 @@ impl Surface {
       .and(NotForContentType::new("font/"))
       .and(NotForContentType::new("text/event-stream"));
     (
-      CompressionLayer::new().quality(CompressionLevel::Fastest).compress_when(small),
+      CompressionLayer::new().quality(CompressionLevel::Precise(4)).compress_when(small),
       middleware::from_fn_with_state::<_, _, (State<Surface>, Request)>(self.clone(), guard::guard),
     )
   }

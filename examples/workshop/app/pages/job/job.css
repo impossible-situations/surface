@@ -1,10 +1,13 @@
 .state { white-space: nowrap; }
-.contents, .outline { display: grid; }
 .contents {
+  display: grid;
   gap: var(--space-6);
   scroll-target-group: auto;
 }
-.outline { gap: var(--space-1); }
+.outline {
+  display: grid;
+  gap: var(--space-1);
+}
 .jump {
   display: flex;
   align-items: center;
@@ -27,12 +30,12 @@
   border: 1px solid var(--quiet);
   border-radius: 50%;
 }
-[data-state="started"] .dot, .dot[data-state="started"] { border-color: var(--warn); }
-[data-state="done"] .dot, .dot[data-state="done"] {
+.dot[data-state="started"] { border-color: var(--warn); }
+.dot[data-state="done"] {
   border-color: var(--good);
   background: var(--good);
 }
-[data-state="wrong"] .dot, .dot[data-state="wrong"] {
+.dot[data-state="wrong"] {
   border-color: var(--bad);
   background: var(--bad);
 }
@@ -44,9 +47,14 @@
   padding: var(--space-6) var(--space-4);
 }
 .made { color: var(--quiet); }
-.forms, .form, .sections { display: grid; }
-.forms { gap: var(--space-8); }
-.form, .sections { gap: var(--space-3); }
+.forms {
+  display: grid;
+  gap: var(--space-8);
+}
+.form, .sections, .line {
+  display: grid;
+  gap: var(--space-3);
+}
 .head {
   position: sticky;
   z-index: 1;
@@ -89,10 +97,6 @@
   gap: var(--space-6);
   padding: var(--space-2) var(--space-4) var(--space-4);
   scroll-margin-block-start: calc(var(--space-8) * 4);
-}
-.line {
-  display: grid;
-  gap: var(--space-3);
 }
 .tool {
   position: relative;

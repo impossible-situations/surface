@@ -10,7 +10,7 @@
     <div class="contents">
       <section class="outline" each="f in forms" data-key="{f.id}">
         <strong class="flex items-center gap-2">{f.title} <Icon if="f.locked" name="lock" /></strong>
-        <a class="jump" each="s in f.sections" data-key="{s.id}" href="#{s.id}" data-state="{s.state}"><span class="dot"></span><span class="grow">{s.label}</span><small>{s.filled}/{s.total}</small></a>
+        <a class="jump" each="s in f.sections" data-key="{s.id}" href="#{s.id}"><span class="dot" data-state="{s.state}"></span><span class="grow">{s.label}</span><small>{s.filled}/{s.total}</small></a>
       </section>
     </div>
   </Stage.Aside>

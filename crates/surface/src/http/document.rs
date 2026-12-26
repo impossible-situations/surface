@@ -279,6 +279,7 @@ impl Ask {
     html.push_str(&kind_head.map_script);
     html.push_str(extra);
     html.push_str(&kind_head.loader_script);
+    idle_preloads(regions.clone(), &d.body, &now.release.imports, follow, &mut html);
     html.push_str("</head><body>");
     for r in regions {
       html.push_str(r);
@@ -315,6 +316,44 @@ impl Ask {
       html,
     )
       .into_response()
+  }
+}
+
+fn idle_preloads<'r>(
+  regions: impl Iterator<Item = &'r str>,
+  body: &str,
+  imports: &std::collections::BTreeMap<String, String>,
+  follow: bool,
+  out: &mut String,
+) {
+  let mut seen: Vec<String> = Vec::new();
+  let mut add = |href: &str| {
+    if href.starts_with("/assets/") && !href.contains(['<', '>']) && !seen.iter().any(|s| s == href) {
+      seen.push(href.into());
+      out.push_str("<link rel=\"modulepreload\" href=\"");
+      out.push_str(href);
+      out.push_str("\">");
+    }
+  };
+  let mut scan = |mut s: &str| {
+    while let Some(i) = s.find("data-island=\"") {
+      s = &s[i + 13..];
+      let Some((names, rest)) = s.split_once('"') else { break };
+      let end = rest.find('>').unwrap_or(rest.len());
+      if rest[..end].contains(" data-load=\"idle\"") {
+        for name in names.split(' ') {
+          add(imports.get(name).map_or(name, String::as_str));
+        }
+      }
+      s = &rest[end..];
+    }
+  };
+  for r in regions {
+    scan(r);
+  }
+  scan(body);
+  if follow && let Some(href) = imports.get("@surface/follow") {
+    add(href);
   }
 }
 
@@ -379,6 +418,34 @@ mod tests {
 
     let embed = app.oneshot(Request::builder().uri("/embed").body(Body::empty()).unwrap()).await.unwrap();
     assert_eq!(embed.headers().get(header::X_FRAME_OPTIONS).unwrap(), "SAMEORIGIN");
+  }
+
+  #[tokio::test]
+  async fn idle_islands_emit_modulepreload_after_importmap_while_lazy_ones_do_not() {
+    let mut settings = Settings::new(".");
+    settings.frame = Some(Arc::new(|_| Chrome {
+      head: String::new(),
+      body: r#"<site-dock data-island="/assets/site-dock.1.js" data-load="idle"></site-dock>"#.into(),
+    }));
+    let s = surface_with(settings);
+    let body = concat!(
+      r#"<div data-island="/assets/fill.1.js /assets/room.1.js" data-load="idle"></div>"#,
+      r#"<span data-island="/assets/fill.1.js" class="x" data-load="idle"></span>"#,
+      r#"<div data-island="/assets/visible.1.js" data-load="visible"></div>"#,
+      r#"<ui-menu data-island="/assets/ui-menu.1.js"></ui-menu>"#,
+    );
+    let app = s.around(Router::new().route("/p", get(async move |ask: Ask| ask.document(Document::titled("P").body(body)))));
+    let resp = app.oneshot(Request::builder().uri("/p").body(Body::empty()).unwrap()).await.unwrap();
+    let html = String::from_utf8(axum::body::to_bytes(resp.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap();
+    let map = html.find("type=\"importmap\"").unwrap();
+    let head_end = html.find("</head>").unwrap();
+    let head = &html[..head_end];
+    assert_eq!(head.matches("rel=\"modulepreload\"").count(), 2, "{head}");
+    assert!(head.find("href=\"/assets/fill.1.js\"").unwrap() > map, "{head}");
+    assert!(head.find("href=\"/assets/room.1.js\"").unwrap() > map, "{head}");
+    assert!(!head.contains("visible.1.js"), "{head}");
+    assert!(!head.contains("ui-menu.1.js"), "{head}");
+    assert!(!head.contains("site-dock.1.js"), "{head}");
   }
 
   #[tokio::test]
