@@ -8,7 +8,8 @@ island("ui-finder", (host, parts, signal) => {
     parts.list,
     (value) => {
       dialog.close();
-      location.href = value;
+      const dest = new URL(value, location.href);
+      if (dest.origin === location.origin && (dest.protocol === "http:" || dest.protocol === "https:")) location.href = dest.href;
     },
     signal,
   );

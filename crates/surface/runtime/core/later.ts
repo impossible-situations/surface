@@ -1,9 +1,24 @@
-import { openers, served, target } from "@surface/core";
+import { openers, scan, served, target } from "@surface/core";
 import { isOpen } from "@surface/overlay";
 import { apply, fetched, fetchPatch, type Fetched } from "@surface/patch";
 
-const blank = new WeakMap<Element, string>();
+const blank = new WeakMap<Element, Element>();
 const showing = new WeakMap<Element, unknown>();
+
+const reset = (into: Element, empty: Element) => {
+  const copy = empty.cloneNode(true) as Element;
+  const was = served.get(into);
+  for (const { name, value } of copy.attributes) if (into.getAttribute(name) !== value) into.setAttribute(name, value);
+  for (const { name } of [...(was ?? into).attributes])
+    if (!copy.hasAttribute(name) && !(name === "open" || name === "data-own" || name === "data-state")) into.removeAttribute(name);
+  into.replaceChildren(...copy.childNodes);
+  if (was) {
+    into.removeAttribute("data-filled");
+    served.set(into, empty.cloneNode(true) as Element);
+  }
+  scan();
+  into.dispatchEvent(new Event("surface:filled"));
+};
 
 const ask = (url: string) => {
   const known = fetched.get(url);
@@ -27,7 +42,7 @@ export const mount = (control: HTMLElement) => {
   if (!blank.has(into)) {
     const empty = (served.get(into) ?? into).cloneNode(true) as Element;
     empty.removeAttribute("open");
-    blank.set(into, `<template data-region="${into.id}">${empty.outerHTML}</template>`);
+    blank.set(into, empty);
   }
   const fill = async () => {
     const url = control.dataset.from!;
@@ -37,7 +52,7 @@ export const mount = (control: HTMLElement) => {
     const { html, answer } = asked;
     showing.set(into, asked);
     if (html) return show(html);
-    if (whole) apply(blank.get(into)!);
+    if (whole) reset(into, blank.get(into)!);
     try {
       const late = await answer;
       if (showing.get(into) === asked) show(late);

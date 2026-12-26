@@ -13,7 +13,7 @@ pub use {
   document::Document,
   patch::{At, Patch},
 };
-pub(crate) use {document::seal, news::News, patch::print};
+pub(crate) use {document::seal, guard::headers, news::News, patch::print};
 
 use crate::{
   Config, Page, Places, Settings, ViewModel,
@@ -393,13 +393,24 @@ pub(crate) mod tests {
     surface_with(Settings::new("."))
   }
   pub(crate) fn surface_with(settings: Settings) -> Surface {
+    surface_in(settings, None)
+  }
+  pub(crate) fn surface_dev(news: watch::Receiver<News>) -> Surface {
+    surface_in(Settings::new("."), Some(news))
+  }
+  fn surface_in(settings: Settings, news: Option<watch::Receiver<News>>) -> Surface {
     let config = serde_json::from_value(serde_json::json!({"sources": [], "modules": {"always": [], "wanted": []}, "reader": {"language": "en-AU", "zone": "UTC", "follow": false}})).unwrap();
+    let files = BTreeMap::from([
+      ("app.css".into(), "app.css".into()),
+      ("core.js".into(), "core.js".into()),
+      ("surface.dev.js".into(), "surface.dev.js".into()),
+    ]);
     Surface::new(
       config,
       &Places::new("."),
       settings.hosts(["app.test"]),
-      Now::new(Release { id: "r".into(), ..Default::default() }, vec![], vec![], BTreeMap::new()),
-      None,
+      Now::new(Release { id: "r".into(), files, ..Default::default() }, vec![], vec![], BTreeMap::new()),
+      news,
       Window::DEV,
     )
   }

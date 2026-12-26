@@ -24,6 +24,7 @@ pub struct Theme {
 }
 
 const WORK: u64 = 100_000;
+const MOST_BYTES: usize = 256 * 1024;
 
 impl Theme {
   pub fn read(offer: &Offer, own: Vec<(String, String)>, page: &str) -> Result<Theme, Vec<Fault>> {
@@ -32,6 +33,9 @@ impl Theme {
   pub fn over(mut files: Files, offer: &Offer, own: Vec<(String, String)>, page: &str) -> Result<Theme, Vec<Fault>> {
     let Offer { assets, modules, .. } = offer;
     let refuse = |file: &str, text: String, help: &str| vec![Fault::new(file, Pos::START, "theme", text, Some(help.into()))];
+    if own.iter().fold(0usize, |acc, (n, t)| acc.saturating_add(n.len()).saturating_add(t.len())) > MOST_BYTES {
+      return Err(refuse("theme.json", "a theme exceeds the size limit".into(), "keep the theme's files under 256 KiB"));
+    }
     if let Some((n, _)) = own.iter().find(|(n, _)| {
       let low = n.to_ascii_lowercase();
       [".ts", ".js", ".mjs", ".cjs", ".mts", ".cts"].iter().any(|ext| low.ends_with(ext))
@@ -44,6 +48,14 @@ impl Theme {
       LAYERED.contains(&leaf) || leaf == FACES
     }) {
       return Err(refuse(n, "a theme cannot bring layered styles".into(), "set tokens in tokens.json and style your views"));
+    }
+    if let Some((n, _)) = own.iter().find(|(n, text)| {
+      n.to_ascii_lowercase().ends_with(".css") && {
+        let low = text.to_ascii_lowercase();
+        ["@import", "@font-face", "url(", "image-set(", "src("].iter().any(|bad| low.contains(bad))
+      }
+    }) {
+      return Err(refuse(n, "a theme's styles cannot fetch external resources".into(), "use plain CSS values and tokens"));
     }
     let schema = own
       .iter()
@@ -218,6 +230,18 @@ mod tests {
     for name in ["reset.css", "tokens.css", "base.css", "faces.css", "001:tokens.css"] {
       refuses((name, ":root { --x: red; }"), "layered");
     }
+    for bad in [
+      "@import url(https://evil.test/x.css);",
+      "@IMPORT 'x.css';",
+      "@font-face { font-family: x; }",
+      ".root { background: URL(https://evil.test/a.png); }",
+      ".root { background: image-set('a.png' 1x); }",
+      ".root { background: src('a.png'); }",
+    ] {
+      refuses(("home.css", bad), "external resources");
+    }
+    let huge = "a".repeat(MOST_BYTES + 1);
+    refuses(("home.css", &huge), "size limit");
     refuses(("home.view.html", "<h1>{secret}</h1>"), "`secret` is not a field");
     refuses(("home.view.md", "# {title}"), "has a case for `stock` being `out`");
   }

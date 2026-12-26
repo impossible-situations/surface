@@ -120,6 +120,15 @@ fn drawn(c: &Config, files: &Files, pages: &[Page]) -> Result<Checked, Vec<Fault
             Some("print the date, or do not share the page".into()),
           ))
         }
+        if page.shared && c.reader.follow && p.reads.contains("zone") {
+          bad.push(Fault::new(
+            &p.file,
+            Pos::START,
+            "reader",
+            "this page is shared, and it prints a time in the reader's time zone".into(),
+            Some("set reader.follow to false, or do not share the page".into()),
+          ))
+        }
         plans.push(p)
       }
       Err(f) => bad.extend(f),
@@ -218,4 +227,35 @@ pub fn unnamed(b: &Checked) -> Vec<&str> {
 }
 pub fn list(f: &[Fault]) -> String {
   f.iter().map(|x| x.to_string()).collect::<Vec<_>>().join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use serde_json::json;
+  use surface_view::{Model, Shape, Ty};
+
+  struct Timed;
+  impl Model for Timed {
+    fn ty() -> Ty {
+      Ty::Struct(Shape { name: "Timed".into(), fields: vec![("when".into(), Ty::Moment)], blank: json!({"when": 0}) })
+    }
+  }
+
+  #[test]
+  fn shared_pages_refuse_reader_time_zone_when_follow_is_on() {
+    let files = Files::given([("home.view.html".into(), "<p>{when}</p>".into())]);
+    let pages = [crate::page::<Timed>("home").shared()];
+    let cfg = |follow: bool| -> Config {
+      serde_json::from_value(json!({
+        "sources": [],
+        "modules": {"always": [], "wanted": []},
+        "reader": {"language": "en-AU", "zone": "UTC", "follow": follow}
+      }))
+      .unwrap()
+    };
+    assert!(these(&cfg(false), files.clone(), &pages).is_ok());
+    let err = these(&cfg(true), files, &pages).err().expect("shared page with follow should fail");
+    assert!(list(&err).contains("time zone"), "{}", list(&err));
+  }
 }

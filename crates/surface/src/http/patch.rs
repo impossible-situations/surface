@@ -1,4 +1,8 @@
-use super::{Ask, BUILD, Format, OWN, SHARED, escape, guard::host, vary};
+use super::{
+  Ask, BUILD, Format, OWN, SHARED, escape,
+  guard::{host, local_path},
+  vary,
+};
 use crate::{held::Drawn, live};
 use axum::{
   http::{HeaderName, HeaderValue, StatusCode, header},
@@ -64,7 +68,7 @@ impl Patch<'_> {
     );
     let whole = format!("{open}>{}</template>", v.html);
     if let (Some(s), Some(had)) = (short, had) {
-      self.short.get_or_insert_with(|| self.body.clone()).push_str(&format!("{open} data-was=\"{had}\">{s}</template>"))
+      self.short.get_or_insert_with(|| self.body.clone()).push_str(&format!("{open} data-was=\"{}\">{s}</template>", escape(print(had))))
     } else if let Some(s) = &mut self.short {
       *s += &whole
     }
@@ -151,7 +155,11 @@ impl Patch<'_> {
   }
   pub fn redirect(mut self, path: &str) -> Self {
     self.plain = false;
-    self.add("location", path, "")
+    if local_path(path) || ((path.starts_with("https://") || path.starts_with("http://")) && !path.bytes().any(|b| b.is_ascii_control())) {
+      self.add("location", path, "")
+    } else {
+      self
+    }
   }
   pub fn open(mut self, id: &str) -> Self {
     self.plain = false;
@@ -189,6 +197,7 @@ impl Patch<'_> {
         .into(),
       ),
       (header::VARY, vary(self.shared).into()),
+      (header::CONTENT_SECURITY_POLICY, "default-src 'none'; frame-ancestors 'none'".into()),
       (BUILD, id.clone()),
     ];
     if !self.ask.get || !self.plain || self.status != StatusCode::OK {
@@ -229,4 +238,61 @@ impl IntoResponse for Patch<'_> {
 
 pub(crate) fn print(held: &str) -> &str {
   held.split('~').next().unwrap_or("")
+}
+
+#[cfg(test)]
+mod tests {
+  use super::super::tests::surface;
+  use super::*;
+  use axum::{Router, body::Body, extract::Request, http::HeaderMap, routing::get};
+  use tower::ServiceExt;
+
+  async fn patch_body(app: &Router, uri: &str, heads: &[(&str, &str)]) -> (HeaderMap, String) {
+    let req = heads.iter().fold(Request::builder().uri(uri), |r, (k, v)| r.header(*k, *v)).body(Body::empty()).unwrap();
+    let (parts, body) = app.clone().oneshot(req).await.unwrap().into_parts();
+    (parts.headers, String::from_utf8(axum::body::to_bytes(body, 1 << 20).await.unwrap().to_vec()).unwrap())
+  }
+
+  #[tokio::test]
+  async fn data_was_emits_only_the_validated_fingerprint_hex() {
+    let s = surface();
+    let long = format!("<main id=\"main\"><p data-key=\"a\">{}</p><p data-key=\"b\">{}</p></main>", "x".repeat(700), "y".repeat(700));
+    let next = format!("<main id=\"main\"><p data-key=\"a\">{}</p><p data-key=\"b\">{}</p></main>", "x".repeat(700), "z".repeat(700));
+    let app = s.around(
+      Router::new()
+        .route("/first", get(move |ask: Ask| async move { ask.answer().region("main", &View::kept(&long)).send() }))
+        .route("/next", get(move |ask: Ask| async move { ask.answer().region("main", &View::kept(&next)).send() })),
+    );
+    let (h1, b1) = patch_body(&app, "/first?_format=patch", &[]).await;
+    assert_eq!(h1.get(header::CONTENT_SECURITY_POLICY).unwrap(), "default-src 'none'; frame-ancestors 'none'");
+    let is = b1.split("data-is=\"").nth(1).unwrap().split('"').next().unwrap();
+    let forged = format!("main={is}~\" onload=\"alert(1)");
+    let (_, b2) = patch_body(&app, "/next?_format=patch", &[("surface-holds", &forged)]).await;
+    assert!(b2.contains(&format!("data-was=\"{is}\"")), "{b2}");
+    assert!(!b2.contains("onload"), "{b2}");
+  }
+
+  #[tokio::test]
+  async fn redirect_allows_only_local_and_http_urls() {
+    let s = surface();
+    let app = s.around(Router::new().route(
+      "/go",
+      get(async |ask: Ask| {
+        let to = ask.query("to").into_owned();
+        ask.answer().redirect(&to).send()
+      }),
+    ));
+    for good in ["/next", "https://example.test/ok", "http://example.test/ok"] {
+      let (_, b) = patch_body(&app, &format!("/go?_format=patch&to={}", urlencoding(good)), &[]).await;
+      assert!(b.contains("data-location="), "{good}: {b}");
+    }
+    for bad in ["javascript:alert(1)", "data:text/html,hi", "//evil.test", "/\\evil.test", "https://evil.test/\n"] {
+      let (_, b) = patch_body(&app, &format!("/go?_format=patch&to={}", urlencoding(bad)), &[]).await;
+      assert!(!b.contains("data-location="), "{bad}: {b}");
+    }
+  }
+
+  fn urlencoding(s: &str) -> String {
+    form_urlencoded::byte_serialize(s.as_bytes()).collect()
+  }
 }

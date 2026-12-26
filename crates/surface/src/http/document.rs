@@ -84,13 +84,22 @@ impl Ask {
     self.format == Format::Markdown || said(&self.headers, header::ACCEPT).contains("text/markdown")
   }
   pub fn markdown(&self, text: String) -> Response {
+    self.markdown_as(text, false)
+  }
+  pub fn markdown_shared(&self, text: String) -> Response {
+    self.markdown_as(text, true)
+  }
+  fn markdown_as(&self, text: String, shared: bool) -> Response {
+    let vary = if shared { "accept" } else { "accept, cookie" };
     if self.format == Format::Markdown {
-      return ([(header::CONTENT_TYPE, "text/markdown; charset=utf-8"), (header::CACHE_CONTROL, SHARED)], text).into_response();
+      let cache = if shared && self.surface.0.news.is_none() { SHARED } else { OWN };
+      return ([(header::CONTENT_TYPE, "text/markdown; charset=utf-8"), (header::CACHE_CONTROL, cache), (header::VARY, vary)], text)
+        .into_response();
     }
     if !local_path(&self.path) {
       return StatusCode::BAD_REQUEST.into_response();
     }
-    ([(header::CACHE_CONTROL, "no-store"), (header::VARY, "accept")], Redirect::temporary(&Format::Markdown.on(&self.path))).into_response()
+    ([(header::CACHE_CONTROL, "no-store"), (header::VARY, vary)], Redirect::temporary(&Format::Markdown.on(&self.path))).into_response()
   }
   pub fn page(&self, regions: &[(&str, View)], d: Document) -> Response {
     if self.patch {
@@ -218,14 +227,16 @@ impl Ask {
       head,
       map,
       file(&format!("{}.js", loader(kind))),
-      frame.body,
-      d.body
+      d.body,
+      frame.body
     );
+    let same = inner.news.is_some() || d.allow_embedding;
     (
       [
         (header::CONTENT_TYPE, "text/html; charset=utf-8"),
         (header::CACHE_CONTROL, if d.shared && inner.news.is_none() { SHARED } else { OWN }),
         (header::VARY, vary(d.shared)),
+        (header::X_FRAME_OPTIONS, if same { "SAMEORIGIN" } else { "DENY" }),
         (
           header::CONTENT_SECURITY_POLICY,
           &policy(
@@ -234,7 +245,7 @@ impl Ask {
             &first_hash,
             &inner.config.styles,
             &inner.leads,
-            if inner.news.is_some() || d.allow_embedding { "'self'" } else { "'none'" },
+            if same { "'self'" } else { "'none'" },
             d.allow_frames,
           ),
         ),
@@ -255,4 +266,49 @@ fn policy(at: &str, map: &str, first: &str, styles: &[String], leads: &[String],
   format!(
     "default-src 'none'; script-src {at}/assets/ 'sha256-{map}'{first}; style-src {at}/assets/{styles}; connect-src 'self'; img-src 'self'; font-src {at}/assets/; form-action 'self'{leads}; base-uri 'none'; {frames}frame-ancestors {framed}; require-trusted-types-for 'script'; trusted-types surface"
   )
+}
+
+#[cfg(test)]
+mod tests {
+  use super::super::tests::{surface, surface_with};
+  use super::*;
+  use crate::{Chrome, Settings};
+  use axum::{Router, body::Body, extract::Request, routing::get};
+  use tower::ServiceExt;
+
+  #[tokio::test]
+  async fn documents_order_frame_after_body_and_match_frame_options_to_policy() {
+    let mut settings = Settings::new(".");
+    settings.frame = Some(Arc::new(|_| Chrome { head: String::new(), body: "<aside>dock</aside>".into() }));
+    let s = surface_with(settings);
+    let app = s.around(
+      Router::new()
+        .route("/page", get(async |ask: Ask| ask.document(Document::titled("Page").body("<main><h1>Hi</h1></main>"))))
+        .route("/embed", get(async |ask: Ask| ask.document(Document::titled("Embed").allow_embedding().body("<main/>")))),
+    );
+    let resp = app.clone().oneshot(Request::builder().uri("/page").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(resp.headers().get(header::X_FRAME_OPTIONS).unwrap(), "DENY");
+    let html = String::from_utf8(axum::body::to_bytes(resp.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap();
+    assert!(html.find("<main><h1>Hi</h1></main>").unwrap() < html.find("<aside>dock</aside>").unwrap(), "{html}");
+
+    let embed = app.oneshot(Request::builder().uri("/embed").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(embed.headers().get(header::X_FRAME_OPTIONS).unwrap(), "SAMEORIGIN");
+  }
+
+  #[tokio::test]
+  async fn markdown_defaults_to_private_while_markdown_shared_is_public() {
+    let s = surface();
+    let app = s.around(
+      Router::new()
+        .route("/own", get(async |ask: Ask| ask.markdown("# Own".into())))
+        .route("/pub", get(async |ask: Ask| ask.markdown_shared("# Pub".into()))),
+    );
+    let own = app.clone().oneshot(Request::builder().uri("/own?_format=md").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(own.headers().get(header::CACHE_CONTROL).unwrap(), OWN);
+    assert_eq!(own.headers().get(header::VARY).unwrap(), "accept, cookie");
+
+    let shared = app.oneshot(Request::builder().uri("/pub?_format=md").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(shared.headers().get(header::CACHE_CONTROL).unwrap(), SHARED);
+    assert_eq!(shared.headers().get(header::VARY).unwrap(), "accept");
+  }
 }

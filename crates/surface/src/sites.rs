@@ -1,10 +1,10 @@
 use crate::{
   App, Ask, Places, Surface,
   cli::{listen, or_stop, within},
-  http::files,
+  http::{files, headers},
   serve::together,
 };
-use axum::Router;
+use axum::{Router, middleware};
 use std::{
   path::PathBuf,
   sync::{Arc, OnceLock},
@@ -89,11 +89,50 @@ impl Sites {
       let _ = framing.set(f(&named));
     }
     let every: Vec<Surface> = named.into_iter().map(|n| n.1).collect();
-    let shared = files(every.clone()).merge(every[0].health()).layer(every[0].layer());
-    let all = ready
-      .into_iter()
-      .fold(shared, |all: Router, (_, s, routes, outside)| all.merge(s.around(routes(s.clone()))).merge(outside.unwrap_or_default()));
+    let mounted = ready.into_iter().map(|(_, s, routes, outside)| (s.clone(), routes(s), outside)).collect();
+    let all = router(&every, mounted);
     let on = listen(port).await.map_err(|e| e.to_string())?;
     together(&every, on, all).await.map_err(|e| e.to_string())
+  }
+}
+
+fn router(every: &[Surface], ready: Vec<(Surface, Router, Option<Router>)>) -> Router {
+  let shared = files(every.to_vec()).merge(every[0].health()).layer(every[0].layer());
+  let all =
+    ready.into_iter().fold(shared, |all: Router, (s, routes, outside)| all.merge(s.around(routes)).merge(outside.unwrap_or_default()));
+  all.layer(middleware::from_fn_with_state(Arc::<[Surface]>::from(every.to_vec()), headers))
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::{Settings, http::tests::surface_with};
+  use axum::{
+    body::Body,
+    extract::Request,
+    http::{StatusCode, header},
+    routing::get,
+  };
+  use tower::ServiceExt;
+
+  fn site(at: &str) -> Surface {
+    let mut s = Settings::new(".");
+    (s.at, s.among) = (at.into(), true);
+    surface_with(s)
+  }
+
+  #[tokio::test]
+  async fn unmatched_routes_on_merged_sites_still_carry_security_headers() {
+    let (a, b) = (site("/a"), site("/b"));
+    let app = router(
+      &[a.clone(), b.clone()],
+      vec![(a, Router::new().route("/a", get(async || "a")), None), (b, Router::new().route("/b", get(async || "b")), None)],
+    );
+    let resp = app.oneshot(Request::builder().uri("/nope").header(header::HOST, "app.test").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    assert_eq!(resp.headers().get(header::X_CONTENT_TYPE_OPTIONS).unwrap(), "nosniff");
+    assert_eq!(resp.headers().get(header::X_FRAME_OPTIONS).unwrap(), "DENY");
+    assert_eq!(resp.headers().get(header::CONTENT_SECURITY_POLICY).unwrap(), "default-src 'none'; frame-ancestors 'none'");
+    assert_eq!(resp.headers().get(header::STRICT_TRANSPORT_SECURITY).unwrap(), "max-age=63072000; includeSubDomains; preload");
   }
 }

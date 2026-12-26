@@ -10,31 +10,67 @@ use axum::{
   middleware::Next,
   response::{IntoResponse, Redirect, Response},
 };
-use std::sync::atomic::Ordering;
+use std::sync::{Arc, atomic::Ordering};
 
 pub(super) fn host(h: &HeaderMap) -> &str {
   said(h, header::HOST)
 }
+fn split_host(at: &str) -> (&str, Option<&str>) {
+  if let Some(after) = at.strip_prefix('[') {
+    if let Some(end) = after.find(']') {
+      let name = &at[..end + 2];
+      let rest = &at[end + 2..];
+      return match rest {
+        "" => (name, None),
+        _ => rest.strip_prefix(':').map_or((at, None), |p| (name, Some(p))),
+      };
+    }
+    return (at, None);
+  }
+  at.split_once(':').map_or((at, None), |(n, p)| (n, Some(p)))
+}
+fn valid_port(port: Option<&str>) -> bool {
+  port.is_none_or(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+}
 impl Surface {
   pub(super) fn public(&self, h: &HeaderMap) -> bool {
-    self.0.hosts.iter().any(|n| n == host(h))
+    let at = host(h);
+    let bare = at.strip_suffix(":443").unwrap_or(at);
+    self.0.hosts.iter().any(|n| n.eq_ignore_ascii_case(at) || n.eq_ignore_ascii_case(bare))
   }
   pub(super) fn origin(&self, h: &HeaderMap) -> String {
     let at = host(h);
     if self.public(h) {
-      return format!("https://{at}");
+      let bare = at.strip_suffix(":443").unwrap_or(at);
+      return format!("https://{}", bare.to_ascii_lowercase());
     }
-    let (name, port) = at.split_once(':').map_or((at, None), |(n, p)| (n, Some(p)));
-    let valid_port = port.is_none_or(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
-    if matches!(name, "127.0.0.1" | "localhost") && valid_port { format!("http://{at}") } else { "http://127.0.0.1".into() }
+    let (name, port) = split_host(at);
+    if (name.eq_ignore_ascii_case("localhost") || matches!(name, "127.0.0.1" | "[::1]")) && valid_port(port) {
+      format!("http://{}", at.to_ascii_lowercase())
+    } else {
+      "http://127.0.0.1".into()
+    }
+  }
+  fn allowed_dev_host(&self, h: &HeaderMap) -> bool {
+    let at = host(h);
+    if at.is_empty() {
+      return true;
+    }
+    let (name, port) = split_host(at);
+    valid_port(port)
+      && (name.eq_ignore_ascii_case("localhost")
+        || matches!(name, "127.0.0.1" | "[::1]")
+        || self.0.hosts.iter().any(|n| n.eq_ignore_ascii_case(at) || n.eq_ignore_ascii_case(name)))
   }
 }
-const EVERY: [(HeaderName, HeaderValue); 5] = [
+const EVERY: [(HeaderName, HeaderValue); 7] = [
   (header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")),
   (header::REFERRER_POLICY, HeaderValue::from_static("strict-origin-when-cross-origin")),
   (HeaderName::from_static("cross-origin-opener-policy"), HeaderValue::from_static("same-origin")),
   (HeaderName::from_static("cross-origin-resource-policy"), HeaderValue::from_static("same-origin")),
   (HeaderName::from_static("permissions-policy"), HeaderValue::from_static("camera=(), microphone=(), geolocation=(), payment=()")),
+  (header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY")),
+  (header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'")),
 ];
 
 pub(super) fn safe(m: &Method) -> bool {
@@ -42,7 +78,7 @@ pub(super) fn safe(m: &Method) -> bool {
 }
 
 pub(super) fn local_path(path: &str) -> bool {
-  path.starts_with('/') && !path.starts_with("//") && !path.starts_with("/\\")
+  path.starts_with('/') && !path.starts_with("//") && !path.starts_with("/\\") && !path.bytes().any(|b| b.is_ascii_control())
 }
 
 fn has_format_param(location: &str) -> bool {
@@ -55,19 +91,32 @@ fn finish(mut a: Response, strict: bool) -> Response {
     a.headers_mut().entry(name).or_insert(value);
   }
   if strict {
-    a.headers_mut().entry(header::STRICT_TRANSPORT_SECURITY).or_insert(HeaderValue::from_static("max-age=63072000"));
+    a.headers_mut()
+      .entry(header::STRICT_TRANSPORT_SECURITY)
+      .or_insert(HeaderValue::from_static("max-age=63072000; includeSubDomains; preload"));
   }
   a
 }
 
+pub(crate) async fn headers(State(all): State<Arc<[Surface]>>, r: Request, next: Next) -> Response {
+  let strict = all.iter().any(|s| s.0.news.is_none() && s.public(r.headers()));
+  finish(next.run(r).await, strict)
+}
+
 pub(super) async fn guard(State(s): State<Surface>, mut r: Request, next: Next) -> Response {
   let strict = s.0.news.is_none() && s.public(r.headers());
+  if s.0.news.is_some() && !s.allowed_dev_host(r.headers()) {
+    return finish(StatusCode::FORBIDDEN.into_response(), strict);
+  }
   let safe = safe(r.method());
   if !safe && said(r.headers(), "sec-fetch-site") != "same-origin" {
     return finish(StatusCode::FORBIDDEN.into_response(), strict);
   }
   let (format, uri) = Format::split(r.uri());
-  if format == Format::Patch && safe && said(r.headers(), "sec-fetch-dest") == "document" {
+  if format == Format::Patch
+    && safe
+    && matches!(said(r.headers(), "sec-fetch-dest"), "document" | "iframe" | "frame" | "embed" | "object" | "fencedframe")
+  {
     let to = uri.to_string();
     return finish(if local_path(&to) { Redirect::to(&to).into_response() } else { StatusCode::BAD_REQUEST.into_response() }, strict);
   }
@@ -103,15 +152,105 @@ pub(super) async fn guard(State(s): State<Surface>, mut r: Request, next: Next) 
 
 #[cfg(test)]
 mod tests {
-  use super::super::tests::surface;
+  use super::super::{
+    News,
+    tests::{surface, surface_dev},
+  };
   use super::*;
+  use axum::{Router, body::Body, routing::get};
+  use tower::ServiceExt;
+
+  fn head(h: &str) -> HeaderMap {
+    HeaderMap::from_iter([(header::HOST, HeaderValue::from_str(h).unwrap())])
+  }
 
   #[test]
   fn a_policy_names_only_hosts_the_app_knows() {
-    let from = |h: &str| surface().origin(&HeaderMap::from_iter([(header::HOST, HeaderValue::from_str(h).unwrap())]));
+    let s = surface();
+    let from = |h: &str| s.origin(&head(h));
     assert_eq!(
-      [from("app.test"), from("localhost:4400"), from("127.0.0.1:80"), from("evil.test"), from("localhost:80;x")],
-      ["https://app.test", "http://localhost:4400", "http://127.0.0.1:80", "http://127.0.0.1", "http://127.0.0.1"]
+      [
+        from("app.test"),
+        from("APP.TEST:443"),
+        from("localhost:4400"),
+        from("127.0.0.1:80"),
+        from("[::1]:4400"),
+        from("[::1]"),
+        from("evil.test"),
+        from("localhost:80;x"),
+        from("[::1]:80;x"),
+      ],
+      [
+        "https://app.test",
+        "https://app.test",
+        "http://localhost:4400",
+        "http://127.0.0.1:80",
+        "http://[::1]:4400",
+        "http://[::1]",
+        "http://127.0.0.1",
+        "http://127.0.0.1",
+        "http://127.0.0.1",
+      ]
     );
+    assert!(s.public(&head("app.test")) && s.public(&head("APP.TEST:443")) && !s.public(&head("app.test:8443")));
+  }
+
+  #[test]
+  fn local_path_rejects_control_characters_and_open_redirects() {
+    for good in ["/", "/a/b?x=1", "/path#top"] {
+      assert!(local_path(good), "{good}");
+    }
+    for bad in ["//evil.test", "/\\evil.test", "https://evil.test", "/a\r\nb", "/a\0b", "/a\tb"] {
+      assert!(!local_path(bad), "{bad}");
+    }
+  }
+
+  #[tokio::test]
+  async fn dev_mode_rejects_unknown_hosts_and_keeps_hsts_off() {
+    let (_, rx) = tokio::sync::watch::channel(News::default());
+    let s = surface_dev(rx);
+    let app = s.around(Router::new().route("/ok", get(async |ask: Ask| if ask.is_secure() { "secure" } else { "plain" })));
+    for (host, want) in [
+      (None, StatusCode::OK),
+      (Some("localhost:4400"), StatusCode::OK),
+      (Some("127.0.0.1:4400"), StatusCode::OK),
+      (Some("[::1]:4400"), StatusCode::OK),
+      (Some("APP.TEST:4400"), StatusCode::OK),
+      (Some("evil.test"), StatusCode::FORBIDDEN),
+      (Some("evil.test:4400"), StatusCode::FORBIDDEN),
+    ] {
+      let mut req = Request::builder().uri("/ok");
+      if let Some(h) = host {
+        req = req.header(header::HOST, h);
+      }
+      let resp = app.clone().oneshot(req.body(Body::empty()).unwrap()).await.unwrap();
+      assert_eq!(resp.status(), want, "{host:?}");
+      assert!(!resp.headers().contains_key(header::STRICT_TRANSPORT_SECURITY), "{host:?}");
+      if want == StatusCode::OK {
+        let body = axum::body::to_bytes(resp.into_body(), 1024).await.unwrap();
+        assert_eq!(&body[..], b"plain");
+      }
+    }
+  }
+
+  #[tokio::test]
+  async fn security_headers_and_patch_navigation_guard_hold() {
+    let s = surface();
+    let app = s.around(Router::new().route("/page", get(async || "hi")));
+    let resp =
+      app.clone().oneshot(Request::builder().uri("/page").header(header::HOST, "APP.TEST:443").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(resp.headers().get(header::X_FRAME_OPTIONS).unwrap(), "DENY");
+    assert_eq!(resp.headers().get(header::CONTENT_SECURITY_POLICY).unwrap(), "default-src 'none'; frame-ancestors 'none'");
+    assert_eq!(resp.headers().get(header::STRICT_TRANSPORT_SECURITY).unwrap(), "max-age=63072000; includeSubDomains; preload");
+
+    for dest in ["document", "iframe", "frame", "embed", "object", "fencedframe"] {
+      let resp = app
+        .clone()
+        .oneshot(Request::builder().uri("/page?a=1&_format=patch").header("sec-fetch-dest", dest).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+      assert_eq!(resp.status(), StatusCode::SEE_OTHER, "{dest}");
+      assert_eq!(resp.headers().get(header::LOCATION).unwrap(), "/page?a=1", "{dest}");
+    }
   }
 }

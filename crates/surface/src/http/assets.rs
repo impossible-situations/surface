@@ -25,10 +25,17 @@ async fn asset(State(all): State<Arc<[Surface]>>, Path(f): Path<String>, h: Head
     "js" => "text/javascript",
     _ => return miss(StatusCode::NOT_FOUND),
   };
+  let svg = end == "svg";
   let small = end != "woff2" && takes(&h, "br");
   let names: Vec<(String, bool)> = if small { vec![(format!("{f}.br"), true), (f, false)] } else { vec![(f, false)] };
   let answer = |b: Vec<u8>, br: bool| {
     let mut r = ([(header::CONTENT_TYPE, kind), (header::CACHE_CONTROL, FOREVER), (header::VARY, "accept-encoding")], b).into_response();
+    if svg {
+      r.headers_mut().insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"),
+      );
+    }
     if br {
       r.headers_mut().insert(header::CONTENT_ENCODING, HeaderValue::from_static("br"));
     }
@@ -54,4 +61,46 @@ async fn asset(State(all): State<Arc<[Surface]>>, Path(f): Path<String>, h: Head
     }
   }
   miss(StatusCode::NOT_FOUND)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::super::tests::surface_with;
+  use super::*;
+  use crate::{
+    Settings,
+    store::{Soon, Store},
+  };
+  use axum::{body::Body, extract::Request};
+  use tower::ServiceExt;
+
+  struct Mem;
+  impl Store for Mem {
+    fn get<'a>(&'a self, key: &'a str) -> Soon<'a, Option<Vec<u8>>> {
+      Box::pin(async move {
+        Ok(match key {
+          "assets/mark.svg" => Some(b"<svg/>".to_vec()),
+          "assets/app.css" => Some(b"body{}".to_vec()),
+          _ => None,
+        })
+      })
+    }
+    fn put<'a>(&'a self, _: &'a str, _: &'a [u8]) -> Soon<'a, ()> {
+      Box::pin(async { Ok(()) })
+    }
+  }
+
+  #[tokio::test]
+  async fn svg_assets_carry_inline_style_csp_without_scripts() {
+    let s = surface_with(Settings::new(".").store(Mem));
+    let app = files(vec![s.clone()]).layer(s.layer());
+    let svg = app.clone().oneshot(Request::builder().uri("/assets/mark.svg").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(svg.status(), StatusCode::OK);
+    assert_eq!(
+      svg.headers().get(header::CONTENT_SECURITY_POLICY).unwrap(),
+      "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
+    );
+    let css = app.oneshot(Request::builder().uri("/assets/app.css").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(css.headers().get(header::CONTENT_SECURITY_POLICY).unwrap(), "default-src 'none'; frame-ancestors 'none'");
+  }
 }
