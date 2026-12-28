@@ -71,17 +71,37 @@ fn join(path: &str, q: &[(&str, String)]) -> String {
   if q.is_empty() { path.into() } else { format!("{path}?{}", form_urlencoded::Serializer::new(String::new()).extend_pairs(q).finish()) }
 }
 
+fn entry_model(l: &Line) -> Entry {
+  let mut id = String::with_capacity(8);
+  let mut n = l.id;
+  let mut buf = [0u8; 10];
+  let mut i = buf.len();
+  loop {
+    i -= 1;
+    buf[i] = b'0' + (n % 10) as u8;
+    n /= 10;
+    if n == 0 {
+      break;
+    }
+  }
+  id.push_str(std::str::from_utf8(&buf[i..]).unwrap());
+  let src = ["Till", "Online", "Phone"][l.id as usize % 3];
+  let code = l.id % 99_991;
+  let mut words = String::with_capacity(src.len() + 6);
+  words.push_str(src);
+  words.push(' ');
+  let digits = [
+    b'0' + ((code / 10_000) % 10) as u8,
+    b'0' + ((code / 1_000) % 10) as u8,
+    b'0' + ((code / 100) % 10) as u8,
+    b'0' + ((code / 10) % 10) as u8,
+    b'0' + (code % 10) as u8,
+  ];
+  words.push_str(std::str::from_utf8(&digits).unwrap());
+  Entry { id, at: Moment(when(l.id)), kind: KINDS[l.kind].1.into(), words, sum: aud(l.sum) }
+}
 fn entry(ask: &Ask, l: &Line) -> View {
-  ask.view(
-    "entry",
-    &Entry {
-      id: l.id.to_string(),
-      at: Moment(when(l.id)),
-      kind: KINDS[l.kind].1.into(),
-      words: format!("{} {:05}", ["Till", "Online", "Phone"][l.id as usize % 3], l.id % 99_991),
-      sum: aud(l.sum),
-    },
-  )
+  ask.view("entry", &entry_model(l))
 }
 fn next(ask: &Ask, w: &Want, begin: &str, shown: usize, last: Option<u32>) -> View {
   let Some(id) = last.filter(|id| w.below(id - 1).next().is_some()) else { return ask.view("next", &Next::default()) };
@@ -135,7 +155,7 @@ pub async fn page(State(a): S, ask: Ask) -> Response {
       narrowed: chips.len() as u32,
       chips,
       kinds: KINDS.iter().enumerate().map(|(i, k)| Choice { value: k.0.into(), label: k.1.into(), on: w.kinds.contains(&i) }).collect(),
-      entries: lines.iter().map(|l| entry(&ask, l)).collect(),
+      entries: ask.views("entry", lines.iter().map(entry_model)),
       next: next(&ask, &w, &ask.query("begin"), lines.len(), lines.last().map(|l| l.id)),
       from: w.from,
       to: w.to,

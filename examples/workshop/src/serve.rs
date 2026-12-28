@@ -14,7 +14,7 @@ use axum::{
 };
 use std::{
   collections::HashMap,
-  sync::{Arc, Mutex},
+  sync::{Arc, RwLock},
 };
 use surface::{
   Ask, Document, Surface, Upload, UploadError,
@@ -22,7 +22,7 @@ use surface::{
   view::{View, reader::Reader},
 };
 
-pub type All = Arc<Mutex<Vec<Job>>>;
+pub type All = Arc<RwLock<Vec<Job>>>;
 pub type S = State<All>;
 pub type Asked = Query<HashMap<String, String>>;
 pub type Answer = Result<Response, StatusCode>;
@@ -30,6 +30,9 @@ pub const LOST: StatusCode = StatusCode::NOT_FOUND;
 
 pub fn at<'a>(all: &'a mut [Job], id: &str) -> Result<&'a mut Job, StatusCode> {
   all.iter_mut().find(|e| e.id == id).ok_or(LOST)
+}
+fn at_ref<'a>(all: &'a [Job], id: &str) -> Result<&'a Job, StatusCode> {
+  all.iter().find(|e| e.id == id).ok_or(LOST)
 }
 fn posted(b: &Bytes) -> Answers {
   form_urlencoded::parse(b).fold(Answers::new(), |mut a, (k, v)| {
@@ -139,7 +142,7 @@ fn part(name: &str) -> Option<(&'static Definition, &str)> {
 
 async fn bench(State(all): S, ask: Ask) -> Response {
   let rows = all
-    .lock()
+    .read()
     .unwrap()
     .iter()
     .map(|e| BenchRow {
@@ -158,71 +161,81 @@ fn registered(n: &str) -> bool {
 }
 
 async fn open(State(all): S, Path(id): Path<String>, Query(q): Asked, ask: Ask) -> Answer {
-  let mut all = all.lock().unwrap();
-  let e = at(&mut all, &id)?;
-  Ok(show(&ask, &format!("/jobs/{}", e.id), &e.piece.name, &about(e), job(&ask, e, q.get("panel").map_or("", |p| p))))
+  let (path, name, desc, main) = {
+    let all = all.read().unwrap();
+    let e = at_ref(&all, &id)?;
+    (format!("/jobs/{}", e.id), e.piece.name.clone(), about(e), job(&ask, e, q.get("panel").map_or("", |p| p)))
+  };
+  Ok(show(&ask, &path, &name, &desc, main))
 }
 async fn draft(State(all): S, Path(id): Path<String>, Query(q): Asked, ask: Ask, b: Bytes) -> Answer {
-  let mut all = all.lock().unwrap();
-  let e = at(&mut all, &id)?;
-  keep(e, &b);
-  let act = |n| Some(one(&b, n)).filter(|v| !v.is_empty());
-  if let Some(n) = act("add")
-    && let Some((d, s)) = part(&n)
-  {
-    d.add(s, &mut e.draft, &Here)
-  }
-  if let Some(n) = act("drop")
-    && let Some((d, rest)) = part(&n)
-    && let Some((s, row)) = rest.split_once('.')
-  {
-    d.drop(s, row, &mut e.draft)
-  }
-  if let Some(n) = act("ack") {
-    e.seen.insert(n);
-  }
-  if let Some(n) = act("unlock") {
-    e.open.insert(n);
-  }
-  if let Some(n) = act("lock")
-    && let Some((_, sent)) = &e.sent
-  {
-    let own = |k: &String| k.split('.').next() == Some(&n);
-    e.draft.retain(|k, _| !own(k));
-    e.draft.extend(sent.iter().filter(|x| own(x.0)).map(|(k, v)| (k.clone(), v.clone())));
-    e.open.remove(&n);
-  }
-  let main = job(&ask, e, q.get("panel").map_or("", |p| p));
-  Ok(if ask.patch {
-    ask.answer().region("main", &main).send()
-  } else {
-    show(&ask, &format!("/jobs/{}", e.id), &e.piece.name, &about(e), main)
-  })
+  let (path, name, desc, main) = {
+    let mut all = all.write().unwrap();
+    let e = at(&mut all, &id)?;
+    keep(e, &b);
+    let act = |n| Some(one(&b, n)).filter(|v| !v.is_empty());
+    if let Some(n) = act("add")
+      && let Some((d, s)) = part(&n)
+    {
+      d.add(s, &mut e.draft, &Here)
+    }
+    if let Some(n) = act("drop")
+      && let Some((d, rest)) = part(&n)
+      && let Some((s, row)) = rest.split_once('.')
+    {
+      d.drop(s, row, &mut e.draft)
+    }
+    if let Some(n) = act("ack") {
+      e.seen.insert(n);
+    }
+    if let Some(n) = act("unlock") {
+      e.open.insert(n);
+    }
+    if let Some(n) = act("lock")
+      && let Some((_, sent)) = &e.sent
+    {
+      let own = |k: &String| k.split('.').next() == Some(&n);
+      e.draft.retain(|k, _| !own(k));
+      e.draft.extend(sent.iter().filter(|x| own(x.0)).map(|(k, v)| (k.clone(), v.clone())));
+      e.open.remove(&n);
+    }
+    let main = job(&ask, e, q.get("panel").map_or("", |p| p));
+    if ask.patch {
+      return Ok(ask.answer().region("main", &main).send());
+    }
+    (format!("/jobs/{}", e.id), e.piece.name.clone(), about(e), main)
+  };
+  Ok(show(&ask, &path, &name, &desc, main))
 }
 async fn save(State(all): S, Path(id): Path<String>, Query(q): Asked, ask: Ask, b: Bytes) -> Answer {
-  let mut all = all.lock().unwrap();
-  let e = at(&mut all, &id)?;
-  keep(e, &b);
-  e.saved = e.draft.clone();
-  let main = job(&ask, e, q.get("panel").map_or("", |p| p));
-  Ok(if ask.patch {
-    ask.answer().region("main", &main).toast("Saved").send()
-  } else {
-    show(&ask, &format!("/jobs/{}", e.id), &e.piece.name, &about(e), main)
-  })
+  let (path, name, desc, main) = {
+    let mut all = all.write().unwrap();
+    let e = at(&mut all, &id)?;
+    keep(e, &b);
+    e.saved = e.draft.clone();
+    let main = job(&ask, e, q.get("panel").map_or("", |p| p));
+    if ask.patch {
+      return Ok(ask.answer().region("main", &main).toast("Saved").send());
+    }
+    (format!("/jobs/{}", e.id), e.piece.name.clone(), about(e), main)
+  };
+  Ok(show(&ask, &path, &name, &desc, main))
 }
 async fn complete(State(all): S, Path(id): Path<String>, Query(q): Asked, ask: Ask, b: Bytes) -> Answer {
-  let mut all = all.lock().unwrap();
-  let e = at(&mut all, &id)?;
-  keep(e, &b);
-  let ready = e.forms().iter().all(|f| f.view().ready);
-  if ready {
-    e.saved = e.draft.clone();
-    e.sent = Some((Reader::now(), e.draft.clone()));
-    e.open.clear()
-  }
-  let main = job(&ask, e, q.get("panel").map_or("", |p| p));
-  let (r, d) = whole(&ask, &format!("/jobs/{}", e.id), &e.piece.name, &about(e), main);
+  let (ready, path, name, desc, main) = {
+    let mut all = all.write().unwrap();
+    let e = at(&mut all, &id)?;
+    keep(e, &b);
+    let ready = e.forms().iter().all(|f| f.view().ready);
+    if ready {
+      e.saved = e.draft.clone();
+      e.sent = Some((Reader::now(), e.draft.clone()));
+      e.open.clear()
+    }
+    let main = job(&ask, e, q.get("panel").map_or("", |p| p));
+    (ready, format!("/jobs/{}", e.id), e.piece.name.clone(), about(e), main)
+  };
+  let (r, d) = whole(&ask, &path, &name, &desc, main);
   if !ready {
     return Ok(ask.refuse(&r, d));
   }
@@ -247,8 +260,8 @@ fn missing(ask: &Ask, e: &Job, field: &str, typed: &str, refusal: &str) -> Resul
   ))
 }
 async fn tool(State(all): S, Path((id, tool)): Path<(String, String)>, ask: Ask) -> Answer {
-  let mut all = all.lock().unwrap();
-  let e = at(&mut all, &id)?;
+  let all = all.read().unwrap();
+  let e = at_ref(&all, &id)?;
   if let Some(field) = tool.strip_prefix("missing-") {
     return Ok(ask.answer().region("tool", &missing(&ask, e, field, "", "")?).send());
   }
@@ -257,7 +270,7 @@ async fn tool(State(all): S, Path((id, tool)): Path<(String, String)>, ask: Ask)
   Ok(ask.answer().region(if entry.opens == Opens::Menu { "tool-menu" } else { "tool" }, &(entry.draw)(&around)).send())
 }
 async fn piece(State(all): S, Path(id): Path<String>, Query(q): Asked, ask: Ask, b: Bytes) -> Answer {
-  let mut all = all.lock().unwrap();
+  let mut all = all.write().unwrap();
   let e = at(&mut all, &id)?;
   let (number, kept) = (one(&b, "number"), one(&b, "kept"));
   let field = if form_urlencoded::parse(&b).any(|p| p.0 == "number") { "number" } else { "kept" };
@@ -279,7 +292,7 @@ async fn piece(State(all): S, Path(id): Path<String>, Query(q): Asked, ask: Ask,
   Ok(ask.answer().region("main", &job(&ask, e, q.get("panel").map_or("", |p| p))).toast("Register updated").send())
 }
 async fn note(State(all): S, Path(id): Path<String>, ask: Ask, b: Bytes) -> Answer {
-  let mut all = all.lock().unwrap();
+  let mut all = all.write().unwrap();
   let e = at(&mut all, &id)?;
   let words = one(&b, "words");
   if !words.is_empty() {
@@ -330,7 +343,7 @@ fn lost(e: UploadError) -> String {
 }
 async fn attach(State(all): S, Path(id): Path<String>, ask: Ask, sent: Upload) -> Answer {
   let got = attached(sent.max_bytes(MANY)).await;
-  let mut all = all.lock().unwrap();
+  let mut all = all.write().unwrap();
   let e = at(&mut all, &id)?;
   let count = match got {
     Err(why) => {
@@ -355,8 +368,8 @@ async fn attach(State(all): S, Path(id): Path<String>, ask: Ask, sent: Upload) -
   })
 }
 async fn file(State(all): S, Path((id, file)): Path<(String, String)>) -> Answer {
-  let mut all = all.lock().unwrap();
-  let f = at(&mut all, &id)?.files.iter().find(|f| f.id == file).ok_or(LOST)?;
+  let all = all.read().unwrap();
+  let f = at_ref(&all, &id)?.files.iter().find(|f| f.id == file).ok_or(LOST)?;
   let named = format!("attachment; filename*=UTF-8''{}", surface::view::expr::encoded(&f.name));
   Ok(
     (
@@ -372,7 +385,7 @@ async fn file(State(all): S, Path((id, file)): Path<(String, String)>) -> Answer
   )
 }
 async fn look_again(State(all): S, Path(id): Path<String>, ask: Ask, b: Bytes) -> Answer {
-  let mut all = all.lock().unwrap();
+  let mut all = all.write().unwrap();
   let e = at(&mut all, &id)?;
   let on = one(&b, "on");
   let after =
@@ -395,7 +408,7 @@ async fn look_again(State(all): S, Path(id): Path<String>, ask: Ask, b: Bytes) -
 }
 
 pub fn routes(_: Surface) -> Router {
-  let all: All = Arc::new(Mutex::new(data::jobs()));
+  let all: All = Arc::new(RwLock::new(data::jobs()));
   Router::new()
     .route("/jobs", get(bench))
     .route("/jobs/{id}", get(open))
