@@ -10,6 +10,7 @@ use surface_view::ir::VOID;
 pub(crate) struct Outline {
   whole: u64,
   marks: Vec<(u64, u64)>,
+  root_same: Option<Arc<str>>,
 }
 
 pub(crate) struct Drawn<'a> {
@@ -25,6 +26,22 @@ impl<'a> Drawn<'a> {
 
 const K: u64 = 0xa076_1d64_78bd_642e;
 const P: u64 = 0xe703_7ed1_a0b4_28da;
+const HEX: &[u8; 16] = b"0123456789abcdef";
+
+#[inline]
+fn hex_u64(mut n: u64) -> String {
+  if n == 0 {
+    return "0".into();
+  }
+  let mut buf = [0u8; 16];
+  let mut i = 16usize;
+  while n > 0 {
+    i -= 1;
+    buf[i] = HEX[(n & 0xf) as usize];
+    n >>= 4;
+  }
+  std::str::from_utf8(&buf[i..]).unwrap().to_owned()
+}
 
 #[inline(always)]
 fn mix64(a: u64, b: u64) -> u64 {
@@ -107,11 +124,45 @@ impl Keyed {
     h.write(b.as_bytes());
     h.finish()
   }
+  #[inline]
+  fn hash_u128(&self, s: &str) -> u128 {
+    let mut bytes = s.as_bytes();
+    let len = bytes.len() as u64;
+    let mut s0 = self.0;
+    let mut s1 = self.0 ^ P;
+    let k0 = self.1;
+    let k1 = (self.1 ^ K) | 1;
+    while bytes.len() >= 16 {
+      let a = u64::from_le_bytes(bytes[..8].try_into().unwrap());
+      let b = u64::from_le_bytes(bytes[8..16].try_into().unwrap());
+      s0 = mix64(s0 ^ a, k0 ^ b);
+      s1 = mix64(s1 ^ b, k1 ^ a);
+      bytes = &bytes[16..];
+    }
+    if bytes.len() >= 8 {
+      let a = u64::from_le_bytes(bytes[..8].try_into().unwrap());
+      s0 = mix64(s0 ^ a, k0);
+      s1 = mix64(s1 ^ a, k1);
+      bytes = &bytes[8..];
+    }
+    if !bytes.is_empty() {
+      let mut tail = 0u64;
+      for (i, &b) in bytes.iter().enumerate() {
+        tail |= (b as u64) << (i * 8);
+      }
+      s0 = mix64(s0 ^ tail, k0 ^ P);
+      s1 = mix64(s1 ^ tail, k1 ^ K);
+    }
+    let lo = mix64(mix64(s0 ^ len, k0 ^ K), k0 ^ P);
+    let hi = mix64(mix64(s1 ^ len, k1 ^ P), k1 ^ K);
+    ((hi as u128) << 64) | (lo as u128)
+  }
 }
 
 pub(crate) struct Held {
   by: Keyed,
   kept: Sharded<u64, Arc<Outline>>,
+  raw: Sharded<u128, Arc<Outline>>,
   id: Name,
   key: Name,
   live: Finder<'static>,
@@ -173,6 +224,7 @@ impl Held {
     Held {
       by: Keyed::new(key),
       kept: Sharded::new(most),
+      raw: Sharded::new(most),
       id: Name::new(" id=\""),
       key: Name::new(" data-key=\""),
       live: Finder::new(" data-live=\""),
@@ -188,10 +240,32 @@ impl Held {
   pub(crate) fn send(&self, d: &Drawn<'_>, had: Option<&str>, small: bool) -> Option<Sent> {
     let html = &*d.html;
     if html.len() < SMALL {
-      return (small && !self.moves(html)).then(|| Sent { is: format!("{:x}", self.by.hash_one(html)), short: None });
+      return (small && !self.moves(html)).then(|| Sent { is: hex_u64(self.by.hash_one(html)), short: None });
     }
     let had = had.and_then(|h| u64::from_str_radix(h, 16).ok()).and_then(|h| self.kept.find(h));
     let mut first = None;
+    let raw_key = if d.outline.get().is_none() { Some(self.by.hash_u128(html)) } else { None };
+    if let Some(rk) = raw_key
+      && let Some(cached) = self.raw.find(rk)
+    {
+      let _ = d.outline.set(Some(cached.clone()));
+      self.kept.keep_if_stale(cached.whole, cached.clone(), cached.marks.len());
+      let short = match had {
+        None => None,
+        Some(had) => {
+          if had.whole == cached.whole
+            && let Some(same) = &cached.root_same
+          {
+            Some(same.clone())
+          } else {
+            let s: Arc<str> = self.outline(html, Some(&had))?.1.into();
+            *d.short.lock().unwrap() = Some((had.whole, s.clone()));
+            Some(s)
+          }
+        }
+      };
+      return Some(Sent { is: hex_u64(cached.whole), short });
+    }
     let outline = d
       .outline
       .get_or_init(|| {
@@ -200,10 +274,18 @@ impl Held {
         Some(Arc::new(outline))
       })
       .clone()?;
+    if let Some(rk) = raw_key {
+      self.raw.keep_if_stale(rk, outline.clone(), outline.marks.len());
+    }
     self.kept.keep_if_stale(outline.whole, outline.clone(), outline.marks.len());
     let short = had.and_then(|had| {
       if let Some((_, s)) = d.short.lock().unwrap().as_ref().filter(|l| l.0 == had.whole) {
         return Some(s.clone());
+      }
+      if had.whole == outline.whole
+        && let Some(same) = &outline.root_same
+      {
+        return Some(same.clone());
       }
       let s: Arc<str> = match first {
         Some(s) => s.into(),
@@ -212,7 +294,7 @@ impl Held {
       *d.short.lock().unwrap() = Some((had.whole, s.clone()));
       Some(s)
     });
-    Some(Sent { is: format!("{:x}", outline.whole), short })
+    Some(Sent { is: hex_u64(outline.whole), short })
   }
 
   fn outline(&self, html: &str, had: Option<&Outline>) -> Option<(Outline, String)> {
@@ -300,16 +382,37 @@ impl Held {
       }
     }
     let &(root, whole) = marks.last()?;
-    if open.len() != 1 || roots != 1 || root != self.by.mix(0, self.id.of(&html[..tag_end(html)?])?) {
+    let root_end = tag_end(html)?;
+    let root_head = &html[..root_end];
+    let root_id = self.id.of(root_head)?;
+    if open.len() != 1 || roots != 1 || root != self.by.mix(0, root_id) {
       return None;
     }
+    let root_tag =
+      &root_head[1..1 + root_head[1..].find(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/').unwrap_or(root_head.len() - 1)];
+    let root_same = if html.len() >= SPARE + root_id.len() + 2 * root_tag.len() && whole != 0 {
+      let mut s = String::with_capacity(20 + root_id.len() + 2 * root_tag.len());
+      s.push('<');
+      s.push_str(root_tag);
+      s.push_str(" id=\"");
+      s.push_str(root_id);
+      s.push_str("\" data-same>");
+      if !VOID.contains(&root_tag) {
+        s.push_str("</");
+        s.push_str(root_tag);
+        s.push('>');
+      }
+      Some(Arc::<str>::from(s))
+    } else {
+      None
+    };
     marks.sort_unstable();
     for i in 1..marks.len() {
       if marks[i].0 == marks[i - 1].0 {
         (marks[i].1, marks[i - 1].1) = (0, 0)
       }
     }
-    Some((Outline { whole, marks }, short))
+    Some((Outline { whole, marks, root_same }, short))
   }
 
   fn close(
