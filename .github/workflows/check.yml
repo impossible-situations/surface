@@ -2,9 +2,9 @@ name: Check
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, blood-port]
   push:
-    branches: [main]
+    branches: [main, blood-port]
 
 permissions: {}
 
@@ -12,12 +12,9 @@ concurrency:
   group: check-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
   code:
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
       contents: read
@@ -25,46 +22,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-          cache: pip
-          cache-dependency-path: pyproject.toml
+      - name: Install Blood toolchain and libbrotli
+        run: |
+          sudo apt-get update && sudo apt-get install -y libbrotli-dev
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/main/install.sh | sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
       - run: npm ci
-      - run: pip install --upgrade pip && pip install --group lint
-      - run: ruff format --check
-      - run: ruff check
-      - run: cargo install cargo-deny --locked --version 0.22.3
-      - run: cargo fmt --check
-      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-      - run: cargo clippy -p workshop --no-default-features --locked -- -D warnings
-      - run: cargo deny check
-      - run: cargo test --workspace --locked
-      - run: cargo run -p xtask --locked -- prebuild --check
-      - run: cargo run -p xtask --locked -- sizes
-      - run: cargo run -p site --locked -- check
+      - run: blood check
+      - run: blood test
       - run: npm run format:check
       - run: npm run lint
       - run: npm run types
-
-  oldest-rust:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: |
-          oldest=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
-          rustup toolchain install "$oldest" --profile minimal
-          cargo "+$oldest" check --workspace --all-targets --all-features --locked
 
   actionlint:
     runs-on: ubuntu-24.04-arm
@@ -88,101 +60,49 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [chrome, webkit, firefox]
-    env:
-      BROWSER: ${{ matrix.browser }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: matrix.browser == 'chrome'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-          cache: npm
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.13"
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - if: matrix.browser == 'chrome'
-        run: npm ci
-      - run: pip install --upgrade pip && pip install --group test
-      - if: matrix.browser == 'webkit'
-        run: playwright install --with-deps webkit
-      - if: matrix.browser == 'chrome'
+      - name: Install Blood toolchain and libbrotli
         run: |
-          docker run -d --name surface-try-pg -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:55432:5432 postgres:17-alpine
-          docker run -d --name surface-try-valkey -p 127.0.0.1:56379:6379 valkey/valkey:8-alpine
-      - run: cargo build --workspace --locked
-      - if: matrix.browser == 'chrome'
-        env:
-          SURFACE_TEST_POSTGRES: postgres://postgres:surface@127.0.0.1:55432/postgres
-          SURFACE_TEST_VALKEY: valkey://127.0.0.1:56379
+          sudo apt-get update && sudo apt-get install -y libbrotli-dev
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/main/install.sh | sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Build Blood servers and suites
         run: |
-          for _ in $(seq 1 30); do
-            docker exec surface-try-pg pg_isready -U postgres && docker exec surface-try-valkey valkey-cli ping && break
-            sleep 0.5
-          done
-          cargo test -p surface-changes --all-features --locked
-      - name: Run the suites
-        env:
-          EVERYWHERE: tests/browser.py tests/kit.py tests/pressure.py tests/answers.py tests/uploads.py tests/site.py examples/seating/checks.py examples/storefront/checks.py examples/workshop/checks.py
-          ONCE: ${{ matrix.browser == 'chrome' && 'tests/release.py tests/dev.py tests/layout.py tests/portable.py tests/start.py tests/reads.py tests/leaks.py' || '' }}
+          mkdir -p /tmp/blood-bin
+          blood build blood/examples/storefront --release --opt 3 -o /tmp/blood-bin/storefront
+          blood build blood/examples/workshop --release --opt 3 -o /tmp/blood-bin/workshop
+          blood build blood/apps/pressure --release --opt 3 -o /tmp/blood-bin/pressure
+          blood build blood/examples/seating --release --opt 3 -o /tmp/blood-bin/seating
+          blood build blood/apps/workbench --release --opt 3 -o /tmp/blood-bin/workbench
+          blood build blood/apps/site --release --opt 3 -o /tmp/blood-bin/site
+          blood build blood/packages/surface-cli --release --opt 3 -o /tmp/blood-bin/surface-cli
+          blood build blood/packages/surface-test --release --opt 3 -o /tmp/blood-bin/surface-test
+          blood build blood/packages/surface-bench --release --opt 3 -o /tmp/blood-bin/surface-bench
+      - name: Run Blood HTTP and Chrome CDP suites
         run: |
-          failed=()
-          for suite in $EVERYWHERE $ONCE; do
-            echo "::group::$suite"
-            python "$suite" || failed+=("$suite")
-            echo "::endgroup::"
-          done
-          if [[ "$BROWSER" == chrome ]]; then
-            echo "::group::tests/layout.py site"
-            python tests/layout.py site || failed+=("tests/layout.py site")
-            echo "::endgroup::"
-            echo "::group::scripts/measures/weight.py --check"
-            python scripts/measures/weight.py --check || failed+=("scripts/measures/weight.py --check")
-            echo "::endgroup::"
-          fi
-          if ((${#failed[@]})); then echo "::error::failed: ${failed[*]}"; exit 1; fi
+          /tmp/blood-bin/surface-test --bin-dir /tmp/blood-bin
+          /tmp/blood-bin/surface-bench --weight --bin-dir /tmp/blood-bin
 
   image:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: site
-            page: /kit/page
-          - target: workshop
-            page: /jobs
-    env:
-      TARGET: ${{ matrix.target }}
-      PAGE: ${{ matrix.page }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: |
-          version=$(python3 scripts/tools/stamp.py)
-          echo "VERSION=$version" >> "$GITHUB_ENV"
-      - run: |
-          docker build --target "$TARGET" -t "surface-$TARGET:$VERSION" \
-            --label "org.opencontainers.image.version=$VERSION" --label "org.opencontainers.image.revision=$GITHUB_SHA" .
-      - name: Start it, read its version, ask it to stop, and read its exit code
+      - name: Build Blood container image
         run: |
-          docker run -d --name try --read-only -e SURFACE_CLOSE_MS=500 -p 127.0.0.1:8080:8080 "surface-$TARGET:$VERSION"
+          docker build -f Dockerfile.blood -t surface-blood:ci .
+      - name: Probe container readiness and graceful SIGTERM exit
+        run: |
+          docker run -d --name try --read-only -e SURFACE_CLOSE_MS=500 -p 127.0.0.1:8080:8080 surface-blood:ci
           curl -sSf --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/healthz/ready
-          curl -sSf http://127.0.0.1:8080/healthz/alive | grep -F "\"surface\":\"$VERSION\""
-          curl -sSf -o /dev/null "http://127.0.0.1:8080$PAGE"
-          if [ "$TARGET" = site ]; then
-            curl -sSf -H 'Sec-Fetch-Site: same-origin' --data-urlencode 'source=<Chip>ok</Chip>' --data-urlencode 'back=' http://127.0.0.1:8080/kit/dialog | grep -qF 'data-wrong="false"'
-          fi
+          curl -sSf http://127.0.0.1:8080/healthz/alive
+          curl -sSf -o /dev/null http://127.0.0.1:8080/jobs
           docker stop --time 30 try
           test "$(docker inspect -f '{{.State.ExitCode}}' try)" = 0

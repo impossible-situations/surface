@@ -1,0 +1,382 @@
+namespace surface.cdp
+
+@derive(Eq, Show)
+pub struct CdpError {
+    pub message: str
+}
+
+pub struct Chrome {
+    priv child: std.sys.IoChild
+    priv ws: http.WsConn
+    priv next_id: u64
+    priv session_id: str
+    priv profile_dir: str
+    pub errors: Vec<str>
+}
+
+priv fn extract_ws_url(text: str) -> Option<str> {
+    let marker = "DevTools listening on "
+    let idx = text.find(marker) catch { _ => return .None }
+    let start = idx + marker.len()
+    let bytes: [u8] = text
+    let end = start
+    while end < bytes.len() && bytes[end] != '\n' && bytes[end] != '\r' && bytes[end] != ' ' {
+        end += 1
+    }
+    if end > start {
+        let slice: view str = text[start..end]
+        let url = slice.to_owned()
+        if url.starts_with("ws://") {
+            return .Some(url)
+        }
+    }
+    .None
+}
+
+priv fn val_to_f64(v: std.json.Value) -> Option<f64> {
+    if v is .Number { .. } {
+        let txt = std.json.encode(v)
+        let parsed = std.num.parse_f64(txt) catch { _ => return .None }
+        return .Some(parsed)
+    }
+    .None
+}
+
+priv fn val_to_u64(v: std.json.Value) -> Option<u64> {
+    if v is .Number { .. } {
+        let txt = std.json.encode(v)
+        let parsed = std.num.parse_u64(txt) catch { _ => return .None }
+        return .Some(parsed)
+    }
+    .None
+}
+
+priv fn val_to_str(v: std.json.Value) -> Option<str> {
+    match v {
+        .Str { value } => .Some(value.clone())
+        _ => .None
+    }
+}
+
+priv fn val_to_bool(v: std.json.Value) -> Option<bool> {
+    match v {
+        .Bool { value } => .Some(value)
+        _ => .None
+    }
+}
+
+priv fn find_chrome_binary() -> str needs { std.sys.Fs, std.sys.Env } {
+    if std.sys.Env.var("CHROME_BIN") is .Some(custom) {
+        if !custom.is_empty() { return custom }
+    }
+    let candidates: [str; 4] = [
+        "/usr/bin/google-chrome",
+        "/usr/bin/google-chrome-stable",
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
+    ]
+    for p in candidates {
+        let ok = try std.sys.Fs.stat(p)
+        if ok is .Ok(_) { return p.clone() }
+    }
+    "/usr/bin/google-chrome"
+}
+
+pub fn Chrome.launch() -> Chrome needs {
+    std.sys.Process,
+    std.sys.Fs,
+    std.sys.Env,
+    std.sys.Net,
+    std.sys.Poll,
+    std.sys.Clock,
+    std.sys.Random,
+    std.sys.TlsRoots,
+    http.HostLookup,
+} fails { CdpError } {
+    let bin = find_chrome_binary()
+    let tag = "${std.perf.now_ns()}"
+    let profile_dir = "/tmp/surface-cdp-$tag"
+    std.sys.Fs.make_dir_all(profile_dir) catch {
+        e => fail CdpError { message: "mkdir $profile_dir: $e" }
+    }
+    let cmd = std.sys.Command {
+        program: bin.clone(),
+        args: [
+            "--headless=new",
+            "--remote-debugging-port=0",
+            "--no-sandbox",
+            "--disable-gpu",
+            "--disable-dev-shm-usage",
+            "--disable-background-networking",
+            "--disable-sync",
+            "--no-first-run",
+            "--mute-audio",
+            "--user-data-dir=$profile_dir",
+            "about:blank",
+        ],
+        cwd: "/tmp",
+        env: .None,
+        stdout: .Capture,
+        stderr: .Capture,
+        timeout_ns: 0,
+    }
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped()) catch {
+        e => fail CdpError { message: "spawn $bin: $e" }
+    }
+    let t0 = std.perf.now_ns()
+    let deadline_ns = t0 + 15_000_000_000
+    let err_log = std.bytes.Bytes.with_capacity(1024)
+    let ws_url = ""
+    loop {
+        if std.perf.now_ns() > deadline_ns {
+            let text = err_log.to_str() ?? ""
+            std.sys.IoChild.abort(move child)
+            fail CdpError { message: "timed out waiting for Chrome DevTools WS; stderr: $text" }
+        }
+        let n_err = child.read_stderr_within(mut err_log, 50_000_000) catch { _ => 0 }
+        if n_err > 0 {
+            let text = err_log.to_str() ?? ""
+            if extract_ws_url(text) is .Some(u) {
+                ws_url = u
+                break
+            }
+        }
+        let exited = child.try_wait() catch { _ => .None }
+        if exited is .Some(st) {
+            let text = err_log.to_str() ?? ""
+            std.sys.IoChild.abort(move child)
+            fail CdpError { message: "Chrome exited early ($st): $text" }
+        }
+    }
+    let dial_cfg = http.WsDialConfig {
+        allow_insecure: true,
+        allow_private_ips: true,
+        connect_timeout_ms: 10_000,
+    }
+    let ws_res = try http.WsConn.connect(ws_url, [], .None, dial_cfg)
+    let ws = match move ws_res {
+        .Ok(conn) => conn
+        .Err(e) => {
+            std.sys.IoChild.abort(move child)
+            fail CdpError { message: "CDP ws connect failed ($ws_url): $e" }
+        }
+    }
+    let chrome = Chrome {
+        child: move child,
+        ws: move ws,
+        next_id: 1,
+        session_id: "",
+        profile_dir,
+        errors: [],
+    }
+    let init_res = try {
+        let created = chrome.send_raw("Target.createTarget", "{\"url\":\"about:blank\"}", false)?
+        let tid_val = created.get("targetId") catch { _ => fail CdpError { message: "missing targetId" } }
+        let tid = val_to_str(tid_val) ?? fail CdpError { message: "targetId not a string" }
+        let attached = chrome.send_raw("Target.attachToTarget", "{\"targetId\":${std.json.encode(tid)},\"flatten\":true}", false)?
+        let sid_val = attached.get("sessionId") catch { _ => fail CdpError { message: "missing sessionId" } }
+        chrome.session_id = val_to_str(sid_val) ?? fail CdpError { message: "sessionId not a string" }
+        let _ = chrome.send("Page.enable", "{}")?
+        let _ = chrome.send("Runtime.enable", "{}")?
+        let _ = chrome.send("Performance.enable", "{}")?
+        let _ = chrome.send("Log.enable", "{}")?
+        ()
+    }
+    match move init_res {
+        .Ok(_) => move chrome
+        .Err(e) => {
+            Chrome.close(move chrome)
+            fail e
+        }
+    }
+}
+
+pub fn Chrome.close(move c: Chrome) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Fs } {
+    let Chrome { child, ws, profile_dir, .. } = move c
+    http.WsConn.abort(move ws)
+    std.sys.IoChild.abort(move child)
+    let _ = try std.sys.Fs.remove_tree(profile_dir)
+}
+
+priv fn Chrome.record_event(mut c: Chrome, doc: std.json.Value) {
+    let m_val = doc.get("method") catch { _ => return }
+    let .Some(method) = val_to_str(m_val) else { return }
+    if method == "Runtime.exceptionThrown" {
+        let detail = try {
+            let p = doc.get("params")?
+            let ex = p.get("exceptionDetails")?
+            let t = ex.get("text")?
+            val_to_str(t) ?? "Runtime.exceptionThrown"
+        } catch { _ => "Runtime.exceptionThrown" }
+        c.errors.push("js-exception: $detail")
+    } else if method == "Log.entryAdded" {
+        let msg = try {
+            let p = doc.get("params")?
+            let ent = p.get("entry")?
+            let lvl = val_to_str(ent.get("level")?) ?? ""
+            let txt = val_to_str(ent.get("text")?) ?? ""
+            if lvl == "error" { "console-error: $txt" } else { "" }
+        } catch { _ => "" }
+        if !msg.is_empty() {
+            c.errors.push(msg)
+        }
+    }
+}
+
+priv fn Chrome.send_raw(
+    mut c: Chrome,
+    method: str,
+    params_json: str,
+    use_session: bool,
+) -> std.json.Value needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { CdpError } {
+    let id = c.next_id
+    c.next_id += 1
+    let payload = if use_session && !c.session_id.is_empty() {
+        "{\"id\":$id,\"sessionId\":${std.json.encode(c.session_id)},\"method\":${std.json.encode(method)},\"params\":$params_json}"
+    } else {
+        "{\"id\":$id,\"method\":${std.json.encode(method)},\"params\":$params_json}"
+    }
+    let deadline = http.read_deadline(std.sys.Clock.now(), 15_000)
+    c.ws.send_text(payload, deadline) catch {
+        e => fail CdpError { message: "CDP send $method failed: $e" }
+    }
+    loop {
+        let ev_opt = c.ws.next_event(deadline) catch {
+            e => fail CdpError { message: "CDP recv for $method failed: $e" }
+        }
+        let .Some(ev) = ev_opt else {
+            fail CdpError { message: "CDP socket closed while awaiting $method" }
+        }
+        match move ev {
+            .Message(.Text(txt)) => {
+                let doc = std.json.decode<std.json.Value>(txt) catch { _ => continue }
+                let id_opt: Option<u64> = match (try doc.get("id")) {
+                    .Ok(iv) => val_to_u64(iv)
+                    .Err(_) => .None
+                }
+                if id_opt == .Some(id) {
+                    if (try doc.get("error")) is .Ok(err_v) {
+                        fail CdpError { message: "CDP $method error: ${std.json.encode(err_v)}" }
+                    }
+                    let res = doc.get("result") catch { _ => std.json.Value.Null }
+                    return res
+                } else {
+                    c.record_event(doc)
+                }
+            }
+            .Closed(_) => fail CdpError { message: "CDP closed awaiting $method" }
+            _ => ()
+        }
+    }
+}
+
+pub fn Chrome.send(
+    mut c: Chrome,
+    method: str,
+    params_json: str,
+) -> std.json.Value needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { CdpError } {
+    c.send_raw(method, params_json, true)?
+}
+
+pub fn Chrome.clear_errors(mut c: Chrome) {
+    c.errors.clear()
+}
+
+pub fn Chrome.eval_value(
+    mut c: Chrome,
+    expression: str,
+) -> std.json.Value needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { CdpError } {
+    let params = "{\"expression\":${std.json.encode(expression)},\"returnByValue\":true,\"awaitPromise\":true}"
+    let res = c.send("Runtime.evaluate", params)?
+    if (try res.get("exceptionDetails")) is .Ok(ex) {
+        fail CdpError { message: "JS eval exception: ${std.json.encode(ex)}" }
+    }
+    let inner = res.get("result") catch { _ => return std.json.Value.Null }
+    inner.get("value") catch { _ => std.json.Value.Null }
+}
+
+pub fn Chrome.eval_str(
+    mut c: Chrome,
+    expression: str,
+) -> str needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { CdpError } {
+    let v = c.eval_value(expression)?
+    match v {
+        .Str { value } => value
+        .Null => ""
+        other => std.json.encode(other)
+    }
+}
+
+pub fn Chrome.eval_f64(
+    mut c: Chrome,
+    expression: str,
+) -> f64 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { CdpError } {
+    let v = c.eval_value(expression)?
+    val_to_f64(v) ?? fail CdpError { message: "expected numeric JS result, got ${std.json.encode(v)}" }
+}
+
+pub fn Chrome.eval_bool(
+    mut c: Chrome,
+    expression: str,
+) -> bool needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { CdpError } {
+    let v = c.eval_value(expression)?
+    val_to_bool(v) ?? fail CdpError { message: "expected boolean JS result, got ${std.json.encode(v)}" }
+}
+
+pub fn Chrome.navigate(
+    mut c: Chrome,
+    url: str,
+) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.tasks.Tasks } fails { CdpError } {
+    let _ = c.send("Page.navigate", "{\"url\":${std.json.encode(url)}}")?
+    let t0 = std.perf.now_ns()
+    let max_ns: u64 = 10_000_000_000
+    loop {
+        let ready = c.eval_str("document.readyState") catch { _ => "" }
+        if ready == "complete" {
+            let _ = std.tasks.sleep(std.time.millis(30)) catch { _ => () }
+            return
+        }
+        if std.perf.now_ns() - t0 > max_ns {
+            fail CdpError { message: "timed out waiting for document.readyState == complete on $url" }
+        }
+        let _ = std.tasks.sleep(std.time.millis(25)) catch { _ => () }
+    }
+}
+
+pub fn Chrome.set_viewport(
+    mut c: Chrome,
+    width: u64,
+    height: u64,
+    mobile: bool,
+) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { CdpError } {
+    let mob = if mobile { "true" } else { "false" }
+    let params = "{\"width\":$width,\"height\":$height,\"deviceScaleFactor\":1,\"mobile\":$mob}"
+    let _ = c.send("Emulation.setDeviceMetricsOverride", params)?
+}
+
+pub fn Chrome.collect_garbage(
+    mut c: Chrome,
+) needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { CdpError } {
+    let _ = c.send("HeapProfiler.collectGarbage", "{}")?
+}
+
+pub fn Chrome.perf_metric(
+    mut c: Chrome,
+    name: str,
+) -> f64 needs { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random } fails { CdpError } {
+    let res = c.send("Performance.getMetrics", "{}")?
+    let list_v = res.get("metrics") catch { _ => return 0.0 }
+    let i: u64 = 0
+    loop {
+        let item = list_v.at(i) catch { _ => return 0.0 }
+        let n = match (try item.get("name")) {
+            .Ok(nv) => val_to_str(nv) ?? ""
+            .Err(_) => ""
+        }
+        if n == name {
+            let vv = item.get("value") catch { _ => return 0.0 }
+            return val_to_f64(vv) ?? 0.0
+        }
+        i += 1
+    }
+}

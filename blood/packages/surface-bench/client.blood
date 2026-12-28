@@ -1,0 +1,351 @@
+namespace surface.bench
+
+pub struct Header {
+    pub name: str
+    pub value: str
+}
+
+pub struct RawReply {
+    pub status: u16
+    pub head: str
+    pub body: Vec<u8>
+}
+
+pub struct Line {
+    priv fd: std.os.Fd
+    priv port: u16
+    priv rx: std.bytes.Bytes
+    priv pos: u64
+    priv tx: std.bytes.Bytes
+    pub accept_encoding: str
+    pub sec_fetch_site: str
+}
+
+pub fn Line.connect(port: u16, accept_encoding: str, sec_fetch_site: str) -> Line needs { std.sys.Net } fails { BenchError } {
+    let addr = std.sys.SocketAddr.V4 {
+        ip: std.sys.Ipv4Addr { addr: 0x7f00_0001 },
+        port,
+    }
+    let fd = std.sys.Net.connect(addr, .None) catch {
+        e => fail BenchError { message: "connect 127.0.0.1:$port: $e" }
+    }
+    Line {
+        fd: move fd,
+        port,
+        rx: std.bytes.Bytes.with_capacity(16_384),
+        pos: 0,
+        tx: std.bytes.Bytes.with_capacity(1024),
+        accept_encoding: accept_encoding.clone(),
+        sec_fetch_site: sec_fetch_site.clone(),
+    }
+}
+
+pub fn Line.close(move line: Line) needs { std.sys.Net } {
+    std.sys.Net.close_quiet(move line.fd)
+}
+
+pub fn Line.ask(mut line: Line, method: str, path: str, headers: Vec<Header>, body: [u8]) -> (u16, str) needs { std.sys.Net } fails { BenchError } {
+    line.tx.clear()
+    line.tx.push_str(method)
+    line.tx.push_byte(' ')
+    line.tx.push_str(path)
+    line.tx.push_str(" HTTP/1.1\r\nhost: 127.0.0.1:")
+    line.tx.push_u64(line.port.to_u64())
+    line.tx.push_str("\r\n")
+    let has_ae = has_header(headers, "accept-encoding")
+    if !has_ae && !line.accept_encoding.is_empty() {
+        line.tx.push_str("accept-encoding: ")
+        line.tx.push_str(line.accept_encoding)
+        line.tx.push_str("\r\n")
+    }
+    let has_sfs = has_header(headers, "sec-fetch-site")
+    if !has_sfs && !line.sec_fetch_site.is_empty() {
+        line.tx.push_str("sec-fetch-site: ")
+        line.tx.push_str(line.sec_fetch_site)
+        line.tx.push_str("\r\n")
+    }
+    for h in headers {
+        if !h.value.is_empty() {
+            line.tx.push_str(h.name)
+            line.tx.push_str(": ")
+            line.tx.push_str(h.value)
+            line.tx.push_str("\r\n")
+        }
+    }
+    if method == "POST" {
+        if !has_header(headers, "content-type") {
+            line.tx.push_str("content-type: application/x-www-form-urlencoded\r\n")
+        }
+        line.tx.push_str("content-length: ")
+        line.tx.push_u64(body.len())
+        line.tx.push_str("\r\n")
+    }
+    line.tx.push_str("\r\n")
+    if body.len() > 0 {
+        line.tx.push_bytes(body)
+    }
+    std.sys.Net.send(line.fd, line.tx.view_of()) catch {
+        e => fail BenchError { message: "send $path: $e" }
+    }
+    let head = line.read_head()?
+    let status = parse_status(head)?
+    (status, head)
+}
+
+pub fn Line.read(mut line: Line, method: str, path: str, headers: Vec<Header>, body: [u8]) -> RawReply needs { std.sys.Net } fails { BenchError } {
+    let (status, head) = line.ask(method, path, headers, body)?
+    if status < 200 || status >= 300 {
+        fail BenchError { message: "$path answered HTTP $status" }
+    }
+    if status == 204 {
+        return RawReply { status, head, body: [] }
+    }
+    let cl = find_content_length(head)
+    if cl is .Some(n) {
+        let data = line.read_exact(n)?
+        return RawReply { status, head, body: move data }
+    }
+    let data = line.read_chunked()?
+    RawReply { status, head, body: move data }
+}
+
+pub fn Line.read_available(mut line: Line) -> u64 needs { std.sys.Net } fails { BenchError } {
+    let buf = std.bytes.Bytes.with_capacity(4096)
+    let n = std.sys.Net.recv(line.fd, mut buf) catch {
+        e => fail BenchError { message: "recv: $e" }
+    }
+    n
+}
+
+priv fn Line.compact(mut line: Line) {
+    if line.pos == 0 {
+        return
+    }
+    let rem = line.rx.len() - line.pos
+    if rem == 0 {
+        line.rx.clear()
+        line.pos = 0
+        return
+    }
+    if line.pos >= 8192 {
+        let next = std.bytes.Bytes.with_capacity(rem + 4096)
+        next.push_bytes(line.rx.view_range(line.pos, line.rx.len()))
+        line.rx = move next
+        line.pos = 0
+    }
+}
+
+priv fn Line.fill_more(mut line: Line) -> u64 needs { std.sys.Net } fails { BenchError } {
+    line.compact()
+    let n = std.sys.Net.recv(line.fd, mut line.rx) catch {
+        e => fail BenchError { message: "recv: $e" }
+    }
+    if n == 0 {
+        fail BenchError { message: "unexpected EOF on HTTP connection" }
+    }
+    n
+}
+
+priv fn Line.read_head(mut line: Line) -> str needs { std.sys.Net } fails { BenchError } {
+    loop () {
+        let view = line.rx.view_range(line.pos, line.rx.len())
+        if find_crlfcrlf(view) is .Some(rel) {
+            let end = line.pos + rel + 4
+            let head_bytes = line.rx.view_range(line.pos, end)
+            let head = std.text.from_utf8_lossy(head_bytes)
+            line.pos = end
+            break head
+        }
+        let _ = line.fill_more()?
+        continue()
+    }
+}
+
+priv fn Line.read_exact(mut line: Line, count: u64) -> Vec<u8> needs { std.sys.Net } fails { BenchError } {
+    while line.rx.len() - line.pos < count {
+        let _ = line.fill_more()?
+    }
+    let out = std.bytes.Bytes.with_capacity(count)
+    let slice = line.rx.view_range(line.pos, line.pos + count)
+    out.push_bytes(slice)
+    line.pos += count
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn Line.read_line_crlf(mut line: Line) -> str needs { std.sys.Net } fails { BenchError } {
+    loop () {
+        let view = line.rx.view_range(line.pos, line.rx.len())
+        if find_crlf(view) is .Some(rel) {
+            let end = line.pos + rel
+            let s = std.text.from_utf8_lossy(line.rx.view_range(line.pos, end))
+            line.pos = end + 2
+            break s
+        }
+        let _ = line.fill_more()?
+        continue()
+    }
+}
+
+priv fn Line.read_chunked(mut line: Line) -> Vec<u8> needs { std.sys.Net } fails { BenchError } {
+    let out = std.bytes.Bytes.with_capacity(4096)
+    loop () {
+        let sz_line = line.read_line_crlf()?
+        let sz = parse_hex_u64(sz_line)?
+        if sz == 0 {
+            let _ = line.read_line_crlf()?
+            break std.bytes.Bytes.into_vec(move out)
+        }
+        let chunk = line.read_exact(sz)?
+        out.push_bytes(chunk.view_of())
+        let _ = line.read_exact(2)?
+        continue()
+    }
+}
+
+priv fn has_header(headers: Vec<Header>, lower_name: str) -> bool {
+    for h in headers {
+        if eq_ignore_ascii_case(h.name, lower_name) {
+            return true
+        }
+    }
+    false
+}
+
+pub fn eq_ignore_ascii_case(a: str, b: str) -> bool {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    if ab.len() != bb.len() {
+        return false
+    }
+    for i in 0..ab.len() {
+        if ascii_lower(ab[i]) != ascii_lower(bb[i]) {
+            return false
+        }
+    }
+    true
+}
+
+priv fn ascii_lower(c: u8) -> u8 {
+    if c >= 'A' && c <= 'Z' { c + 32 } else { c }
+}
+
+priv fn find_crlf(b: [u8]) -> Option<u64> {
+    if b.len() < 2 {
+        return .None
+    }
+    for i in 0..(b.len() - 1) {
+        if b[i] == '\r' && b[i + 1] == '\n' {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn find_crlfcrlf(b: [u8]) -> Option<u64> {
+    if b.len() < 4 {
+        return .None
+    }
+    for i in 0..(b.len() - 3) {
+        if b[i] == '\r' && b[i + 1] == '\n' && b[i + 2] == '\r' && b[i + 3] == '\n' {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn parse_status(head: str) -> u16 fails { BenchError } {
+    if head.len() < 12 {
+        fail BenchError { message: "short HTTP status line" }
+    }
+    let slice: view str = head[9..12]
+    let code = std.num.parse_u64(slice) catch {
+        _ => fail BenchError { message: "invalid HTTP status code: $slice" }
+    }
+    code.to_u16()
+}
+
+priv fn find_content_length(head: str) -> Option<u64> {
+    for line in head.lines() {
+        if line.len() > 15 {
+            let prefix: view str = line[0..15]
+            if eq_ignore_ascii_case(prefix, "content-length:") {
+                let rest: view str = line[15..]
+                return .Some(std.num.parse_u64(rest.trim()) ?? 0)
+            }
+        }
+    }
+    .None
+}
+
+priv fn parse_hex_u64(raw: str) -> u64 fails { BenchError } {
+    let trimmed = raw.trim()
+    let bytes: [u8] = trimmed
+    let acc: u64 = 0
+    let seen = false
+    for b in bytes {
+        if b == ';' {
+            break
+        }
+        let digit: u64 = if b >= '0' && b <= '9' {
+            (b - '0').to_u64()
+        } else if b >= 'a' && b <= 'f' {
+            (b - 'a' + 10).to_u64()
+        } else if b >= 'A' && b <= 'F' {
+            (b - 'A' + 10).to_u64()
+        } else {
+            fail BenchError { message: "invalid chunk size hex: $trimmed" }
+        }
+        acc = acc * 16 + digit
+        seen = true
+    }
+    if !seen {
+        fail BenchError { message: "empty chunk size" }
+    }
+    acc
+}
+
+pub fn extract_set_cookie(head: str) -> str fails { BenchError } {
+    for line in head.lines() {
+        if line.len() > 11 {
+            let prefix: view str = line[0..11]
+            if eq_ignore_ascii_case(prefix, "set-cookie:") {
+                let rest: view str = line[11..]
+                let t = rest.trim()
+                let semi = t.find(";") catch { _ => return t }
+                let pair: view str = t[0..semi]
+                return pair.to_owned()
+            }
+        }
+    }
+    fail BenchError { message: "missing set-cookie header" }
+}
+
+pub fn extract_holds(body: [u8]) -> str fails { BenchError } {
+    let text = std.text.from_utf8_lossy(body)
+    let idx = text.find("data-holds=\"") catch {
+        _ => fail BenchError { message: "missing data-holds in HTML" }
+    }
+    let start = idx + 12
+    let end = text.find_from("\"", start) catch {
+        _ => fail BenchError { message: "unterminated data-holds attribute" }
+    }
+    let slice: view str = text[start..end]
+    slice.to_owned()
+}
+
+pub fn replace_goods_hold(holds: str) -> str {
+    let parts = holds.split(",")
+    let out: Vec<str> = []
+    for p in parts {
+        if p.starts_with("goods=") {
+            out.push("goods=0")
+        } else {
+            out.push(p.clone())
+        }
+    }
+    std.text.join(out, ",")
+}
+
+pub fn encode_commas(s: str) -> str {
+    s.replace(",", "%2C")
+}

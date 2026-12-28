@@ -1,0 +1,41 @@
+namespace surface.test
+
+priv fn report_suite(name: str, res: Result<(), TestError>, mut passed: u64, mut failed: u64) needs { std.sys.Stdio } {
+    match res {
+        .Ok(_) => {
+            passed += 1
+            let _ = try std.sys.Stdio.write_out("PASS  $name\n")
+        }
+        .Err(e) => {
+            failed += 1
+            std.sys.Stdio.eprintln("FAIL  $name: ${e.message}")
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, http.LiteralLookup } {
+        let args = std.os.args()
+        let bin_dir = "/tmp/blood-bin"
+        let i: u64 = 0
+        while i < args.len() {
+            if args[i] == "--bin-dir" && i + 1 < args.len() {
+                bin_dir = args[i + 1].clone()
+                i += 2
+            } else {
+                i += 1
+            }
+        }
+        let passed: u64 = 0
+        let failed: u64 = 0
+        report_suite("answers (headers, CSP, Trusted Types, CSRF, 404)", try suite_answers(bin_dir), mut passed, mut failed)
+        report_suite("uploads (1 GB early-reject 413, multipart PDF, path stripping)", try suite_uploads(bin_dir), mut passed, mut failed)
+        report_suite("reads (surface-holds receipts, unchanged/changed delta patch)", try suite_reads(bin_dir), mut passed, mut failed)
+        report_suite("release + portable + 4-worker SO_REUSEPORT SIGTERM drain", try suite_release_portable_drain(bin_dir), mut passed, mut failed)
+        report_suite("workbench + theme sandbox (services, client, ship, theme)", try suite_workbench_and_theme(bin_dir), mut passed, mut failed)
+        report_suite("cli tools (stamp, draw-brand, watch)", try suite_cli_tools(bin_dir), mut passed, mut failed)
+        report_suite("browser + desktop/mobile layout + examples + leaks (Chrome CDP)", try suite_browser_and_layout(bin_dir), mut passed, mut failed)
+        let _ = try std.sys.Stdio.write_out("\nsurface-test: $passed passed, $failed failed\n")
+        if failed == 0 { 0u8 } else { 1u8 }
+    }
+}

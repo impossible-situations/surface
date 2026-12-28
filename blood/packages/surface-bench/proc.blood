@@ -1,0 +1,220 @@
+namespace surface.bench
+
+@derive(Eq, Show)
+pub struct BenchError {
+    pub message: str
+}
+
+@derive(Copy, Eq, Show)
+pub struct MemSample {
+    pub rss_kb: u64
+    pub hwm_kb: u64
+}
+
+pub struct RunningServer {
+    priv child: std.sys.IoChild
+    pub pid: u32
+    pub port: u16
+    pub start_ms: f64
+}
+
+pub fn pid_cpu_seconds(pid: u32) -> f64 needs { std.sys.Fs } fails { BenchError } {
+    let path = "/proc/$pid/stat"
+    let raw = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail BenchError { message: "failed reading $path" }
+        std.Malformed { .. } => fail BenchError { message: "non-utf8 $path" }
+    }
+    let close_paren = find_last_byte(raw, ')')
+    if close_paren == 0 || close_paren + 2 >= raw.len() {
+        fail BenchError { message: "malformed /proc/stat for pid $pid" }
+    }
+    let tail = raw[(close_paren + 2)..].clone()
+    let fields = tail.split(" ")
+    // After ') ': field 0 is state (3rd overall); utime is index 11 (14th), stime is index 12 (15th)
+    if fields.len() < 13 {
+        fail BenchError { message: "short /proc/stat for pid $pid" }
+    }
+    let utime = std.num.parse_u64(fields[11]) catch {
+        _ => fail BenchError { message: "invalid utime for pid $pid" }
+    }
+    let stime = std.num.parse_u64(fields[12]) catch {
+        _ => fail BenchError { message: "invalid stime for pid $pid" }
+    }
+    // Linux USER_HZ is 100 ticks/sec
+    (utime + stime).to_f64() / 100.0
+}
+
+pub fn pid_memory(pid: u32) -> MemSample needs { std.sys.Fs } fails { BenchError } {
+    let path = "/proc/$pid/status"
+    let raw = std.sys.Fs.read_text(path) catch {
+        std.sys.IoError { .. } => fail BenchError { message: "failed reading $path" }
+        std.Malformed { .. } => fail BenchError { message: "non-utf8 $path" }
+    }
+    let rss: u64 = 0
+    let hwm: u64 = 0
+    let lines = raw.lines()
+    for line in lines {
+        if line.starts_with("VmRSS:") {
+            rss = parse_kb_field(line)
+        } else if line.starts_with("VmHWM:") {
+            hwm = parse_kb_field(line)
+        }
+    }
+    MemSample { rss_kb: rss, hwm_kb: hwm }
+}
+
+pub fn pid_rss_mb(pid: u32) -> f64 needs { std.sys.Fs } fails { BenchError } {
+    pid_memory(pid)?.rss_kb.to_f64() / 1000.0
+}
+
+pub fn pid_hwm_mb(pid: u32) -> f64 needs { std.sys.Fs } fails { BenchError } {
+    pid_memory(pid)?.hwm_kb.to_f64() / 1000.0
+}
+
+priv fn find_last_byte(s: str, target: u8) -> u64 {
+    let bytes: [u8] = s
+    let found: u64 = 0
+    for i in 0..bytes.len() {
+        if bytes[i] == target {
+            found = i
+        }
+    }
+    found
+}
+
+priv fn parse_kb_field(line: str) -> u64 {
+    let bytes: [u8] = line
+    let i: u64 = 0
+    while i < bytes.len() && (bytes[i] < '0' || bytes[i] > '9') {
+        i += 1
+    }
+    let start = i
+    while i < bytes.len() && bytes[i] >= '0' && bytes[i] <= '9' {
+        i += 1
+    }
+    if i == start {
+        return 0
+    }
+    let num: view str = line[start..i]
+    std.num.parse_u64(num) ?? 0
+}
+
+pub fn build_app_views(exe: str, cwd: str, build_dir: str, store_dir: str) -> f64 needs { std.sys.Process, std.sys.Fs } fails { BenchError } {
+    std.sys.Fs.make_dir_all(cwd) catch {
+        e => fail BenchError { message: "mkdir $cwd: $e" }
+    }
+    let env: Vec<str> = [
+        "PATH=/usr/local/bin:/usr/bin:/bin",
+        "SURFACE_BUILD=$build_dir",
+        "SURFACE_STORE=$store_dir",
+        "SURFACE_TEST=1",
+        "SURFACE_CLOSE_MS=0",
+        "PORT=0",
+    ]
+    let cmd = std.sys.Command {
+        program: exe.clone(),
+        args: ["build"],
+        cwd: cwd.clone(),
+        env: .Some(move env),
+        stdout: .Capture,
+        stderr: .Capture,
+        timeout_ns: 60_000_000_000,
+    }
+    let t0 = std.perf.now_ns()
+    let _ = std.sys.Process.run(cmd) catch {
+        std.sys.Nonzero { .. } => fail BenchError { message: "$exe build exited nonzero" }
+        std.sys.IoError { .. } => fail BenchError { message: "$exe build io error" }
+    }
+    let t1 = std.perf.now_ns()
+    (t1 - t0).to_f64() / 1_000_000.0
+}
+
+pub fn start_server(exe: str, cwd: str, build_dir: str, store_dir: str) -> RunningServer needs { std.sys.Process, std.sys.Fs } fails { BenchError } {
+    start_server_workers(exe, cwd, build_dir, store_dir, 1)?
+}
+
+pub fn start_server_workers(exe: str, cwd: str, build_dir: str, store_dir: str, workers: u64) -> RunningServer needs { std.sys.Process, std.sys.Fs } fails { BenchError } {
+    std.sys.Fs.make_dir_all(cwd) catch {
+        e => fail BenchError { message: "mkdir $cwd: $e" }
+    }
+    let env: Vec<str> = [
+        "PATH=/usr/local/bin:/usr/bin:/bin",
+        "SURFACE_BUILD=$build_dir",
+        "SURFACE_STORE=$store_dir",
+        "SURFACE_TEST=1",
+        "SURFACE_CLOSE_MS=0",
+        "SURFACE_WORKERS=$workers",
+        "PORT=0",
+        "OPEN=0",
+    ]
+    let cmd = std.sys.Command {
+        program: exe.clone(),
+        args: ["serve"],
+        cwd: cwd.clone(),
+        env: .Some(move env),
+        stdout: .Capture,
+        stderr: .Capture,
+        timeout_ns: 0,
+    }
+    let t0 = std.perf.now_ns()
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped()) catch {
+        e => fail BenchError { message: "spawn $exe serve: $e" }
+    }
+    let pid = child.pid()
+    let log = std.bytes.Bytes.with_capacity(512)
+    let deadline_ns = t0 + 15_000_000_000
+    loop (port: u16 = 0) {
+        if port > 0 {
+            let elapsed = (std.perf.now_ns() - t0).to_f64() / 1_000_000.0
+            return RunningServer { child: move child, pid, port, start_ms: elapsed }
+        }
+        if std.perf.now_ns() > deadline_ns {
+            let text = log.to_str() ?? ""
+            std.sys.IoChild.abort(move child)
+            fail BenchError { message: "timed out waiting for $exe serve port; output: $text" }
+        }
+        let n_out = child.read_stdout_within(mut log, 50_000_000) catch { _ => 0 }
+        let n_err = child.read_stderr_within(mut log, 50_000_000) catch { _ => 0 }
+        if n_out > 0 || n_err > 0 {
+            let text = log.to_str() ?? ""
+            let found = parse_listening_port(text)
+            if found > 0 {
+                continue(found)
+            }
+        }
+        let exited = child.try_wait() catch { _ => .None }
+        if exited is .Some(exit) {
+            let text = log.to_str() ?? ""
+            std.sys.IoChild.abort(move child)
+            fail BenchError { message: "$exe serve exited early ($exit): $text" }
+        }
+        continue(0)
+    }
+}
+
+pub fn stop_server(move s: RunningServer) needs { std.sys.Process } {
+    std.sys.IoChild.abort(move s.child)
+}
+
+priv fn parse_listening_port(text: str) -> u16 {
+    let idx = text.find("http://127.0.0.1:") catch { _ => return 0 }
+    let start = idx + 17
+    let bytes: [u8] = text
+    let i = start
+    while i < bytes.len() && bytes[i] >= '0' && bytes[i] <= '9' {
+        i += 1
+    }
+    if i == start {
+        return 0
+    }
+    let slice: view str = text[start..i]
+    let p = std.num.parse_u64(slice) ?? 0
+    if p > 0 && p <= 65535 { p.to_u16() } else { 0 }
+}
+
+pub fn file_size_mb(path: str) -> f64 needs { std.sys.Fs } fails { BenchError } {
+    let st = std.sys.Fs.stat(path) catch {
+        e => fail BenchError { message: "stat $path: $e" }
+    }
+    st.len.to_f64() / 1_000_000.0
+}

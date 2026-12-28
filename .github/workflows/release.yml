@@ -10,18 +10,22 @@ concurrency:
 
 jobs:
   tag:
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 5
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/blood-port'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: rustup toolchain install
-      - name: Stamp the crates and tag them
+      - name: Install Blood toolchain and libbrotli
         run: |
-          version=$(python3 scripts/tools/stamp.py)
-          cargo metadata --locked --format-version 1 > /dev/null
+          sudo apt-get update && sudo apt-get install -y libbrotli-dev
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/main/install.sh | sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Stamp the release and tag it
+        run: |
+          blood build blood/packages/surface-cli --release --opt 3 -o /tmp/surface-cli
+          version=$(/tmp/surface-cli stamp)
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -am "chore: stamp $version"

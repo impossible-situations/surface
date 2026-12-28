@@ -1,0 +1,18 @@
+namespace surface.cdp
+
+test "Chrome CDP launches headless browser, navigates, evaluates JS, and reads perf metrics" {
+    provide { std.sys.Host, std.tasks.PoolTasks, http.LiteralLookup } {
+        let chrome = Chrome.launch()?
+        defer Chrome.close(move chrome)
+        chrome.set_viewport(1280, 800, false)?
+        chrome.navigate("data:text/html,<main><h1>Hello Blood CDP</h1></main>")?
+        let heading = chrome.eval_str("document.querySelector('h1').textContent")?
+        assert heading == "Hello Blood CDP"
+        let width_ok = chrome.eval_bool("document.documentElement.scrollWidth <= window.innerWidth")?
+        assert width_ok
+        chrome.collect_garbage()?
+        let nodes = chrome.perf_metric("Nodes")?
+        assert nodes > 0.0
+        assert chrome.errors.len() == 0
+    }
+}

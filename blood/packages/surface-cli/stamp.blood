@@ -1,0 +1,147 @@
+namespace surface.cli
+
+priv fn is_leap(y: i64) -> bool {
+    (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0)
+}
+
+priv fn days_in_month(y: i64, m: i64) -> i64 {
+    match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31
+        4 | 6 | 9 | 11 => 30
+        2 => if is_leap(y) { 29 } else { 28 }
+        _ => 30
+    }
+}
+
+priv fn unix_to_ymd_hms(ts: i64) -> (i64, i64, i64, i64, i64, i64) {
+    let secs_day: i64 = 86400
+    let days = ts / secs_day
+    let rem = ts % secs_day
+    if rem < 0 {
+        days -= 1
+        rem += secs_day
+    }
+    let hour = rem / 3600
+    let min = (rem % 3600) / 60
+    let sec = rem % 60
+    // Civil from days since 1970-01-01 (Howard Hinnant algorithm)
+    let z = days + 719468
+    let era = if z >= 0 { z } else { z - 146096 } / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let y = yoe + era * 400
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    let year = if m <= 2 { y + 1 } else { y }
+    (year, m, d, hour, min, sec)
+}
+
+priv fn day_of_year(y: i64, m: i64, d: i64) -> i64 {
+    let total: i64 = 0
+    for mm in 1..m {
+        total += days_in_month(y, mm)
+    }
+    total + d
+}
+
+// ISO-8601 week date: (iso_year, iso_week, iso_day 1..=7)
+priv fn iso_calendar(ts: i64) -> (i64, i64, i64, i64, i64, i64) {
+    let (y, m, d, hour, min, sec) = unix_to_ymd_hms(ts)
+    let days = ts / 86400
+    // 1970-01-01 was Thursday (ISO day 4)
+    let dow = ((days + 3) % 7 + 7) % 7 + 1
+    let doy = day_of_year(y, m, d)
+    let week = (doy - dow + 10) / 7
+    let iso_year = y
+    if week < 1 {
+        iso_year = y - 1
+        let dec28_doy = day_of_year(iso_year, 12, 28)
+        let prev_days = days - doy - (if is_leap(iso_year) { 366 } else { 365 }) + dec28_doy
+        let dec28_dow = ((prev_days + 3) % 7 + 7) % 7 + 1
+        week = (dec28_doy - dec28_dow + 10) / 7
+    } else if week == 53 {
+        let jan1_dow = ((days - doy + 1 + 3) % 7 + 7) % 7 + 1
+        let has_53 = jan1_dow == 4 || (is_leap(y) && jan1_dow == 3)
+        if !has_53 {
+            iso_year = y + 1
+            week = 1
+        }
+    }
+    (iso_year, week, dow, hour, min, sec)
+}
+
+pub fn calver_from_unix(ts: i64) -> str {
+    let (y, w, dow, h, min, sec) = iso_calendar(ts)
+    let yy = y % 100
+    let wd = w * 10 + dow
+    let sod = h * 3600 + min * 60 + sec
+    "$yy.$wd.$sod"
+}
+
+priv fn replace_unstamped_version(src: str, version: str) -> (str, u64) {
+    let lines = src.lines()
+    let out = std.bytes.Bytes.with_capacity(src.len() + 64)
+    let replaced: u64 = 0
+    for i in 0..lines.len() {
+        let line = lines[i]
+        let next_is_source = i + 1 < lines.len() && lines[i + 1].starts_with("source")
+        if line == "version = \"0.0.0\"" && !next_is_source {
+            out.push_str("version = \"$version\"")
+            replaced += 1
+        } else {
+            out.push_str(line)
+        }
+        out.push_byte('\n')
+    }
+    (out.to_str() ?? src.clone(), replaced)
+}
+
+pub fn cmd_stamp(dry_run: bool) -> u8 needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } {
+    let cmd = std.sys.Command {
+        program: "git",
+        args: ["show", "-s", "--format=%ct", "HEAD"],
+        cwd: ".",
+        env: .None,
+        stdout: .Capture,
+        stderr: .Capture,
+        timeout_ns: 10_000_000_000,
+    }
+    let out_opt: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+    let .Some(out) = out_opt else {
+        std.sys.Stdio.eprintln("failed to read git HEAD commit timestamp")
+        return 1
+    }
+    let ts_str = out.stdout.trim()
+    let ts = std.num.parse_i64(ts_str) catch {
+        _ => { std.sys.Stdio.eprintln("invalid git timestamp: $ts_str"); return 1 }
+    }
+    let version = calver_from_unix(ts)
+    if dry_run {
+        let _ = try std.sys.Stdio.write_out("$version\n")
+        return 0
+    }
+    let targets: [str; 2] = ["Cargo.toml", "Cargo.lock"]
+    let rewritten: Vec<(str, str)> = []
+    for path in targets {
+        let text = std.sys.Fs.read_text(path) catch {
+            _ => { std.sys.Stdio.eprintln("cannot read $path"); return 1 }
+        }
+        let (next, count) = replace_unstamped_version(text, version)
+        if count == 0 {
+            std.sys.Stdio.eprintln("$path has to say 0.0.0 before it is stamped")
+            return 1
+        }
+        rewritten.push((path.clone(), next))
+    }
+    for item in rewritten {
+        let ok = try std.sys.write_text(item.0, item.1)
+        if ok is .Err(_) {
+            std.sys.Stdio.eprintln("failed writing ${item.0}")
+            return 1
+        }
+    }
+    let _ = try std.sys.Stdio.write_out("$version\n")
+    0
+}

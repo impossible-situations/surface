@@ -18,30 +18,22 @@ A page framework for Rust services: it checks HTML views against typed data when
 ```
 surface/
   AGENTS.md · CLAUDE.md (symlink to AGENTS.md) · README.md · LICENSE
-  Cargo.toml · Cargo.lock  one workspace; rust-toolchain.toml, deny.toml and .cargo/ apply to every crate
-  pyproject.toml           Python dev dependencies and ruff rules
+  Cargo.toml · Cargo.lock  legacy Rust workspace
+  workspace.blood · package.lock  Blood workspace covering packages, apps and examples
   package.json             TypeScript, oxlint and oxfmt for the runtime, kit and apps
-  Dockerfile               static musl builds of the site and the workshop example, each on scratch
+  Dockerfile.blood         multi-stage Linux build of the Blood workshop app
   .agents/skills/          overview · prose-sweep · pull-request · surface · surface-kit (.claude/skills links here)
   .github/workflows/       check · cost · release
   docs/                    brand · comments · components · data · development · forms · orchestration ·
                            pages · releases · wire · writing; brand/ has the mark's files and the brand book
-  crates/
-    surface/               the server, the build, the checker's commands; runtime/ is the browser's side
-    surface-view/          the view language
-    surface-derive/        #[derive(Model)]
-    surface-kit/           kit/ has the components, blocks/ has page frames made of them
-    surface-changes/       tells every copy of an app what changed (memory, Postgres and Valkey)
-    cargo-surface/         the `cargo surface` command; template/ is the starter app, skills/ the two shipped skills
-  apps/
-    site/                  the public site, and the bar over every example
-    pressure/              an app for testing streams, guesses, races and long lists
-    workbench/             an app for testing the framework and the kit
-  examples/                small apps with invented content, shown on the site: storefront · workshop · seating
-  tests/                   the browser and release suites
-  scripts/
-    measures/              scripts that print sizes, speeds and memory
-    tools/                 cut-font.py · draw-brand.py · stamp.py
+  blood/
+    packages/              surface · surface-view · surface-http · surface-brotli · surface-changes ·
+                           surface-kit · surface-cdp · surface-cli · surface-bench · surface-test
+    apps/                  site · pressure · workbench
+    examples/              storefront · workshop · seating
+  crates/                  original Rust reference workspace
+  apps/                    original Rust site, pressure and workbench sources
+  examples/                original Rust examples
   xtask/                   workspace tasks, including prebuilding the runtime and kit scripts
 ```
 
@@ -49,12 +41,12 @@ surface/
 
 From the repo root:
 
-- `cargo fmt --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo test --workspace`, `cargo deny check`
-- `cargo run -p site -- check` reads every view, and `cargo run -p site -- dev` serves the site on port 4400
-- `npm run format:check`, `npm run lint`, `npm run types`, `cargo xtask prebuild --check` and `cargo xtask sizes`
+- `blood check` and `blood test`
+- `surface-cli check`, `surface-cli new`, `surface-cli watch`, `surface-cli stamp`, `surface-cli draw-brand`, `surface-cli cut-font`
+- `surface-test --bin-dir /tmp/blood-bin` runs HTTP, security, upload, drain, and headless Chrome CDP browser/layout/leak suites
+- `surface-bench` measures cost, throughput (`--workers N`), stress, wire weight (`--weight`), and Chrome drawing (`--drawing`)
+- `npm run format:check`, `npm run lint`, `npm run types`
 - `actionlint`
-- `ruff format --check` and `ruff check`, from `.venv/bin`
-- The browser suites are in `tests/`. `docs/development.md` says which one each change needs.
 
 ## Conventions
 

@@ -1,0 +1,405 @@
+namespace surface.bench
+
+@derive(std.Json, Eq, Show)
+pub struct Metric {
+    pub name: str
+    pub kind: str
+    pub value: f64
+    pub unit: str
+}
+
+@derive(std.Json, Eq, Show)
+pub struct ThroughputRow {
+    pub path: str
+    pub encoding: str
+    pub rps: f64
+    pub p50_ms: f64
+    pub p95_ms: f64
+    pub p99_ms: f64
+    pub cpu_ms: f64
+    pub body_kb: f64
+    pub rss_mb: f64
+    pub hwm_mb: f64
+}
+
+@derive(std.Json, Eq, Show)
+pub struct BenchReport {
+    pub mode: str
+    pub cost: Vec<Metric>
+    pub throughput: Vec<ThroughputRow>
+}
+
+pub fn first_req(port: u16, method: str, path: str, headers: Vec<Header>, body: [u8], ae: str) -> RawReply needs { std.sys.Net } fails { BenchError } {
+    let line = Line.connect(port, ae, "same-origin")?
+    defer Line.close(move line)
+    line.read(method, path, headers, body)?
+}
+
+priv fn close_lines(move lines: Vec<Line>) needs { std.sys.Net } {
+    lines.drain_with { move l => Line.close(move l) }
+}
+
+pub fn repeated_cpu_ms(
+    pid: u32,
+    port: u16,
+    count: u64,
+    method: str,
+    path: str,
+    headers: Vec<Header>,
+    body: Vec<u8>,
+) -> f64 needs { std.sys.Fs, std.sys.Net, std.tasks.Tasks } fails { BenchError } {
+    let workers: u64 = 8
+    let per_worker = count / workers
+    let total = per_worker * workers
+    let before = pid_cpu_seconds(pid)?
+    let failed = std.sync.Shared.new_mutex<Option<str>>(.None)
+    defer std.sync.Shared.release_mutex(move failed)
+    scope {
+        let handles = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        for _w in 0..workers {
+            let t = fork {
+                let f = failed.share()
+                defer std.sync.Shared.release_mutex(move f)
+                let res = try {
+                    let line = Line.connect(port, "br", "same-origin")?
+                    defer Line.close(move line)
+                    for _i in 0..per_worker {
+                        let _ = line.read(method, path, headers, body.view_of())?
+                    }
+                    ()
+                } catch {
+                    BenchError { message } => {
+                        std.sync.Shared.with_mutex(f, { mut slot =>
+                            if slot is .None {
+                                slot = .Some(message.clone())
+                            }
+                        })
+                    }
+                }
+                let _ = res
+            }
+            handles.push_linear(move t)
+        }
+        handles.drain_with { move t => std.tasks.Task.join_ok(move t) }
+    }
+    let err = std.sync.Shared.with_mutex(failed, { slot => slot.clone() })
+    if err is .Some(msg) {
+        fail BenchError { message: msg }
+    }
+    let after = pid_cpu_seconds(pid)?
+    let delta = if after > before { after - before } else { 0.0 }
+    1000.0 * delta / total.to_f64()
+}
+
+pub fn scene_product(pid: u32, port: u16) -> f64 needs { std.sys.Fs, std.sys.Net, std.tasks.Tasks } fails { BenchError } {
+    repeated_cpu_ms(pid, port, 4000, "GET", "/shop/canal?finish=moss&size=table", [], [])?
+}
+
+pub fn scene_bag(pid: u32, port: u16) -> f64 needs { std.sys.Fs, std.sys.Net, std.tasks.Tasks } fails { BenchError } {
+    let body: Vec<u8> = std.bytes.of_str("item=stair.brass.table&many=2")
+    let reply = first_req(port, "POST", "/shop/bag?_format=patch", [], body.view_of(), "br")?
+    let ck = extract_set_cookie(reply.head)?
+    let hs: Vec<Header> = [Header { name: "cookie", value: ck }]
+    repeated_cpu_ms(pid, port, 4000, "GET", "/shop/yours?_format=patch", hs, [])?
+}
+
+pub fn scene_job(pid: u32, port: u16) -> f64 needs { std.sys.Fs, std.sys.Net, std.tasks.Tasks } fails { BenchError } {
+    repeated_cpu_ms(pid, port, 1600, "GET", "/jobs/j1", [], [])?
+}
+
+pub fn scene_draft(pid: u32, port: u16) -> f64 needs { std.sys.Fs, std.sys.Net, std.tasks.Tasks } fails { BenchError } {
+    let body: Vec<u8> = std.bytes.of_str("treatment.kind=textile")
+    repeated_cpu_ms(pid, port, 1600, "POST", "/jobs/j1/draft?_format=patch", [], body)?
+}
+
+pub fn scene_long_page(pid: u32, port: u16) -> f64 needs { std.sys.Fs, std.sys.Net, std.tasks.Tasks } fails { BenchError } {
+    repeated_cpu_ms(pid, port, 160, "GET", "/ledger?shown=2000", [], [])?
+}
+
+pub fn fetch_stock_holds(port: u16) -> str needs { std.sys.Net } fails { BenchError } {
+    let hs: Vec<Header> = [Header { name: "cookie", value: "name=ada" }]
+    let reply = first_req(port, "GET", "/stock", hs, [], "identity")?
+    extract_holds(reply.body.view_of())?
+}
+
+pub fn scene_same_parts(pid: u32, port: u16) -> f64 needs { std.sys.Fs, std.sys.Net, std.tasks.Tasks } fails { BenchError } {
+    let holds = fetch_stock_holds(port)?
+    let hs: Vec<Header> = [
+        Header { name: "cookie", value: "name=ada" },
+        Header { name: "surface-holds", value: holds },
+    ]
+    repeated_cpu_ms(pid, port, 6000, "GET", "/stock?_format=patch", hs, [])?
+}
+
+pub fn scene_one_part(pid: u32, port: u16) -> f64 needs { std.sys.Fs, std.sys.Net, std.tasks.Tasks } fails { BenchError } {
+    let holds = replace_goods_hold(fetch_stock_holds(port)?)
+    let hs: Vec<Header> = [
+        Header { name: "cookie", value: "name=ada" },
+        Header { name: "surface-holds", value: holds },
+    ]
+    repeated_cpu_ms(pid, port, 4000, "GET", "/stock?_format=patch", hs, [])?
+}
+
+pub fn scene_idle_mb(pid: u32) -> f64 needs { std.sys.Fs, std.tasks.Tasks } fails { BenchError } {
+    let _ = std.tasks.sleep(std.time.millis(200)) catch { _ => () }
+    pid_rss_mb(pid)?
+}
+
+pub fn scene_visitors_kb(pid: u32, port: u16) -> f64 needs { std.sys.Fs, std.sys.Net, std.tasks.Tasks } fails { BenchError } {
+    let payload: Vec<u8> = std.bytes.of_str("item=stair.brass.table&many=1")
+    let _ = first_req(port, "POST", "/shop/bag?_format=patch", [], payload.view_of(), "br")?
+    let before = pid_rss_mb(pid)?
+    let _ = repeated_cpu_ms(pid, port, 4000, "POST", "/shop/bag?_format=patch", [], payload)?
+    let after = pid_rss_mb(pid)?
+    let delta = if after > before { after - before } else { 0.0 }
+    1000.0 * delta / 4000.0
+}
+
+pub fn scene_left_open_kb(pid: u32, port: u16) -> f64 needs { std.sys.Fs, std.sys.Net, std.tasks.Tasks } fails { BenchError } {
+    let holds = encode_commas(fetch_stock_holds(port)?)
+    let before = pid_rss_mb(pid)?
+    let open_count: u64 = 400
+    let lines = Vec.new_linear<Line>()
+    defer close_lines(move lines)
+    for n in 0..open_count {
+        let line = Line.connect(port, "gzip", "same-origin")?
+        errdefer Line.close(move line)
+        let hs: Vec<Header> = [Header { name: "cookie", value: "name=p$n" }]
+        let (st, _) = line.ask("GET", "/surface/live?of=%2Fstock&holds=$holds", hs, [])?
+        if st != 200 {
+            fail BenchError { message: "/surface/live answered HTTP $st" }
+        }
+        lines.push_linear(move line)
+    }
+    let _ = std.tasks.sleep(std.time.millis(500)) catch { _ => () }
+    let after = pid_rss_mb(pid)?
+    let delta = if after > before { after - before } else { 0.0 }
+    1000.0 * delta / open_count.to_f64()
+}
+
+pub fn scene_pointers_ms(pid: u32, port: u16) -> f64 needs { std.sys.Fs, std.sys.Net, std.tasks.Tasks } fails { BenchError } {
+    let people: u64 = 24
+    let guests: Vec<str> = []
+    for _i in 0..people {
+        let reply = first_req(port, "GET", "/supper", [], [], "br")?
+        guests.push(extract_set_cookie(reply.head)?)
+    }
+    let streams = Vec.new_linear<Line>()
+    defer close_lines(move streams)
+    for i in 0..people {
+        let line = Line.connect(port, "gzip", "same-origin")?
+        errdefer Line.close(move line)
+        let hs: Vec<Header> = [Header { name: "cookie", value: guests[i].clone() }]
+        let (st, _) = line.ask("GET", "/supper/live", hs, [])?
+        if st != 200 {
+            fail BenchError { message: "/supper/live answered HTTP $st" }
+        }
+        streams.push_linear(move line)
+    }
+    let _ = std.tasks.sleep(std.time.millis(200)) catch { _ => () }
+    let before = pid_cpu_seconds(pid)?
+    let moves: u64 = 4000
+    let mover = Line.connect(port, "br", "same-origin")?
+    defer Line.close(move mover)
+    for n in 0..moves {
+        let table = n % 6
+        let x = n % 100
+        let payload = std.bytes.of_str("table=$table&x=$x&y=50")
+        let hs: Vec<Header> = [Header { name: "cookie", value: guests[n % people].clone() }]
+        let _ = mover.read("POST", "/supper/at", hs, payload.view_of())?
+    }
+    let _ = std.tasks.sleep(std.time.millis(100)) catch { _ => () }
+    let after = pid_cpu_seconds(pid)?
+    let delta = if after > before { after - before } else { 0.0 }
+    100.0 * 1000.0 * delta / (moves * (people - 1)).to_f64()
+}
+
+pub fn measure_throughput(
+    pid: u32,
+    port: u16,
+    path: str,
+    encoding: str,
+    workers: u64,
+    duration_ms: u64,
+) -> ThroughputRow needs { std.sys.Fs, std.sys.Net, std.tasks.Tasks } fails { BenchError } {
+    let deadline_ns = std.perf.now_ns() + duration_ms * 1_000_000
+    let before_cpu = pid_cpu_seconds(pid)?
+    let all_times = std.sync.Shared.new_mutex<Vec<f64>>([])
+    defer std.sync.Shared.release_mutex(move all_times)
+    let body_sz = std.sync.Shared.new_atomic<u64>(0)
+    defer std.sync.Shared.release_atomic(move body_sz)
+    let failed = std.sync.Shared.new_mutex<Option<str>>(.None)
+    defer std.sync.Shared.release_mutex(move failed)
+
+    scope {
+        let handles = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        for _w in 0..workers {
+            let t = fork {
+                let times_s = all_times.share()
+                defer std.sync.Shared.release_mutex(move times_s)
+                let bsz_s = body_sz.share()
+                defer std.sync.Shared.release_atomic(move bsz_s)
+                let fail_s = failed.share()
+                defer std.sync.Shared.release_mutex(move fail_s)
+                let local: Vec<f64> = []
+                let last_len: u64 = 0
+                let res = try {
+                    let line = Line.connect(port, encoding, "same-origin")?
+                    defer Line.close(move line)
+                    while std.perf.now_ns() < deadline_ns {
+                        let t0 = std.perf.now_ns()
+                        let r = line.read("GET", path, [], [])?
+                        let t1 = std.perf.now_ns()
+                        last_len = r.body.len()
+                        local.push((t1 - t0).to_f64() / 1_000_000.0)
+                    }
+                    ()
+                } catch {
+                    BenchError { message } => {
+                        std.sync.Shared.with_mutex(fail_s, { mut slot =>
+                            if slot is .None {
+                                slot = .Some(message.clone())
+                            }
+                        })
+                    }
+                }
+                let _ = res
+                if last_len > 0 {
+                    std.sync.Shared.with(bsz_s, { a => a.store(last_len, .Relaxed) })
+                }
+                std.sync.Shared.with_mutex(times_s, { mut dst =>
+                    for v in local {
+                        dst.push(v)
+                    }
+                })
+            }
+            handles.push_linear(move t)
+        }
+        handles.drain_with { move t => std.tasks.Task.join_ok(move t) }
+    }
+    let err = std.sync.Shared.with_mutex(failed, { slot => slot.clone() })
+    if err is .Some(msg) {
+        fail BenchError { message: msg }
+    }
+    let after_cpu = pid_cpu_seconds(pid)?
+    let mem = pid_memory(pid)?
+    let times = std.sync.Shared.with_mutex(all_times, { v => v.clone() })
+    times.sort_by { a, b =>
+        if a < b { .Less } else if a > b { .Greater } else { .Equal }
+    }
+    let n = times.len()
+    let secs = duration_ms.to_f64() / 1000.0
+    let delta_cpu = if after_cpu > before_cpu { after_cpu - before_cpu } else { 0.0 }
+    let cpu_per = if n > 0 { 1000.0 * delta_cpu / n.to_f64() } else { 0.0 }
+    let final_bsz = std.sync.Shared.with(body_sz, { a => a.load(.Relaxed) })
+    ThroughputRow {
+        path: path.clone(),
+        encoding: if encoding.is_empty() { "plain" } else { encoding.clone() },
+        rps: n.to_f64() / secs,
+        p50_ms: percentile(times, 0.50),
+        p95_ms: percentile(times, 0.95),
+        p99_ms: percentile(times, 0.99),
+        cpu_ms: cpu_per,
+        body_kb: final_bsz.to_f64() / 1000.0,
+        rss_mb: mem.rss_kb.to_f64() / 1000.0,
+        hwm_mb: mem.hwm_kb.to_f64() / 1000.0,
+    }
+}
+
+pub fn percentile(sorted: Vec<f64>, share: f64) -> f64 {
+    if sorted.is_empty() {
+        return 0.0
+    }
+    let raw = (sorted.len().to_f64() * share).to_u64()
+    let idx = if raw >= sorted.len() { sorted.len() - 1 } else { raw }
+    sorted[idx]
+}
+
+pub fn format_f64(v: f64, places: u64) -> str {
+    let neg = v < 0.0
+    let abs = if neg { 0.0 - v } else { v }
+    let scale: f64 = match places {
+        0 => 1.0
+        1 => 10.0
+        2 => 100.0
+        _ => 1000.0
+    }
+    let rounded = (abs * scale + 0.5).to_u64()
+    let div: u64 = match places {
+        0 => 1
+        1 => 10
+        2 => 100
+        _ => 1000
+    }
+    let whole = rounded / div
+    let frac = rounded % div
+    let sign = if neg { "-" } else { "" }
+    if places == 0 {
+        return "$sign$whole"
+    }
+    let out = "$sign$whole."
+    if places == 2 && frac < 10 {
+        out.push("0")
+    } else if places >= 3 {
+        if frac < 10 {
+            out.push("00")
+        } else if frac < 100 {
+            out.push("0")
+        }
+    }
+    std.text.push_u64(mut out, frac)
+    out
+}
+
+pub fn places_for_kind(kind: str) -> u64 {
+    if kind == "processor" { 3 }
+    else if kind == "time" { 0 }
+    else { 1 }
+}
+
+pub fn render_comparison_markdown(now: BenchReport, before: Option<BenchReport>) -> str {
+    let out = ""
+    if before is .Some(prev) {
+        out.push("| Metric | ")
+        out.push(now.mode)
+        out.push(" | ")
+        out.push(prev.mode)
+        out.push(" | Delta |\n| --- | ---: | ---: | ---: |\n")
+        for m in now.cost {
+            let places = places_for_kind(m.kind)
+            let cur_s = "${format_f64(m.value, places)} ${m.unit}"
+            let prev_val = find_metric(prev.cost, m.name)
+            if prev_val is .Some(pv) {
+                let prev_s = "${format_f64(pv, places)} ${m.unit}"
+                let pct = if pv > 0.0 { 100.0 * (m.value / pv - 1.0) } else { 0.0 }
+                let sign = if pct >= 0.0 { "+" } else { "" }
+                out.push("| ${m.name} | $cur_s | $prev_s | $sign${format_f64(pct, 1)}% |\n")
+            } else {
+                out.push("| ${m.name} | $cur_s | — | new |\n")
+            }
+        }
+    } else {
+        out.push("| Metric | ${now.mode} |\n| --- | ---: |\n")
+        for m in now.cost {
+            let places = places_for_kind(m.kind)
+            out.push("| ${m.name} | ${format_f64(m.value, places)} ${m.unit} |\n")
+        }
+    }
+    if !now.throughput.is_empty() {
+        out.push("\n| Endpoint | Enc | Req/s | p50 ms | p95 ms | p99 ms | CPU ms/req | Body kB | Peak RSS MB |\n")
+        out.push("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n")
+        for r in now.throughput {
+            out.push("| ${r.path} | ${r.encoding} | ${format_f64(r.rps, 0)} | ${format_f64(r.p50_ms, 2)} | ${format_f64(r.p95_ms, 2)} | ${format_f64(r.p99_ms, 2)} | ${format_f64(r.cpu_ms, 3)} | ${format_f64(r.body_kb, 1)} | ${format_f64(r.hwm_mb, 1)} |\n")
+        }
+    }
+    out
+}
+
+priv fn find_metric(list: Vec<Metric>, name: str) -> Option<f64> {
+    for m in list {
+        if m.name == name {
+            return .Some(m.value)
+        }
+    }
+    .None
+}

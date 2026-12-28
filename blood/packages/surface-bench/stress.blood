@@ -1,0 +1,244 @@
+namespace surface.bench
+
+pub fn run_upload_1gb_test(
+    label: str,
+    exe: str,
+    cwd: str,
+    build_dir: str,
+    store_dir: str,
+) -> str needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.tasks.Tasks } fails { BenchError } {
+    let srv = start_server(exe, cwd, build_dir, store_dir)?
+    defer stop_server(move srv)
+    let before_rss = pid_rss_mb(srv.pid)?
+    let t0 = std.perf.now_ns()
+
+    let start_part = "--x\r\ncontent-disposition: form-data; name=\"files\"; filename=\"huge.pdf\"\r\ncontent-type: application/pdf\r\n\r\n%PDF-1.4\n"
+    let end_part = "\r\n--x--\r\n"
+    let payload_size: u64 = 1_000_000_000
+    let total_len: u64 = start_part.len() + payload_size + end_part.len()
+
+    let addr = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr { addr: 0x7f00_0001 }, port: srv.port }
+    let fd = std.sys.Net.connect(addr, .None) catch {
+        e => fail BenchError { message: "connect upload1gb: $e" }
+    }
+    defer std.sys.Net.close_quiet(move fd)
+
+    let req_head = "POST /jobs/j1/files?_format=patch HTTP/1.1\r\nhost: 127.0.0.1:${srv.port}\r\nsec-fetch-site: same-origin\r\nconnection: close\r\ncontent-type: multipart/form-data; boundary=x\r\ncontent-length: $total_len\r\n\r\n$start_part"
+    let _ = try std.sys.Net.send(fd, std.bytes.of_str(req_head).view_of())
+
+    let chunk = Vec.filled<u8>(65_536, 'x')
+    let sent: u64 = 0
+    while sent < payload_size {
+        let ok = try std.sys.Net.send(fd, chunk.view_of())
+        if ok is .Err(_) { break }
+        sent += 65_536
+        if sent >= 20_000_000 { break }
+    }
+    let rx = std.bytes.Bytes.with_capacity(512)
+    let _ = try std.sys.Net.recv(fd, mut rx)
+    let elapsed_ms = (std.perf.now_ns() - t0).to_f64() / 1_000_000.0
+    let mem = pid_memory(srv.pid)?
+    let resp_text = rx.to_str() ?? ""
+    let first_line = resp_text.split("\r\n")[0]
+    let sent_mb = sent.to_f64() / 1_000_000.0
+    let hwm_mb = mem.hwm_kb.to_f64() / 1000.0
+    let rss_mb = mem.rss_kb.to_f64() / 1000.0
+    "| $label | $first_line | ${format_f64(sent_mb, 2)} MB | ${format_f64(elapsed_ms, 1)} ms | ${format_f64(before_rss, 1)} MB | ${format_f64(rss_mb, 1)} MB | ${format_f64(hwm_mb, 1)} MB |\n"
+}
+
+pub fn run_upload_40x48mb_test(
+    label: str,
+    exe: str,
+    cwd: str,
+    build_dir: str,
+    store_dir: str,
+) -> str needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.tasks.Tasks } fails { BenchError } {
+    let srv = start_server(exe, cwd, build_dir, store_dir)?
+    defer stop_server(move srv)
+    let before_rss = pid_rss_mb(srv.pid)?
+    let start_part = "--x\r\ncontent-disposition: form-data; name=\"files\"; filename=\"doc.pdf\"\r\ncontent-type: application/pdf\r\n\r\n%PDF-1.4\n"
+    let end_part = "\r\n--x--\r\n"
+    let body_size: u64 = 4_800_000
+    let full = std.bytes.Bytes.with_capacity(start_part.len() + body_size + end_part.len())
+    full.push_str(start_part)
+    let block = Vec.filled<u8>(60_000, 'a')
+    for _i in 0..80u64 {
+        full.push_bytes(block.view_of())
+    }
+    full.push_str(end_part)
+    let shared_body = std.sync.Shared.new_mutex<Vec<u8>>(std.bytes.Bytes.into_vec(move full))
+    defer std.sync.Shared.release_mutex(move shared_body)
+    let ok_count = std.sync.Shared.new_atomic<u64>(0)
+    defer std.sync.Shared.release_atomic(move ok_count)
+
+    let t0 = std.perf.now_ns()
+    let port = srv.port
+    scope {
+        let tasks = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        for _w in 0..40u64 {
+            let t = fork {
+                let b = shared_body.share()
+                defer std.sync.Shared.release_mutex(move b)
+                let cnt = ok_count.share()
+                defer std.sync.Shared.release_atomic(move cnt)
+                let payload = std.sync.Shared.with_mutex(b, { v => v.clone() })
+                let hs: Vec<Header> = [
+                    Header { name: "content-type", value: "multipart/form-data; boundary=x" },
+                    Header { name: "connection", value: "close" },
+                ]
+                let res = try first_req(port, "POST", "/jobs/j1/files?_format=patch", hs, payload.view_of(), "")
+                if res is .Ok(r) && r.status >= 200 && r.status < 300 {
+                    std.sync.Shared.with(cnt, { a => let _ = a.fetch_add(1, .Relaxed) })
+                }
+            }
+            tasks.push_linear(move t)
+        }
+        tasks.drain_with { move t => std.tasks.Task.join_ok(move t) }
+    }
+    let elapsed_ms = (std.perf.now_ns() - t0).to_f64() / 1_000_000.0
+    let passed = std.sync.Shared.with(ok_count, { a => a.load(.Relaxed) })
+    let mem = pid_memory(srv.pid)?
+    let hwm_mb = mem.hwm_kb.to_f64() / 1000.0
+    let rss_mb = mem.rss_kb.to_f64() / 1000.0
+    "| $label | $passed/40 | ${format_f64(elapsed_ms, 0)} ms | ${format_f64(before_rss, 1)} MB | ${format_f64(rss_mb, 1)} MB | ${format_f64(hwm_mb, 1)} MB |\n"
+}
+
+pub fn run_k8s_drain_test(
+    label: str,
+    exe: str,
+    cwd: str,
+    build_dir: str,
+    store_dir: str,
+) -> str needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.tasks.Tasks } fails { BenchError } {
+    std.sys.Fs.make_dir_all(cwd) catch { e => fail BenchError { message: "mkdir: $e" } }
+    let env: Vec<str> = [
+        "PATH=/usr/local/bin:/usr/bin:/bin",
+        "SURFACE_BUILD=$build_dir",
+        "SURFACE_STORE=$store_dir",
+        "SURFACE_TEST=1",
+        "SURFACE_CLOSE_MS=800",
+        "SURFACE_DRAIN_MS=3000",
+        "PORT=0",
+        "OPEN=0",
+    ]
+    let cmd = std.sys.Command {
+        program: exe.clone(),
+        args: ["serve"],
+        cwd: cwd.clone(),
+        env: .Some(move env),
+        stdout: .Capture,
+        stderr: .Capture,
+        timeout_ns: 0,
+    }
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped()) catch {
+        e => fail BenchError { message: "spawn drain: $e" }
+    }
+    defer std.sys.IoChild.abort(move child)
+    let pid = child.pid()
+    let log = std.bytes.Bytes.with_capacity(512)
+    let deadline = std.perf.now_ns() + 10_000_000_000
+    let port: u16 = 0
+    while port == 0 && std.perf.now_ns() < deadline {
+        let _ = child.read_stdout_within(mut log, 50_000_000) catch { _ => 0 }
+        let _ = child.read_stderr_within(mut log, 50_000_000) catch { _ => 0 }
+        port = find_port_in_log(log.to_str() ?? "")
+    }
+    if port == 0 {
+        fail BenchError { message: "drain test failed to start $exe" }
+    }
+
+    let r_alive_pre = first_req(port, "GET", "/healthz/alive", [], [], "")?
+    let r_ready_pre = first_req(port, "GET", "/healthz/ready", [], [], "")?
+
+    // Send SIGTERM via /bin/kill -TERM <pid>
+    let kcmd = std.sys.Command {
+        program: "/bin/kill",
+        args: ["-TERM", "$pid"],
+        cwd: "/tmp",
+        env: .None,
+        stdout: .Capture,
+        stderr: .Capture,
+        timeout_ns: 5_000_000_000,
+    }
+    let _: Option<std.sys.Output> = try std.sys.Process.run(kcmd)
+    let _ = std.tasks.sleep(std.time.millis(120)) catch { _ => () }
+
+    let alive_drain = try first_req(port, "GET", "/healthz/alive", [], [], "")
+    let ready_drain_status: u16 = {
+        let line = Line.connect(port, "", "same-origin")?
+        defer Line.close(move line)
+        let (st, _) = line.ask("GET", "/healthz/ready", [], [])?
+        st
+    }
+    let page_drain = try first_req(port, "GET", "/jobs/j1", [], [], "")
+    let has_conn_close = match page_drain {
+        .Ok(r) => ascii_contains_ci(r.head, "connection: close")
+        .Err(_) => false
+    }
+    let alive_during: u16 = match alive_drain {
+        .Ok(r) => r.status
+        .Err(_) => 0
+    }
+
+    // Wait up to 4s for clean exit after SURFACE_CLOSE_MS=800ms
+    let exit_str = "timeout"
+    let wait_dl = std.perf.now_ns() + 4_000_000_000
+    while std.perf.now_ns() < wait_dl {
+        let w = child.try_wait() catch { _ => .None }
+        if w is .Some(st) {
+            exit_str = "$st"
+            break
+        }
+        let _ = std.tasks.sleep(std.time.millis(40)) catch { _ => break }
+    }
+
+    "| $label | ${r_alive_pre.status}/${r_ready_pre.status} | $alive_during/$ready_drain_status | $has_conn_close | $exit_str |\n"
+}
+
+pub fn run_compression_matrix(
+    label: str,
+    exe: str,
+    cwd: str,
+    build_dir: str,
+    store_dir: str,
+    with_zstd: bool,
+) -> str needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.tasks.Tasks } fails { BenchError } {
+    let srv = start_server(exe, cwd, build_dir, store_dir)?
+    defer stop_server(move srv)
+    let encs: Vec<str> = if with_zstd { ["", "gzip", "zstd", "br"] } else { ["", "gzip", "br"] }
+    let out = ""
+    for enc in encs {
+        let row = measure_throughput(srv.pid, srv.port, "/jobs/j1", enc, 16, 1200)?
+        out.push("| $label | ${row.encoding} | ${format_f64(row.rps, 0)} | ${format_f64(row.p50_ms, 2)} ms | ${format_f64(row.cpu_ms, 3)} ms | ${format_f64(row.body_kb, 2)} kB |\n")
+    }
+    out
+}
+
+priv fn find_port_in_log(text: str) -> u16 {
+    let idx = text.find("http://127.0.0.1:") catch { _ => return 0 }
+    let start = idx + 17
+    let bytes: [u8] = text
+    let i = start
+    while i < bytes.len() && bytes[i] >= '0' && bytes[i] <= '9' { i += 1 }
+    if i == start { return 0 }
+    let sl: view str = text[start..i]
+    let p = std.num.parse_u64(sl) ?? 0
+    if p > 0 && p <= 65535 { p.to_u16() } else { 0 }
+}
+
+priv fn ascii_contains_ci(hay: str, needle_lower: str) -> bool {
+    let hb: [u8] = hay
+    let nb: [u8] = needle_lower
+    if nb.len() == 0 || nb.len() > hb.len() { return false }
+    let lim = hb.len() - nb.len() + 1
+    for i in 0..lim {
+        let ok = true
+        for j in 0..nb.len() {
+            let c = hb[i + j]
+            let lc = if c >= 'A' && c <= 'Z' { c + 32 } else { c }
+            if lc != nb[j] { ok = false; break }
+        }
+        if ok { return true }
+    }
+    false
+}

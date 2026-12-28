@@ -1,0 +1,121 @@
+namespace surface.cli
+
+priv const STARTER_PACKAGE: str = """
+Package {
+    name: "__NAME__"
+    entry: "__NAME__.main"
+    src: "."
+    deps: [
+        Dep { name: "surface", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio], allow_ffi: true }
+        Dep { name: "surface.view", caps: [.Fs] }
+        Dep { name: "surface.http", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio], allow_ffi: true }
+        Dep { name: "surface.brotli", allow_ffi: true }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+}
+"""
+
+priv const STARTER_VIEW: str = """
+<main id="home" class="page">
+  <h1>{title}</h1>
+  <p>{greeting}</p>
+</main>
+"""
+
+priv const STARTER_CSS: str = """
+.page { max-width: 48rem; margin: 2rem auto; padding: 1.5rem; }
+"""
+
+priv fn cmd_new(name: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    if name.is_empty() {
+        std.sys.Stdio.eprintln("usage: surface-cli new <app-name>")
+        return 1
+    }
+    let res = try {
+        let views_dir = std.path.join(name, "views")
+        std.sys.Fs.make_dir_all(views_dir)?
+        std.sys.write_text(std.path.join(name, "package.blood"), STARTER_PACKAGE.replace("__NAME__", name))?
+        std.sys.write_text(std.path.join(views_dir, "home.view.html"), STARTER_VIEW)?
+        std.sys.write_text(std.path.join(views_dir, "home.css"), STARTER_CSS)?
+        std.sys.Stdio.eprintln("created Surface Blood app in $name/")
+        0u8
+    } catch {
+        std.sys.IoError { .. } => { std.sys.Stdio.eprintln("failed to create $name"); 1u8 }
+    }
+    res
+}
+
+priv fn cmd_check(root: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let dir = if root.is_empty() { "." } else { root }
+    let entries = std.sys.Fs.list(dir) catch {
+        _ => { std.sys.Stdio.eprintln("cannot read directory: $dir"); return 1 }
+    }
+    let checked: u64 = 0
+    for e in entries {
+        if e.name.ends_with(".view.html") {
+            let full = std.path.join(dir, e.name)
+            let src = std.sys.Fs.read_text(full) catch { _ => continue }
+            let _ = surface.view.compile_view(e.name, full, src, [], false) catch {
+                f => {
+                    std.sys.Stdio.eprintln(f.format())
+                    return 1
+                }
+            }
+            checked += 1
+        }
+    }
+    std.sys.Stdio.eprintln("ok: checked $checked view(s) in $dir")
+    0u8
+}
+
+priv fn cmd_sizes(dir: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let root = if dir.is_empty() { "crates/surface/runtime" } else { dir }
+    let entries = std.sys.Fs.list(root) catch {
+        _ => { std.sys.Stdio.eprintln("cannot read $root"); return 1 }
+    }
+    for e in entries {
+        let full = std.path.join(root, e.name)
+        let meta = std.sys.Fs.stat(full) catch { _ => continue }
+        if meta.kind is .File {
+            std.sys.Stdio.eprintln("${e.name}: ${meta.len} bytes")
+        }
+    }
+    0u8
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, surface.brotli.BrotliEnc, surface.brotli.Live } {
+        let args = std.os.args()
+        let cmd = if args.len() > 0 { args[0].clone() } else { "help" }
+        let arg1 = if args.len() > 1 { args[1].clone() } else { "" }
+        let arg2 = if args.len() > 2 { args[2].clone() } else { "" }
+        let arg3 = if args.len() > 3 { args[3].clone() } else { "" }
+        if cmd == "new" {
+            return cmd_new(arg1)
+        }
+        if cmd == "check" {
+            return cmd_check(arg1)
+        }
+        if cmd == "sizes" {
+            return cmd_sizes(arg1)
+        }
+        if cmd == "watch" {
+            let target = if arg1.is_empty() { "." } else { arg1 }
+            let n = surface.watch_dir_count(target)
+            std.sys.Stdio.eprintln("attached inotify/FSEvents watch on $target: $n director(ies)")
+            return 0
+        }
+        if cmd == "stamp" {
+            return cmd_stamp(arg1 == "--dry-run")
+        }
+        if cmd == "draw-brand" {
+            return cmd_draw_brand(arg1)
+        }
+        if cmd == "cut-font" {
+            return cmd_cut_font(arg1, arg2, arg3)
+        }
+        std.sys.Stdio.eprintln("surface-cli (Blood): new <name> | check [dir] | sizes [dir] | watch [dir] | stamp [--dry-run] | draw-brand [dir] | cut-font <font> <name> <dir>")
+        0u8
+    }
+}

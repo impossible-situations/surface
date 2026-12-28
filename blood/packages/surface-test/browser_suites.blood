@@ -1,0 +1,119 @@
+namespace surface.test
+
+pub fn suite_browser_and_layout(bin_dir: str) needs {
+    std.sys.Process,
+    std.sys.Fs,
+    std.sys.Env,
+    std.sys.Net,
+    std.sys.Poll,
+    std.sys.Clock,
+    std.sys.Random,
+    std.sys.TlsRoots,
+    http.HostLookup,
+    std.tasks.Tasks,
+} fails { TestError } {
+    let site = spawn_app(std.path.join(bin_dir, "site"), "/tmp/st-br-site-b", "/tmp/st-br-site-s", 0, 1)?
+    defer stop_app(move site)
+    let wb = spawn_app(std.path.join(bin_dir, "workbench"), "/tmp/st-br-wb-b", "/tmp/st-br-wb-s", 0, 1)?
+    defer stop_app(move wb)
+    let sf = spawn_app(std.path.join(bin_dir, "storefront"), "/tmp/st-br-sf-b", "/tmp/st-br-sf-s", 0, 1)?
+    defer stop_app(move sf)
+    let ws = spawn_app(std.path.join(bin_dir, "workshop"), "/tmp/st-br-ws-b", "/tmp/st-br-ws-s", 0, 1)?
+    defer stop_app(move ws)
+    let st = spawn_app(std.path.join(bin_dir, "seating"), "/tmp/st-br-st-b", "/tmp/st-br-st-s", 0, 1)?
+    defer stop_app(move st)
+
+    let chrome = surface.cdp.Chrome.launch() catch {
+        e => fail TestError { message: "Chrome.launch failed: ${e.message}" }
+    }
+    defer surface.cdp.Chrome.close(move chrome)
+
+    let site_paths: [str; 7] = ["/", "/framework", "/kit", "/measures", "/start", "/shop", "/supper"]
+    let wb_paths: [str; 7] = ["/services", "/findings", "/parts", "/client", "/ship", "/rollout", "/theme"]
+
+    // 1. Desktop (1280x800) render, non-empty H1, zero horizontal overflow, zero console/JS errors
+    chrome.set_viewport(1280, 800, false) catch {
+        e => fail TestError { message: "set_viewport desktop: ${e.message}" }
+    }
+    chrome.clear_errors()
+    for p in site_paths {
+        let url = "http://127.0.0.1:${site.port}$p"
+        chrome.navigate(url) catch { e => fail TestError { message: "navigate $url: ${e.message}" } }
+        let h1 = chrome.eval_str("(document.querySelector('h1') || {textContent:''}).textContent.trim()") catch { _ => "" }
+        expect(!h1.is_empty(), "desktop site $p missing <h1>")?
+        let no_overflow = chrome.eval_bool("document.documentElement.scrollWidth <= window.innerWidth") catch { _ => false }
+        expect(no_overflow, "desktop horizontal overflow on site $p")?
+    }
+    for p in wb_paths {
+        let url = "http://127.0.0.1:${wb.port}$p"
+        chrome.navigate(url) catch { e => fail TestError { message: "navigate $url: ${e.message}" } }
+        let h1 = chrome.eval_str("(document.querySelector('h1') || {textContent:''}).textContent.trim()") catch { _ => "" }
+        expect(!h1.is_empty(), "desktop workbench $p missing <h1>")?
+        let no_overflow = chrome.eval_bool("document.documentElement.scrollWidth <= window.innerWidth") catch { _ => false }
+        expect(no_overflow, "desktop horizontal overflow on workbench $p")?
+    }
+
+    // 2. Standalone examples DOM verification in real Chrome
+    let ex_urls: [(str, str); 3] = [
+        ("http://127.0.0.1:${sf.port}/shop/canal", "Canal"),
+        ("http://127.0.0.1:${ws.port}/jobs/j1", "Conservation Record"),
+        ("http://127.0.0.1:${st.port}/supper", "Supper"),
+    ]
+    for ex in ex_urls {
+        chrome.navigate(ex.0) catch { e => fail TestError { message: "navigate ${ex.0}: ${e.message}" } }
+        let txt = chrome.eval_str("document.body.innerText") catch { _ => "" }
+        expect(txt.contains(ex.1), "example ${ex.0} missing expected text '${ex.1}'")?
+    }
+
+    // 3. Mobile (390x844) layout overflow checks on site + workbench
+    chrome.set_viewport(390, 844, true) catch {
+        e => fail TestError { message: "set_viewport mobile: ${e.message}" }
+    }
+    for p in site_paths {
+        let url = "http://127.0.0.1:${site.port}$p"
+        chrome.navigate(url) catch { e => fail TestError { message: "mobile navigate $url: ${e.message}" } }
+        let no_overflow = chrome.eval_bool("document.documentElement.scrollWidth <= window.innerWidth") catch { _ => false }
+        expect(no_overflow, "mobile horizontal overflow on site $p")?
+    }
+    for p in wb_paths {
+        let url = "http://127.0.0.1:${wb.port}$p"
+        chrome.navigate(url) catch { e => fail TestError { message: "mobile navigate $url: ${e.message}" } }
+        let no_overflow = chrome.eval_bool("document.documentElement.scrollWidth <= window.innerWidth") catch { _ => false }
+        expect(no_overflow, "mobile horizontal overflow on workbench $p")?
+    }
+    if chrome.errors.len() > 0 {
+        let joined = ""
+        for e in chrome.errors {
+            joined.push(" | $e")
+        }
+        expect(false, "browser recorded ${chrome.errors.len()} JS/console error(s)$joined")?
+    }
+
+    // 4. Leak check: warm up bfcache, then 20 repeated navigations + double Oilpan GC verifying bounded DOM nodes & JS heap
+    chrome.set_viewport(1280, 800, false) catch { _ => () }
+    for _w in 0..2u64 {
+        chrome.navigate("http://127.0.0.1:${site.port}/shop") catch { _ => () }
+        chrome.navigate("http://127.0.0.1:${site.port}/measures") catch { _ => () }
+    }
+    chrome.navigate("http://127.0.0.1:${site.port}/") catch { _ => () }
+    chrome.collect_garbage() catch { _ => () }
+    chrome.collect_garbage() catch { _ => () }
+    let base_dom = chrome.eval_f64("document.querySelectorAll('*').length") catch { _ => 0.0 }
+    let base_nodes = chrome.perf_metric("Nodes") catch { _ => 0.0 }
+    let base_heap = chrome.perf_metric("JSHeapUsedSize") catch { _ => 0.0 }
+    for i in 0..20u64 {
+        let target = if i % 2 == 0 { "/shop" } else { "/measures" }
+        chrome.navigate("http://127.0.0.1:${site.port}$target") catch {
+            e => fail TestError { message: "leak nav $i: ${e.message}" }
+        }
+    }
+    chrome.navigate("http://127.0.0.1:${site.port}/") catch { _ => () }
+    chrome.collect_garbage() catch { _ => () }
+    chrome.collect_garbage() catch { _ => () }
+    let end_dom = chrome.eval_f64("document.querySelectorAll('*').length") catch { _ => 0.0 }
+    let end_nodes = chrome.perf_metric("Nodes") catch { _ => 0.0 }
+    let end_heap = chrome.perf_metric("JSHeapUsedSize") catch { _ => 0.0 }
+    expect(end_dom == base_dom, "live DOM count mismatch: base=$base_dom end=$end_dom")?
+    expect(end_nodes <= base_nodes + 300.0, "CDP DOM node leak: base=$base_nodes end=$end_nodes")?
+    expect(end_heap <= base_heap + 8_000_000.0, "JS heap leak: base=$base_heap end=$end_heap")?
+}

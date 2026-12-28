@@ -1,0 +1,378 @@
+namespace surface.test
+
+@derive(Eq, Show)
+pub struct TestError {
+    pub message: str
+}
+
+pub struct TestReply {
+    pub status: u16
+    pub headers: Vec<(str, str)>
+    pub body: str
+}
+
+pub fn TestReply.header(r: TestReply, name: str) -> Option<str> {
+    for kv in r.headers {
+        if kv.0.eq_ignore_ascii_case(name) {
+            return .Some(kv.1.clone())
+        }
+    }
+    .None
+}
+
+pub struct LiveApp {
+    priv child: std.sys.IoChild
+    pub pid: u32
+    pub port: u16
+}
+
+priv fn parse_port_from_log(text: str) -> u16 {
+    let idx = text.find("http://127.0.0.1:") catch { _ => return 0 }
+    let start = idx + 17
+    let bytes: [u8] = text
+    let i = start
+    while i < bytes.len() && bytes[i] >= '0' && bytes[i] <= '9' {
+        i += 1
+    }
+    if i == start { return 0 }
+    let slice: view str = text[start..i]
+    let p = std.num.parse_u64(slice) ?? 0
+    if p > 0 && p <= 65535 { p.to_u16() } else { 0 }
+}
+
+pub fn build_app(exe: str, build_dir: str, store_dir: str) needs { std.sys.Process, std.sys.Fs } fails { TestError } {
+    std.sys.Fs.make_dir_all(build_dir) catch {
+        e => fail TestError { message: "mkdir $build_dir: $e" }
+    }
+    let env: Vec<str> = [
+        "PATH=/usr/local/bin:/usr/bin:/bin",
+        "SURFACE_BUILD=$build_dir",
+        "SURFACE_STORE=$store_dir",
+        "SURFACE_TEST=1",
+        "PORT=0",
+    ]
+    let cmd = std.sys.Command {
+        program: exe.clone(),
+        args: ["build"],
+        cwd: "/tmp",
+        env: .Some(move env),
+        stdout: .Capture,
+        stderr: .Capture,
+        timeout_ns: 30_000_000_000,
+    }
+    let _ = std.sys.Process.run(cmd) catch {
+        std.sys.Nonzero { .. } => fail TestError { message: "$exe build failed" }
+        std.sys.IoError { .. } => fail TestError { message: "$exe build io error" }
+    }
+}
+
+pub fn spawn_app(exe: str, build_dir: str, store_dir: str, close_ms: u64, workers: u64) -> LiveApp needs { std.sys.Process, std.sys.Fs } fails { TestError } {
+    std.sys.Fs.make_dir_all(build_dir) catch {
+        e => fail TestError { message: "mkdir $build_dir: $e" }
+    }
+    let env: Vec<str> = [
+        "PATH=/usr/local/bin:/usr/bin:/bin",
+        "SURFACE_BUILD=$build_dir",
+        "SURFACE_STORE=$store_dir",
+        "SURFACE_TEST=1",
+        "SURFACE_CLOSE_MS=$close_ms",
+        "SURFACE_DRAIN_MS=3000",
+        "SURFACE_WORKERS=$workers",
+        "PORT=0",
+        "OPEN=0",
+    ]
+    let cmd = std.sys.Command {
+        program: exe.clone(),
+        args: ["serve"],
+        cwd: "/tmp",
+        env: .Some(move env),
+        stdout: .Capture,
+        stderr: .Capture,
+        timeout_ns: 0,
+    }
+    let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped()) catch {
+        e => fail TestError { message: "spawn $exe: $e" }
+    }
+    let pid = child.pid()
+    let log = std.bytes.Bytes.with_capacity(512)
+    let deadline = std.perf.now_ns() + 15_000_000_000
+    loop {
+        if std.perf.now_ns() > deadline {
+            let txt = log.to_str() ?? ""
+            std.sys.IoChild.abort(move child)
+            fail TestError { message: "timeout starting $exe: $txt" }
+        }
+        let n1 = child.read_stderr_within(mut log, 50_000_000) catch { _ => 0 }
+        let n2 = child.read_stdout_within(mut log, 20_000_000) catch { _ => 0 }
+        if n1 > 0 || n2 > 0 {
+            let port = parse_port_from_log(log.to_str() ?? "")
+            if port > 0 {
+                return LiveApp { child: move child, pid, port }
+            }
+        }
+        let ex = child.try_wait() catch { _ => .None }
+        if ex is .Some(st) {
+            let txt = log.to_str() ?? ""
+            std.sys.IoChild.abort(move child)
+            fail TestError { message: "$exe exited early ($st): $txt" }
+        }
+    }
+}
+
+pub fn stop_app(move app: LiveApp) needs { std.sys.Process } {
+    std.sys.IoChild.abort(move app.child)
+}
+
+priv fn write_all(fd: std.os.Fd, data: [u8]) needs { std.sys.Net } fails { TestError } {
+    std.sys.Net.send(fd, data) catch {
+        e => fail TestError { message: "socket send: $e" }
+    }
+}
+
+priv fn parse_raw_http(raw: [u8]) -> TestReply fails { TestError } {
+    let sep: u64 = 0
+    let found = false
+    let i: u64 = 0
+    while i + 3 < raw.len() {
+        if raw[i] == '\r' && raw[i + 1] == '\n' && raw[i + 2] == '\r' && raw[i + 3] == '\n' {
+            sep = i
+            found = true
+            break
+        }
+        i += 1
+    }
+    if !found {
+        fail TestError { message: "incomplete HTTP response (${raw.len()} bytes)" }
+    }
+    let head_txt = std.text.from_utf8_lossy(raw[0..sep])
+    let lines = head_txt.split("\r\n")
+    if lines.len() == 0 {
+        fail TestError { message: "empty status line" }
+    }
+    let parts = lines[0].split(" ")
+    if parts.len() < 2 {
+        fail TestError { message: "bad status line: ${lines[0]}" }
+    }
+    let status = (std.num.parse_u64(parts[1]) ?? 0).to_u16()
+    let hdrs: Vec<(str, str)> = []
+    for li in 1..lines.len() {
+        let ln = lines[li]
+        let col = ln.find(":") catch { _ => continue }
+        let k: view str = ln[0..col]
+        let v: view str = ln[(col + 1)..]
+        hdrs.push((k.to_owned().trim(), v.to_owned().trim()))
+    }
+    let body = std.text.from_utf8_lossy(raw[(sep + 4)..raw.len()])
+    TestReply { status, headers: move hdrs, body }
+}
+
+pub fn http_req(
+    port: u16,
+    method: str,
+    path: str,
+    extra_headers: Vec<(str, str)>,
+    body: str,
+) -> TestReply needs { std.sys.Net } fails { TestError } {
+    let addr = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr { addr: 0x7f00_0001 }, port }
+    let fd = std.sys.Net.connect(addr, .None) catch {
+        e => fail TestError { message: "connect :$port: $e" }
+    }
+    defer {
+        std.sys.Net.close_quiet(move fd)
+    }
+    let req = "$method $path HTTP/1.1\r\nHost: 127.0.0.1:$port\r\nConnection: close\r\n"
+    let has_cl = false
+    for kv in extra_headers {
+        if kv.0.eq_ignore_ascii_case("content-length") { has_cl = true }
+        req.push("${kv.0}: ${kv.1}\r\n")
+    }
+    if !has_cl && body.len() > 0 {
+        req.push("Content-Length: ${body.len()}\r\n")
+    }
+    req.push("\r\n")
+    req.push(body)
+    let req_bytes = std.bytes.of_str(req)
+    write_all(fd, req_bytes.view_of())?
+    let resp = std.bytes.Bytes.with_capacity(4096)
+    loop {
+        let n = std.sys.Net.recv(fd, mut resp) catch { _ => break }
+        if n == 0 { break }
+    }
+    parse_raw_http(resp.view_of())?
+}
+
+priv fn expect(cond: bool, msg: str) fails { TestError } {
+    if !cond {
+        fail TestError { message: msg.clone() }
+    }
+}
+
+pub fn suite_answers(bin_dir: str) needs { std.sys.Process, std.sys.Fs, std.sys.Net } fails { TestError } {
+    let site = spawn_app(std.path.join(bin_dir, "site"), "/tmp/st-ans-b", "/tmp/st-ans-s", 0, 1)?
+    defer stop_app(move site)
+    let r = http_req(site.port, "GET", "/", [], "")?
+    expect(r.status == 200, "GET / expected 200, got ${r.status}")?
+    expect(r.header("x-content-type-options") == .Some("nosniff"), "missing nosniff")?
+    expect(r.header("x-frame-options").is_some(), "missing x-frame-options")?
+    expect(r.header("referrer-policy").is_some(), "missing referrer-policy")?
+    expect(r.header("cross-origin-opener-policy").is_some(), "missing coop")?
+    let csp = r.header("content-security-policy") ?? ""
+    expect(csp.contains("require-trusted-types-for 'script'"), "CSP missing Trusted Types: $csp")?
+    let csrf_bad = http_req(site.port, "POST", "/shop/bag/add", [("Sec-Fetch-Site", "cross-site")], "slug=canal-lamp")?
+    expect(csrf_bad.status == 403, "cross-site POST expected 403, got ${csrf_bad.status}")?
+    let csrf_ok = http_req(site.port, "POST", "/shop/bag/add", [("Sec-Fetch-Site", "same-origin"), ("Content-Type", "application/x-www-form-urlencoded")], "slug=canal-lamp")?
+    expect(csrf_ok.status == 200, "same-origin POST expected 200, got ${csrf_ok.status}")?
+    expect(csrf_ok.body.contains("Bag (1)"), "expected Bag (1) after add")?
+    let nf = http_req(site.port, "GET", "/does-not-exist", [], "")?
+    expect(nf.status == 404, "unknown route expected 404, got ${nf.status}")?
+}
+
+pub fn suite_uploads(bin_dir: str) needs { std.sys.Process, std.sys.Fs, std.sys.Net } fails { TestError } {
+    let ws = spawn_app(std.path.join(bin_dir, "workshop"), "/tmp/st-up-b", "/tmp/st-up-s", 0, 1)?
+    defer stop_app(move ws)
+    // 1 GB declared Content-Length must reject immediately with 413 without reading 1 GB
+    let big = http_req(ws.port, "POST", "/jobs/j1/files", [("Sec-Fetch-Site", "same-origin"), ("Content-Length", "1073741824")], "")?
+    expect(big.status == 413, "1 GB upload expected 413, got ${big.status}")?
+    // Valid multipart PDF upload with path traversal filename
+    let mp = "--bnd\r\nContent-Disposition: form-data; name=\"files\"; filename=\"../../report.pdf\"\r\nContent-Type: application/pdf\r\n\r\n%PDF-1.4\nhello\r\n--bnd--\r\n"
+    let ok = http_req(ws.port, "POST", "/jobs/j1/files", [("Sec-Fetch-Site", "same-origin"), ("Content-Type", "multipart/form-data; boundary=bnd")], mp)?
+    expect(ok.status == 200, "valid multipart upload expected 200, got ${ok.status}")?
+    expect(ok.body.contains("Uploaded 1 file(s)"), "expected upload toast in reply: ${ok.body}")?
+}
+
+pub fn suite_reads(bin_dir: str) needs { std.sys.Process, std.sys.Fs, std.sys.Net } fails { TestError } {
+    let pr = spawn_app(std.path.join(bin_dir, "pressure"), "/tmp/st-rd-b", "/tmp/st-rd-s", 0, 1)?
+    defer stop_app(move pr)
+    let page = http_req(pr.port, "GET", "/stock", [], "")?
+    expect(page.status == 200, "GET /stock expected 200")?
+    let holds = page.header("surface-holds") ?? ""
+    expect(holds.contains("goods=") && holds.contains("picked=") && holds.contains("moves="), "missing surface-holds: $holds")?
+    let same = http_req(pr.port, "GET", "/stock?_format=patch", [("Surface-Holds", holds.clone())], "")?
+    expect(same.status == 200, "unchanged /stock patch expected 200")?
+    expect(!same.body.contains("id=\"goods\""), "unchanged patch should not redraw goods")?
+    let took = http_req(pr.port, "POST", "/stock/0/take?_format=patch", [("Sec-Fetch-Site", "same-origin")], "")?
+    expect(took.status == 200, "POST /stock/0/take expected 200")?
+    let changed = http_req(pr.port, "GET", "/stock?_format=patch", [("Surface-Holds", holds)], "")?
+    expect(changed.status == 200, "changed /stock patch expected 200")?
+    expect(changed.body.contains("id=\"goods\""), "changed patch should redraw goods")?
+}
+
+pub fn suite_release_portable_drain(bin_dir: str) needs { std.sys.Process, std.sys.Fs, std.sys.Net, std.tasks.Tasks } fails { TestError } {
+    let bdir = "/tmp/st-rel-build-${std.perf.now_ns()}"
+    let sdir = "/tmp/st-rel-store-${std.perf.now_ns()}"
+    defer {
+        let _ = try std.sys.Fs.remove_tree(bdir)
+        let _ = try std.sys.Fs.remove_tree(sdir)
+    }
+    let ws_exe = std.path.join(bin_dir, "workshop")
+    build_app(ws_exe, bdir, sdir)?
+    let manifest = std.sys.Fs.read_text(std.path.join(bdir, "views.json")) catch {
+        _ => fail TestError { message: "missing views.json after build" }
+    }
+    expect(manifest.contains("\"app\":\"workshop\""), "bad views.json: $manifest")?
+    let assets = std.sys.Fs.list(std.path.join(bdir, "assets")) catch {
+        _ => fail TestError { message: "missing build/assets" }
+    }
+    let has_css = false
+    let has_br = false
+    for e in assets {
+        if e.name.ends_with(".css") { has_css = true }
+        if e.name.ends_with(".css.br") { has_br = true }
+    }
+    expect(has_css && has_br, "build/assets missing hashed .css or .css.br")?
+
+    // Boot with 4 SO_REUSEPORT workers and test K8s 3-phase SIGTERM drain
+    let app = spawn_app(ws_exe, bdir, sdir, 400, 4)?
+    defer stop_app(move app)
+    let alive1 = http_req(app.port, "GET", "/healthz/alive", [], "")?
+    let ready1 = http_req(app.port, "GET", "/healthz/ready", [], "")?
+    expect(alive1.status == 200 && ready1.status == 200, "pre-drain probes failed: ${alive1.status}/${ready1.status}")?
+    let kill_cmd = std.sys.Command {
+        program: "kill",
+        args: ["-TERM", "${app.pid}"],
+        cwd: "/tmp",
+        env: .None,
+        stdout: .Capture,
+        stderr: .Capture,
+        timeout_ns: 5_000_000_000,
+    }
+    let _: Option<std.sys.Output> = try std.sys.Process.run(kill_cmd)
+    let _ = std.tasks.sleep(std.time.millis(120)) catch { _ => () }
+    let alive2 = http_req(app.port, "GET", "/healthz/alive", [], "")?
+    let ready2 = http_req(app.port, "GET", "/healthz/ready", [], "")?
+    expect(alive2.status == 200 && ready2.status == 503, "during-drain probes expected 200/503, got ${alive2.status}/${ready2.status}")?
+    let exited_clean = false
+    for _i in 0..40u64 {
+        let st = app.child.try_wait() catch { _ => .None }
+        if st is .Some(exit) {
+            let txt = "$exit"
+            if txt.contains("0") { exited_clean = true }
+            break
+        }
+        let _ = std.tasks.sleep(std.time.millis(50)) catch { _ => () }
+    }
+    expect(exited_clean, "4-worker SO_REUSEPORT app did not exit cleanly with code 0 after SIGTERM")?
+}
+
+pub fn suite_workbench_and_theme(bin_dir: str) needs { std.sys.Process, std.sys.Fs, std.sys.Net } fails { TestError } {
+    let wb = spawn_app(std.path.join(bin_dir, "workbench"), "/tmp/st-wb-b", "/tmp/st-wb-s", 0, 1)?
+    defer stop_app(move wb)
+    let svcs = http_req(wb.port, "GET", "/services?q=identity", [], "")?
+    expect(svcs.status == 200 && svcs.body.contains("Identity") && svcs.body.contains("1 tracked services"), "workbench /services filter failed")?
+    let taken = http_req(wb.port, "POST", "/client", [("Sec-Fetch-Site", "same-origin"), ("Content-Type", "application/x-www-form-urlencoded")], "name=taken&redirect=https://a.test")?
+    expect(taken.status == 422 && taken.body.contains("already used"), "workbench /client taken expected 422")?
+    let saved = http_req(wb.port, "POST", "/client", [("Sec-Fetch-Site", "same-origin"), ("Content-Type", "application/x-www-form-urlencoded")], "name=harbour-app&redirect=https://a.test")?
+    expect(saved.status == 200 && saved.body.contains("Saved client configuration"), "workbench /client save failed")?
+    let bad_ship = http_req(wb.port, "POST", "/ship", [("Sec-Fetch-Site", "same-origin"), ("Content-Type", "application/x-www-form-urlencoded")], "release=1.0&zone=UTC&at=bad")?
+    expect(bad_ship.status == 422, "workbench /ship invalid time expected 422")?
+    let ok_theme = http_req(wb.port, "GET", "/theme", [], "")?
+    expect(ok_theme.status == 200 && ok_theme.body.contains("Harbour Salt Jar"), "workbench /theme valid compile failed")?
+    let evil_theme = http_req(wb.port, "POST", "/theme", [("Sec-Fetch-Site", "same-origin"), ("Content-Type", "application/x-www-form-urlencoded")], "file=evil.js&body=alert(1)")?
+    expect(evil_theme.status == 422 && evil_theme.body.contains("cannot bring a script"), "theme sandbox failed to block script")?
+}
+
+pub fn suite_cli_tools(bin_dir: str) needs { std.sys.Process, std.sys.Fs } fails { TestError } {
+    let cli = std.path.join(bin_dir, "surface-cli")
+    let stamp_out = std.sys.Process.run(std.sys.Command {
+        program: cli.clone(),
+        args: ["stamp", "--dry-run"],
+        cwd: ".",
+        env: .None,
+        stdout: .Capture,
+        stderr: .Capture,
+        timeout_ns: 10_000_000_000,
+    }) catch {
+        _ => fail TestError { message: "surface-cli stamp --dry-run failed" }
+    }
+    expect(stamp_out.stdout.trim().contains("."), "unexpected stamp output: ${stamp_out.stdout}")?
+    let brand_dir = "/tmp/st-brand-${std.perf.now_ns()}"
+    defer {
+        let _ = try std.sys.Fs.remove_tree(brand_dir)
+    }
+    let _ = std.sys.Process.run(std.sys.Command {
+        program: cli.clone(),
+        args: ["draw-brand", brand_dir.clone()],
+        cwd: ".",
+        env: .None,
+        stdout: .Capture,
+        stderr: .Capture,
+        timeout_ns: 10_000_000_000,
+    }) catch {
+        _ => fail TestError { message: "surface-cli draw-brand failed" }
+    }
+    let mark = std.sys.Fs.read_text(std.path.join(brand_dir, "mark.svg")) catch {
+        _ => fail TestError { message: "missing mark.svg" }
+    }
+    expect(mark.contains("viewBox=\"0 0 96 96\"") && mark.contains("<path"), "invalid mark.svg generated")?
+    let _ = std.sys.Process.run(std.sys.Command {
+        program: cli.clone(),
+        args: ["watch", "blood/apps/site"],
+        cwd: ".",
+        env: .None,
+        stdout: .Capture,
+        stderr: .Capture,
+        timeout_ns: 10_000_000_000,
+    }) catch {
+        _ => fail TestError { message: "surface-cli watch failed" }
+    }
+}

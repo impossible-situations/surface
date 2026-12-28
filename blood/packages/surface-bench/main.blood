@@ -1,0 +1,288 @@
+namespace surface.bench
+
+priv struct CliOpts {
+    mode: str
+    bin_dir: str
+    work_dir: str
+    out_path: str
+    against_path: str
+    rounds: u64
+    workers: u64
+    with_throughput: bool
+    throughput_only: bool
+    stress_only: bool
+    weight_only: bool
+    drawing_only: bool
+}
+
+priv fn parse_args(args: Vec<str>) -> CliOpts fails { BenchError } {
+    let mode = "rust"
+    let bin_dir = "target/release"
+    let work_dir = "/tmp/surface-bench-run"
+    let out_path = ""
+    let against_path = ""
+    let rounds: u64 = 2
+    let workers: u64 = 1
+    let with_throughput = true
+    let throughput_only = false
+    let stress_only = false
+    let weight_only = false
+    let drawing_only = false
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i]
+        if a == "--mode" && i + 1 < args.len() {
+            mode = args[i + 1].clone()
+            i += 2
+        } else if a == "--bin-dir" && i + 1 < args.len() {
+            bin_dir = args[i + 1].clone()
+            i += 2
+        } else if a == "--work-dir" && i + 1 < args.len() {
+            work_dir = args[i + 1].clone()
+            i += 2
+        } else if a == "--out" && i + 1 < args.len() {
+            out_path = args[i + 1].clone()
+            i += 2
+        } else if a == "--against" && i + 1 < args.len() {
+            against_path = args[i + 1].clone()
+            i += 2
+        } else if a == "--rounds" && i + 1 < args.len() {
+            rounds = std.num.parse_u64(args[i + 1]) catch {
+                _ => fail BenchError { message: "invalid --rounds value" }
+            }
+            i += 2
+        } else if a == "--workers" && i + 1 < args.len() {
+            workers = std.num.parse_u64(args[i + 1]) catch {
+                _ => fail BenchError { message: "invalid --workers value" }
+            }
+            i += 2
+        } else if a == "--cost-only" {
+            with_throughput = false
+            i += 1
+        } else if a == "--throughput-only" {
+            throughput_only = true
+            i += 1
+        } else if a == "--stress" {
+            stress_only = true
+            i += 1
+        } else if a == "--weight" {
+            weight_only = true
+            i += 1
+        } else if a == "--drawing" {
+            drawing_only = true
+            i += 1
+        } else {
+            i += 1
+        }
+    }
+    CliOpts { mode, bin_dir, work_dir, out_path, against_path, rounds, workers, with_throughput, throughput_only, stress_only, weight_only, drawing_only }
+}
+
+priv fn take_min(mut map: Map<str, f64>, name: str, val: f64) {
+    if map.get_view(name) is .Some(prev) {
+        if val < prev {
+            map.insert(name.clone(), val)
+        }
+    } else {
+        map.insert(name.clone(), val)
+    }
+}
+
+priv fn run_all(opts: CliOpts) -> BenchReport needs { std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } fails { BenchError } {
+    let apps: Vec<str> = ["storefront", "workshop", "pressure", "seating"]
+    for app in apps {
+        let exe = std.path.join(opts.bin_dir, app)
+        if !(std.sys.Fs.exists(exe) ?? false) {
+            fail BenchError { message: "missing binary: $exe" }
+        }
+        let app_dir = std.path.join(opts.work_dir, app)
+        let bdir = std.path.join(app_dir, "build")
+        let sdir = std.path.join(app_dir, "store")
+        let _ = build_app_views(exe, app_dir, bdir, sdir)?
+    }
+
+    let best = Map.new<str, f64>()
+    let rounds = if opts.rounds == 0 { 1 } else { opts.rounds }
+
+    let sf_exe = std.path.join(opts.bin_dir, "storefront")
+    let sf_dir = std.path.join(opts.work_dir, "storefront")
+    let sf_build = std.path.join(sf_dir, "build")
+    let sf_store = std.path.join(sf_dir, "store")
+
+    let ws_exe = std.path.join(opts.bin_dir, "workshop")
+    let ws_dir = std.path.join(opts.work_dir, "workshop")
+    let ws_build = std.path.join(ws_dir, "build")
+    let ws_store = std.path.join(ws_dir, "store")
+
+    let pr_exe = std.path.join(opts.bin_dir, "pressure")
+    let pr_dir = std.path.join(opts.work_dir, "pressure")
+    let pr_build = std.path.join(pr_dir, "build")
+    let pr_store = std.path.join(pr_dir, "store")
+
+    let st_exe = std.path.join(opts.bin_dir, "seating")
+    let st_dir = std.path.join(opts.work_dir, "seating")
+    let st_build = std.path.join(st_dir, "build")
+    let st_store = std.path.join(st_dir, "store")
+
+    take_min(mut best, "The workshop's program", file_size_mb(ws_exe)?)
+
+    if !opts.throughput_only {
+        for r in 0..rounds {
+            std.sys.Stdio.eprintln("surface-bench [${opts.mode}] round ${r + 1}/$rounds...")
+            // Storefront persistent scenes
+            {
+                let srv = start_server_workers(sf_exe, sf_dir, sf_build, sf_store, opts.workers)?
+                defer stop_server(move srv)
+                take_min(mut best, "A cached product page", scene_product(srv.pid, srv.port)?)
+                take_min(mut best, "One person's bag and prices", scene_bag(srv.pid, srv.port)?)
+            }
+            // Storefront fresh memory scenes
+            {
+                let srv = start_server_workers(sf_exe, sf_dir, sf_build, sf_store, opts.workers)?
+                defer stop_server(move srv)
+                take_min(mut best, "Memory after starting", scene_idle_mb(srv.pid)?)
+                take_min(mut best, "Memory kept for each visitor with a bag", scene_visitors_kb(srv.pid, srv.port)?)
+            }
+            // Workshop scenes + build + startup
+            {
+                let ws_tmp = std.path.join(ws_dir, "fresh-build")
+                take_min(mut best, "Building the workshop's views", build_app_views(ws_exe, ws_dir, ws_tmp, ws_store)?)
+                let srv = start_server_workers(ws_exe, ws_dir, ws_build, ws_store, opts.workers)?
+                take_min(mut best, "Starting the workshop", srv.start_ms)
+                defer stop_server(move srv)
+                take_min(mut best, "A long form as a page", scene_job(srv.pid, srv.port)?)
+                take_min(mut best, "The same form after an answer", scene_draft(srv.pid, srv.port)?)
+            }
+            // Pressure scenes
+            {
+                let srv = start_server_workers(pr_exe, pr_dir, pr_build, pr_store, opts.workers)?
+                defer stop_server(move srv)
+                take_min(mut best, "A page of 2,000 rows", scene_long_page(srv.pid, srv.port)?)
+                take_min(mut best, "A page asked for again, nothing changed", scene_same_parts(srv.pid, srv.port)?)
+                take_min(mut best, "The same, one part changed", scene_one_part(srv.pid, srv.port)?)
+            }
+            {
+                let srv = start_server_workers(pr_exe, pr_dir, pr_build, pr_store, opts.workers)?
+                defer stop_server(move srv)
+                take_min(mut best, "Memory for each live page left open", scene_left_open_kb(srv.pid, srv.port)?)
+            }
+            // Seating pointers
+            {
+                let srv = start_server_workers(st_exe, st_dir, st_build, st_store, opts.workers)?
+                defer stop_server(move srv)
+                take_min(mut best, "100 pointer moves drawn for others", scene_pointers_ms(srv.pid, srv.port)?)
+            }
+        }
+    }
+
+    let cost: Vec<Metric> = if opts.throughput_only { [] } else { [
+        Metric { name: "A cached product page", kind: "processor", value: best.lookup("A cached product page") ?? 0.0, unit: "ms" },
+        Metric { name: "One person's bag and prices", kind: "processor", value: best.lookup("One person's bag and prices") ?? 0.0, unit: "ms" },
+        Metric { name: "A long form as a page", kind: "processor", value: best.lookup("A long form as a page") ?? 0.0, unit: "ms" },
+        Metric { name: "The same form after an answer", kind: "processor", value: best.lookup("The same form after an answer") ?? 0.0, unit: "ms" },
+        Metric { name: "A page of 2,000 rows", kind: "processor", value: best.lookup("A page of 2,000 rows") ?? 0.0, unit: "ms" },
+        Metric { name: "A page asked for again, nothing changed", kind: "processor", value: best.lookup("A page asked for again, nothing changed") ?? 0.0, unit: "ms" },
+        Metric { name: "The same, one part changed", kind: "processor", value: best.lookup("The same, one part changed") ?? 0.0, unit: "ms" },
+        Metric { name: "100 pointer moves drawn for others", kind: "processor", value: best.lookup("100 pointer moves drawn for others") ?? 0.0, unit: "ms" },
+        Metric { name: "Memory after starting", kind: "memory", value: best.lookup("Memory after starting") ?? 0.0, unit: "MB" },
+        Metric { name: "Memory kept for each visitor with a bag", kind: "kept", value: best.lookup("Memory kept for each visitor with a bag") ?? 0.0, unit: "kB" },
+        Metric { name: "Memory for each live page left open", kind: "kept", value: best.lookup("Memory for each live page left open") ?? 0.0, unit: "kB" },
+        Metric { name: "Building the workshop's views", kind: "time", value: best.lookup("Building the workshop's views") ?? 0.0, unit: "ms" },
+        Metric { name: "Starting the workshop", kind: "time", value: best.lookup("Starting the workshop") ?? 0.0, unit: "ms" },
+        Metric { name: "The workshop's program", kind: "program", value: best.lookup("The workshop's program") ?? 0.0, unit: "MB" },
+    ] }
+
+    let throughput: Vec<ThroughputRow> = []
+    if opts.with_throughput || opts.throughput_only {
+        std.sys.Stdio.eprintln("surface-bench [${opts.mode} workers=${opts.workers}] throughput bursts...")
+        {
+            let srv = start_server_workers(pr_exe, pr_dir, pr_build, pr_store, opts.workers)?
+            defer stop_server(move srv)
+            throughput.push(measure_throughput(srv.pid, srv.port, "/sale/mug", "", 16, 1500)?)
+            throughput.push(measure_throughput(srv.pid, srv.port, "/sale/mug", "br", 16, 1500)?)
+            throughput.push(measure_throughput(srv.pid, srv.port, "/board", "", 16, 1500)?)
+            throughput.push(measure_throughput(srv.pid, srv.port, "/ledger?shown=2000", "", 16, 1500)?)
+        }
+        {
+            let srv = start_server_workers(ws_exe, ws_dir, ws_build, ws_store, opts.workers)?
+            defer stop_server(move srv)
+            throughput.push(measure_throughput(srv.pid, srv.port, "/jobs/j1", "", 16, 1500)?)
+            throughput.push(measure_throughput(srv.pid, srv.port, "/jobs/j1", "br", 16, 1500)?)
+        }
+    }
+
+    BenchReport { mode: opts.mode.clone(), cost: move cost, throughput: move throughput }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, http.LiteralLookup } {
+        let res = try {
+            let opts = parse_args(std.os.args())?
+            if opts.weight_only {
+                let site_exe = std.path.join(opts.bin_dir, "site")
+                let out = run_weight_measure(site_exe, opts.work_dir)?
+                std.sys.Stdio.write_out(out) catch {
+                    e => fail BenchError { message: "write stdout: $e" }
+                }
+                return 0u8
+            }
+            if opts.drawing_only {
+                let site_exe = std.path.join(opts.bin_dir, "site")
+                let out = run_drawing_measure(site_exe, opts.work_dir)?
+                std.sys.Stdio.write_out(out) catch {
+                    e => fail BenchError { message: "write stdout: $e" }
+                }
+                return 0u8
+            }
+            if opts.stress_only {
+                let ws_exe = std.path.join(opts.bin_dir, "workshop")
+                let ws_dir = std.path.join(opts.work_dir, "workshop")
+                let ws_build = std.path.join(ws_dir, "build")
+                let ws_store = std.path.join(ws_dir, "store")
+                let _ = build_app_views(ws_exe, ws_dir, ws_build, ws_store)?
+                let out = "### 1 GB Upload Early-Reject (${opts.mode})\n| Mode | Status | Sent before cutoff | Elapsed | Idle RSS | Post RSS | Peak RSS (VmHWM) |\n| --- | --- | ---: | ---: | ---: | ---: | ---: |\n"
+                out.push(run_upload_1gb_test(opts.mode, ws_exe, ws_dir, ws_build, ws_store)?)
+                out.push("\n### 40 x 4.8 MB Concurrent Uploads (${opts.mode})\n| Mode | 200 OK | Elapsed | Idle RSS | Post RSS | Peak RSS (VmHWM) |\n| --- | ---: | ---: | ---: | ---: | ---: |\n")
+                out.push(run_upload_40x48mb_test(opts.mode, ws_exe, ws_dir, ws_build, ws_store)?)
+                out.push("\n### K8s 3-Phase SIGTERM Drain (${opts.mode})\n| Mode | Pre alive/ready | Drain alive/ready | Connection: close | Clean exit 0 |\n| --- | --- | --- | --- | --- |\n")
+                out.push(run_k8s_drain_test(opts.mode, ws_exe, ws_dir, ws_build, ws_store)?)
+                out.push("\n### Compression Matrix /jobs/j1 (${opts.mode})\n| Mode | Encoding | Req/s | p50 | CPU ms/req | Wire body |\n| --- | --- | ---: | ---: | ---: | ---: |\n")
+                out.push(run_compression_matrix(opts.mode, ws_exe, ws_dir, ws_build, ws_store, opts.mode == "blood")?)
+                std.sys.Stdio.write_out(out) catch {
+                    e => fail BenchError { message: "write stdout: $e" }
+                }
+                return 0u8
+            }
+            let report = run_all(opts)?
+            if !opts.out_path.is_empty() {
+                let encoded = std.json.encode<BenchReport>(report)
+                std.sys.write_text(opts.out_path, encoded) catch {
+                    e => fail BenchError { message: "write ${opts.out_path}: $e" }
+                }
+            }
+            let prev: Option<BenchReport> = if !opts.against_path.is_empty() {
+                let raw = std.sys.Fs.read_text(opts.against_path) catch {
+                    std.sys.IoError { .. } => fail BenchError { message: "read ${opts.against_path} failed" }
+                    std.Malformed { .. } => fail BenchError { message: "non-utf8 ${opts.against_path}" }
+                }
+                let decoded = std.json.decode<BenchReport>(raw) catch {
+                    e => fail BenchError { message: "decode ${opts.against_path}: $e" }
+                }
+                .Some(decoded)
+            } else {
+                .None
+            }
+            let md = render_comparison_markdown(report, prev)
+            std.sys.Stdio.write_out(md) catch {
+                e => fail BenchError { message: "write stdout: $e" }
+            }
+            0u8
+        } catch {
+            BenchError { message } => {
+                std.sys.Stdio.eprintln("surface-bench error: $message")
+                1u8
+            }
+        }
+        res
+    }
+}

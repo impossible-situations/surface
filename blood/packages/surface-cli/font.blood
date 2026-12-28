@@ -1,0 +1,114 @@
+namespace surface.cli
+
+priv const FONT_FIRST: str = "U+20-7E,U+A0,U+A3,U+A9,U+B7,U+D7,U+2013,U+2014,U+2018,U+2019,U+201C,U+201D,U+2022,U+2026,U+20AC,U+2318"
+priv const FONT_MORE: str = "U+A1-A2,U+A4-A8,U+AA-B6,U+B8-D6,U+D8-17F,U+192,U+218-21B,U+2BB-2BC,U+2C6-2C7,U+2D8-2DD,U+1E80-1E85,U+1E9E,U+1EA0-1EF9,U+2010-2012,U+2015,U+201A,U+201E,U+2020-2021,U+2030,U+2032-2033,U+2039-203A,U+2044,U+20A6,U+20A9,U+20AB,U+20B9,U+2122,U+2190-2193,U+2212,U+2215,U+21E7,U+23CE,U+2303,U+2325"
+
+priv struct FontMetrics {
+    units_per_em: u16
+    ascent: i16
+    descent: i16
+    line_gap: i16
+    avg_width_em: f64
+}
+
+priv fn be_u16(b: [u8], off: u64) -> u16 {
+    if off + 2 > b.len() { return 0 }
+    ((b[off].to_u16()) << 8) | b[off + 1].to_u16()
+}
+
+priv fn be_i16(b: [u8], off: u64) -> i16 {
+    let v = be_u16(b, off).to_i32()
+    if v >= 32768 { (v - 65536).to_i16() } else { v.to_i16() }
+}
+
+priv fn be_u32(b: [u8], off: u64) -> u32 {
+    if off + 4 > b.len() { return 0 }
+    ((b[off].to_u32()) << 24) | ((b[off + 1].to_u32()) << 16) | ((b[off + 2].to_u32()) << 8) | b[off + 3].to_u32()
+}
+
+priv fn find_sfnt_table(b: [u8], tag: [u8]) -> Option<(u64, u64)> {
+    if b.len() < 12 || tag.len() != 4 { return .None }
+    let num_tables = be_u16(b, 4).to_u64()
+    for i in 0..num_tables {
+        let rec = 12 + i * 16
+        if rec + 16 > b.len() { break }
+        if b[rec] == tag[0] && b[rec + 1] == tag[1] && b[rec + 2] == tag[2] && b[rec + 3] == tag[3] {
+            let off = be_u32(b, rec + 8).to_u64()
+            let len = be_u32(b, rec + 12).to_u64()
+            return .Some((off, len))
+        }
+    }
+    .None
+}
+
+priv fn parse_sfnt_metrics(b: [u8]) -> Option<FontMetrics> {
+    let .Some((head_off, _)) = find_sfnt_table(b, b"head") else { return .None }
+    let .Some((hhea_off, _)) = find_sfnt_table(b, b"hhea") else { return .None }
+    let upm = be_u16(b, head_off + 18)
+    if upm == 0 { return .None }
+    let ascent = be_i16(b, hhea_off + 4)
+    let descent = be_i16(b, hhea_off + 6)
+    let line_gap = be_i16(b, hhea_off + 8)
+    let num_hmetrics = be_u16(b, hhea_off + 34).to_u64()
+    let avg = 0.52
+    if find_sfnt_table(b, b"hmtx") is .Some((hmtx_off, hmtx_len)) {
+        let sample = if num_hmetrics < 64 { num_hmetrics } else { 64 }
+        if sample > 0 && hmtx_off + sample * 4 <= b.len() && sample * 4 <= hmtx_len {
+            let sum: u64 = 0
+            for g in 0..sample {
+                sum += be_u16(b, hmtx_off + g * 4).to_u64()
+            }
+            avg = sum.to_f64() / sample.to_f64() / upm.to_f64()
+        }
+    }
+    .Some(FontMetrics { units_per_em: upm, ascent, descent, line_gap, avg_width_em: avg })
+}
+
+priv fn fmt_pct1(v: f64) -> str {
+    let scaled = (v * 10.0 + 0.5).to_i64()
+    let whole = scaled / 10
+    let tenths = scaled % 10
+    "$whole.$tenths%"
+}
+
+pub fn cmd_cut_font(source: str, name: str, folder: str) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    if source.is_empty() || name.is_empty() || folder.is_empty() {
+        std.sys.Stdio.eprintln("usage: surface-cli cut-font <font.ttf> <name> <folder>")
+        return 1
+    }
+    let ok_dir = try std.sys.Fs.make_dir_all(folder)
+    if ok_dir is .Err(_) {
+        std.sys.Stdio.eprintln("cannot create $folder")
+        return 1
+    }
+    let raw = std.sys.Fs.read(source) catch {
+        _ => { std.sys.Stdio.eprintln("cannot read font $source"); return 1 }
+    }
+    let parts: [(str, str); 2] = [("", FONT_FIRST), ("-more", FONT_MORE)]
+    let css = ""
+    for item in parts {
+        let out_file = std.path.join(folder, "$name${item.0}.woff2")
+        let hb_cmd = std.sys.Command {
+            program: "hb-subset",
+            args: [source.clone(), "--unicodes=${item.1}", "--output-file=$out_file", "--no-hinting", "--layout-features=kern,tnum"],
+            cwd: ".",
+            env: .None,
+            stdout: .Capture,
+            stderr: .Capture,
+            timeout_ns: 30_000_000_000,
+        }
+        let _: Option<std.sys.Output> = try std.sys.Process.run(hb_cmd)
+        css.push("@font-face {\n  font-family: \"$name\";\n  src: url(\"/assets/$name${item.0}.woff2\") format(\"woff2\");\n  font-weight: 400;\n  font-display: swap;\n  unicode-range: ${item.1.replace(",", ", ")};\n}\n")
+    }
+    if parse_sfnt_metrics(raw.view_of()) is .Some(m) {
+        let ref_avg = 0.52
+        let scale = if ref_avg > 0.0 { m.avg_width_em / ref_avg } else { 1.0 }
+        let em = m.units_per_em.to_f64()
+        let asc = 100.0 * m.ascent.to_f64() / em / scale
+        let desc = 100.0 * (0 - m.descent.to_i32()).to_f64() / em / scale
+        let gap = 100.0 * m.line_gap.to_f64() / em / scale
+        css.push("@font-face {\n  font-family: \"$name Fallback\";\n  src: local(\"Arial\"), local(\"Liberation Sans\");\n  size-adjust: ${fmt_pct1(100.0 * scale)};\n  ascent-override: ${fmt_pct1(asc)};\n  descent-override: ${fmt_pct1(desc)};\n  line-gap-override: ${fmt_pct1(gap)};\n}\n")
+    }
+    let _ = try std.sys.Stdio.write_out(css)
+    0
+}

@@ -2,14 +2,14 @@ name: Cost
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, blood-port]
     types: [opened, reopened, ready_for_review]
   schedule:
     - cron: "0 16 * * *"
   workflow_dispatch:
     inputs:
       against:
-        description: A commit to compare with, instead of the last one on main that passed
+        description: Baseline JSON path or commit to compare with
         type: string
 
 permissions: {}
@@ -20,43 +20,28 @@ concurrency:
 jobs:
   cost:
     if: ${{ !github.event.pull_request.draft }}
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       actions: read
       contents: read
     steps:
-      - id: check
-        if: github.event_name == 'schedule'
-        name: Check whether main has changed
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          last=$(gh run list -R "$GITHUB_REPOSITORY" --workflow cost.yml --branch main --commit "$GITHUB_SHA" --status completed --json conclusion,event,url \
-            --jq 'map(select(.event != "pull_request" and (.conclusion | IN("success", "failure"))))[0] // empty | "\(.conclusion) \(.url)"')
-          if [[ -n "$last" ]]; then
-            echo "Nothing has changed since ${last#* }, so this ends as that did." >> "$GITHUB_STEP_SUMMARY"
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            [[ "$last" == success* ]]
-          fi
-      - if: steps.check.outputs.skip != 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - if: steps.check.outputs.skip != 'true'
-        name: Compare what it costs to run
-        env:
-          AGAINST: ${{ inputs.against || github.event.pull_request.base.sha }}
-          GH_TOKEN: ${{ github.token }}
+      - name: Install Blood toolchain and libbrotli
         run: |
-          set -euo pipefail
-          before=${AGAINST:-$(gh run list -R "$GITHUB_REPOSITORY" --workflow cost.yml --branch main --status success --json event,headSha --jq 'map(select(.event != "pull_request"))[0].headSha // empty')}
-          if [[ -z "$before" ]]; then
-            python3 scripts/measures/cost.py
-            exit
-          fi
-          git worktree add --detach "$RUNNER_TEMP/before" "$before"
-          echo "Compared with $(git -C "$RUNNER_TEMP/before" log -1 --format='%h, %s')." >> "$GITHUB_STEP_SUMMARY"
-          python3 scripts/measures/cost.py --against "$RUNNER_TEMP/before"
+          sudo apt-get update && sudo apt-get install -y libbrotli-dev
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/main/install.sh | sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - name: Build Blood benchmark targets
+        run: |
+          mkdir -p /tmp/blood-bin
+          blood build blood/examples/storefront --release --opt 3 -o /tmp/blood-bin/storefront
+          blood build blood/examples/workshop --release --opt 3 -o /tmp/blood-bin/workshop
+          blood build blood/apps/pressure --release --opt 3 -o /tmp/blood-bin/pressure
+          blood build blood/examples/seating --release --opt 3 -o /tmp/blood-bin/seating
+          blood build blood/packages/surface-bench --release --opt 3 -o /tmp/surface-bench
+      - name: Measure cost and throughput
+        run: |
+          /tmp/surface-bench --mode blood --bin-dir /tmp/blood-bin --rounds 2 --out /tmp/cost.json >> "$GITHUB_STEP_SUMMARY"

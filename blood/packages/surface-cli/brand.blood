@@ -1,0 +1,213 @@
+namespace surface.cli
+
+priv const BRAND_INK: str = "#101a26"
+priv const BRAND_MARKER: str = "#b9f23c"
+priv const BRAND_PAPER: str = "#ffffff"
+
+priv struct BrandDrawing {
+    box_size: f64
+    tile: f64
+    gap: f64
+    corner: f64
+}
+
+priv fn fmt_num(v: f64) -> str {
+    let neg = v < 0.0
+    let av = if neg { -v } else { v }
+    let scaled = (av * 1000.0 + 0.5).to_i64()
+    if scaled == 0 {
+        return "0"
+    }
+    let whole = scaled / 1000
+    let frac = scaled % 1000
+    let prefix = if neg { "-" } else { "" }
+    if frac == 0 {
+        return "$prefix$whole"
+    }
+    let f_str = if frac < 10 {
+        "00$frac"
+    } else if frac < 100 {
+        "0$frac"
+    } else {
+        "$frac"
+    }
+    // Strip trailing zeros
+    let b: [u8] = f_str
+    let end = b.len()
+    while end > 0 && b[end - 1] == '0' {
+        end -= 1
+    }
+    let trimmed: view str = f_str[0..end]
+    "$prefix$whole.$trimmed"
+}
+
+priv fn tile_path(d: BrandDrawing) -> str {
+    let size = d.tile
+    let corner = d.corner
+    let straight = ((size - corner) * (size - corner) - corner * corner).sqrt()
+    let outward = size / (size - corner)
+    let half = size / 2.0
+
+    let p0x = fmt_num(corner - half)
+    let p0y = fmt_num(0.0 - half)
+    let p1x = fmt_num(straight - half)
+    let p1y = fmt_num(0.0 - half)
+    let p2x = fmt_num(straight * outward - half)
+    let p2y = fmt_num(corner * outward - half)
+    let p3x = fmt_num(corner * outward - half)
+    let p3y = fmt_num(straight * outward - half)
+    let p4x = fmt_num(0.0 - half)
+    let p4y = fmt_num(straight - half)
+    let p5x = fmt_num(0.0 - half)
+    let p5y = fmt_num(corner - half)
+    let rc = fmt_num(corner)
+    let rs = fmt_num(size)
+
+    "M${p0x} ${p0y}L${p1x} ${p1y}A${rc} ${rc} 0 0 1 ${p2x} ${p2y}A${rs} ${rs} 0 0 1 ${p3x} ${p3y}A${rc} ${rc} 0 0 1 ${p4x} ${p4y}L${p5x} ${p5y}A${rc} ${rc} 0 0 1 ${p0x} ${p0y}Z"
+}
+
+priv fn drawing_centres(d: BrandDrawing) -> Vec<(f64, f64)> {
+    let near = d.tile / 2.0
+    let far = d.box_size - near
+    [(near, near), (far, near), (far, far), (near, far)]
+}
+
+priv fn render_tiles(d: BrandDrawing, lit_last: bool) -> str {
+    let path = tile_path(d)
+    let cs = drawing_centres(d)
+    let rest: [i64; 4] = [2, 0, 0, 2]
+    let out = ""
+    for i in 0..4u64 {
+        let c = cs[i]
+        let turns = rest[i]
+        let turned = if turns != 0 { " rotate(${turns * 90})" } else { "" }
+        let filled = if lit_last && i == 3 { " fill=\"$BRAND_MARKER\"" } else { "" }
+        out.push("<path transform=\"translate(${fmt_num(c.0)} ${fmt_num(c.1)})$turned\" d=\"$path\"$filled/>")
+    }
+    out
+}
+
+priv fn wrap_svg(viewbox: str, body: str, fill: str) -> str {
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"$viewbox\" fill=\"$fill\" role=\"img\" aria-label=\"Surface\">$body</svg>\n"
+}
+
+priv fn cubic_along(first: f64, second: f64, t: f64) -> f64 {
+    let u = 1.0 - t
+    3.0 * u * u * t * first + 3.0 * u * t * t * second + t * t * t
+}
+
+priv fn ease_progress(progress: f64) -> f64 {
+    let low = 0.0
+    let high = 1.0
+    for _i in 0..40u64 {
+        let mid = (low + high) / 2.0
+        if cubic_along(0.2, 0.2, mid) < progress {
+            low = mid
+        } else {
+            high = mid
+        }
+    }
+    cubic_along(0.8, 1.0, low)
+}
+
+priv fn turned_css(degrees: f64) -> str {
+    let rad = degrees * std.f64.PI / 180.0
+    let scale = 1.0 / (rad.cos().abs() + rad.sin().abs())
+    "transform:rotate(${fmt_num(degrees)}deg) scale(${fmt_num(scale)})"
+}
+
+priv fn render_hero(on_ink: bool) -> str {
+    let mark = BrandDrawing { box_size: 96.0, tile: 45.0, gap: 6.0, corner: 6.0 }
+    let turn_s = 0.56
+    let hold_s = 0.94
+    let fade_s = 0.4
+    let beat = turn_s + hold_s
+    let total = beat * 8.0
+    let path = tile_path(mark)
+    let cs = drawing_centres(mark)
+    let qturns: [[i64; 4]; 8] = [
+        [2, 0, 0, 2],
+        [2, 0, 0, 1],
+        [2, -1, 0, 1],
+        [3, -1, 0, 1],
+        [3, -1, 1, 1],
+        [2, -1, 1, 1],
+        [2, -1, 0, 1],
+        [2, -1, 0, 2],
+    ]
+    let styles = ""
+    let body = ""
+    for tile in 0..4u64 {
+        let resting = (qturns[0][tile] * 90).to_f64()
+        let kf_turn = "@keyframes turn$tile{0%{${turned_css(resting)}}"
+        let kf_light = "@keyframes light$tile{0%{fill:$BRAND_PAPER}"
+        for step in 0..8u64 {
+            let start = (qturns[step][tile] * 90).to_f64()
+            let end = (qturns[(step + 1) % 8][tile] * 90).to_f64()
+            if start == end { continue }
+            let begins = step.to_f64() * beat + hold_s / 2.0
+            for f in 0..15u64 {
+                let progress = f.to_f64() / 14.0
+                let pct = (begins + progress * turn_s) / total * 100.0
+                let deg = start + (end - start) * ease_progress(progress)
+                kf_turn.push("${fmt_num(pct)}%{${turned_css(deg)}}")
+            }
+            let ends = begins + turn_s
+            kf_light.push("${fmt_num((begins - 0.02) / total * 100.0)}%{fill:$BRAND_PAPER}")
+            kf_light.push("${fmt_num(begins / total * 100.0)}%{fill:$BRAND_MARKER}")
+            kf_light.push("${fmt_num(ends / total * 100.0)}%{fill:$BRAND_MARKER}")
+            kf_light.push("${fmt_num((ends + fade_s) / total * 100.0)}%{fill:$BRAND_PAPER}")
+        }
+        kf_turn.push("100%{${turned_css(resting)}}}")
+        kf_light.push("100%{fill:$BRAND_PAPER}}")
+        styles.push(kf_turn)
+        let anim = "turn$tile ${fmt_num(total)}s linear infinite"
+        if on_ink {
+            styles.push(kf_light)
+            anim.push(",light$tile ${fmt_num(total)}s linear infinite")
+        }
+        styles.push("#tile$tile{${turned_css(resting)};animation:$anim}")
+        let c = cs[tile]
+        body.push("<g transform=\"translate(${fmt_num(c.0)} ${fmt_num(c.1)})\"><path id=\"tile$tile\" d=\"$path\"/></g>")
+    }
+    styles.push("@media (prefers-reduced-motion:reduce){path{animation:none!important}}")
+    let drawn = "<style>$styles</style>"
+    if !on_ink {
+        return wrap_svg("0 0 96 96", "$drawn$body", "currentColor")
+    }
+    let ground = "<rect x=\"-48\" y=\"-48\" width=\"192\" height=\"192\" fill=\"$BRAND_INK\"/>"
+    wrap_svg("-48 -48 192 192", "$drawn$ground$body", BRAND_PAPER)
+}
+
+pub fn cmd_draw_brand(out_dir_arg: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let out_dir = if out_dir_arg.is_empty() { "docs/brand" } else { out_dir_arg }
+    let ok_dir = try std.sys.Fs.make_dir_all(out_dir)
+    if ok_dir is .Err(_) {
+        std.sys.Stdio.eprintln("failed creating $out_dir")
+        return 1
+    }
+    let mark = BrandDrawing { box_size: 96.0, tile: 45.0, gap: 6.0, corner: 6.0 }
+    let small = BrandDrawing { box_size: 16.0, tile: 7.0, gap: 2.0, corner: 1.0 }
+    let tab_d = BrandDrawing { box_size: 24.0, tile: 10.0, gap: 4.0, corner: 1.5 }
+    let tab_body = "<rect width=\"32\" height=\"32\" rx=\"7\" fill=\"$BRAND_INK\"/><g transform=\"translate(4 4)\">${render_tiles(tab_d, true)}</g>"
+    let avatar_body = "<rect width=\"192\" height=\"192\" fill=\"$BRAND_INK\"/><g transform=\"translate(48 48)\">${render_tiles(mark, true)}</g>"
+
+    let drawings: Vec<(str, str)> = [
+        ("mark.svg", wrap_svg("0 0 96 96", render_tiles(mark, false), "currentColor")),
+        ("mark-small.svg", wrap_svg("0 0 16 16", render_tiles(small, false), "currentColor")),
+        ("hero.svg", render_hero(false)),
+        ("hero-ink.svg", render_hero(true)),
+        ("avatar.svg", wrap_svg("0 0 192 192", avatar_body, BRAND_PAPER)),
+        ("favicon.svg", wrap_svg("0 0 32 32", tab_body, BRAND_PAPER)),
+    ]
+    for item in drawings {
+        let p = std.path.join(out_dir, item.0)
+        let res = try std.sys.write_text(p, item.1)
+        if res is .Err(_) {
+            std.sys.Stdio.eprintln("failed writing $p")
+            return 1
+        }
+        let _ = try std.sys.Stdio.write_out("$p: ${item.1.len()} bytes\n")
+    }
+    0
+}

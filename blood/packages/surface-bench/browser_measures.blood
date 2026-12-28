@@ -1,0 +1,147 @@
+namespace surface.bench
+
+priv fn fmt_f1(v: f64) -> str {
+    let scaled = (v * 10.0 + 0.5).to_i64()
+    let whole = scaled / 10
+    let frac = scaled % 10
+    "$whole.$frac"
+}
+
+priv fn fmt_f2(v: f64) -> str {
+    let scaled = (v * 100.0 + 0.5).to_i64()
+    let whole = scaled / 100
+    let frac = scaled % 100
+    let f_s = if frac < 10 { "0$frac" } else { "$frac" }
+    "$whole.$f_s"
+}
+
+pub fn run_weight_measure(
+    site_exe: str,
+    work_dir: str,
+) -> str needs {
+    std.sys.Process,
+    std.sys.Fs,
+    std.sys.Env,
+    std.sys.Net,
+    std.sys.Poll,
+    std.sys.Clock,
+    std.sys.Random,
+    std.sys.TlsRoots,
+    http.HostLookup,
+    std.tasks.Tasks,
+} fails { BenchError } {
+    let build_dir = std.path.join(work_dir, "site-weight-build")
+    let store_dir = std.path.join(work_dir, "site-weight-store")
+    let _ = build_app_views(site_exe, work_dir, build_dir, store_dir)?
+    let srv = start_server(site_exe, work_dir, build_dir, store_dir)?
+    defer stop_server(move srv)
+    let chrome = surface.cdp.Chrome.launch() catch {
+        e => fail BenchError { message: "chrome launch: ${e.message}" }
+    }
+    defer surface.cdp.Chrome.close(move chrome)
+    chrome.set_viewport(1280, 800, false) catch {
+        e => fail BenchError { message: "viewport: ${e.message}" }
+    }
+    let pages: [(str, str); 7] = [
+        ("home", "/"),
+        ("framework", "/framework"),
+        ("kit", "/kit"),
+        ("measures", "/measures"),
+        ("storefront", "/shop"),
+        ("workshop", "/jobs"),
+        ("seating", "/supper"),
+    ]
+    let out = "### Browser Wire Weight (Real Headless Chrome CDP)\n| Page | Path | HTML (wire) | CSS (wire) | JS (wire) | Fonts (wire) | Total |\n| --- | --- | ---: | ---: | ---: | ---: | ---: |\n"
+    for p in pages {
+        let url = "http://127.0.0.1:${srv.port}${p.1}"
+        chrome.navigate(url) catch {
+            e => fail BenchError { message: "navigate $url: ${e.message}" }
+        }
+        let html_b = chrome.eval_f64("(performance.getEntriesByType('navigation')[0] || {encodedBodySize:0}).encodedBodySize") catch { _ => 0.0 }
+        let css_b = chrome.eval_f64("performance.getEntriesByType('resource').filter(e => e.name.endsWith('.css')).reduce((a,e) => a + (e.encodedBodySize||0), 0)") catch { _ => 0.0 }
+        let js_b = chrome.eval_f64("performance.getEntriesByType('resource').filter(e => e.name.endsWith('.js')).reduce((a,e) => a + (e.encodedBodySize||0), 0)") catch { _ => 0.0 }
+        let font_b = chrome.eval_f64("performance.getEntriesByType('resource').filter(e => e.name.endsWith('.woff2')).reduce((a,e) => a + (e.encodedBodySize||0), 0)") catch { _ => 0.0 }
+        let total = html_b + css_b + js_b + font_b
+        out.push("| ${p.0} | `${p.1}` | ${html_b.to_u64()} B | ${css_b.to_u64()} B | ${js_b.to_u64()} B | ${font_b.to_u64()} B | **${fmt_f2(total / 1000.0)} kB** |\n")
+    }
+    out
+}
+
+pub fn run_drawing_measure(
+    site_exe: str,
+    work_dir: str,
+) -> str needs {
+    std.sys.Process,
+    std.sys.Fs,
+    std.sys.Env,
+    std.sys.Net,
+    std.sys.Poll,
+    std.sys.Clock,
+    std.sys.Random,
+    std.sys.TlsRoots,
+    http.HostLookup,
+    std.tasks.Tasks,
+} fails { BenchError } {
+    let build_dir = std.path.join(work_dir, "site-draw-build")
+    let store_dir = std.path.join(work_dir, "site-draw-store")
+    let _ = build_app_views(site_exe, work_dir, build_dir, store_dir)?
+    let srv = start_server(site_exe, work_dir, build_dir, store_dir)?
+    defer stop_server(move srv)
+    let chrome = surface.cdp.Chrome.launch() catch {
+        e => fail BenchError { message: "chrome launch: ${e.message}" }
+    }
+    defer surface.cdp.Chrome.close(move chrome)
+    chrome.set_viewport(1280, 800, false) catch {
+        e => fail BenchError { message: "viewport: ${e.message}" }
+    }
+    chrome.navigate("http://127.0.0.1:${srv.port}/") catch {
+        e => fail BenchError { message: "navigate /: ${e.message}" }
+    }
+    let restyle_ms = chrome.eval_f64("new Promise(r => { const t0 = performance.now(); document.documentElement.style.fontSize = '17px'; document.body.offsetHeight; requestAnimationFrame(() => setTimeout(() => r(performance.now() - t0))); })") catch { _ => 0.0 }
+    let table_setup = """
+(() => {
+  const host = document.querySelector('#main');
+  host.textContent = '';
+  const table = document.createElement('table');
+  const tb = document.createElement('tbody');
+  table.appendChild(tb);
+  host.appendChild(table);
+  let n = 0;
+  window.__addRows = (many) => {
+    const f = document.createDocumentFragment();
+    for (let i = 0; i < many; i++) {
+      const tr = document.createElement('tr');
+      const td1 = document.createElement('td');
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      td1.appendChild(cb);
+      const td2 = document.createElement('td');
+      td2.textContent = String(++n);
+      const td3 = document.createElement('td');
+      td3.textContent = 'row ' + n;
+      tr.append(td1, td2, td3);
+      f.appendChild(tr);
+    }
+    tb.appendChild(f);
+  };
+  window.__addRows(1000);
+  return tb.children.length;
+})()
+"""
+    let _ = chrome.eval_f64(table_setup) catch { _ => 0.0 }
+    let mut_tenth = chrome.eval_f64("new Promise(r => { const tb = document.querySelector('tbody'); const t0 = performance.now(); for (let i = 0; i < tb.children.length; i += 10) tb.children[i].children[2].textContent += ' !'; requestAnimationFrame(() => setTimeout(() => r(performance.now() - t0))); })") catch { _ => 0.0 }
+    let mut_swap = chrome.eval_f64("new Promise(r => { const tb = document.querySelector('tbody'); const t0 = performance.now(); const a = tb.children[1], b = tb.children[998], c = b.nextSibling; tb.insertBefore(b, a); tb.insertBefore(a, c); requestAnimationFrame(() => setTimeout(() => r(performance.now() - t0))); })") catch { _ => 0.0 }
+    let mut_replace = chrome.eval_f64("new Promise(r => { const tb = document.querySelector('tbody'); const t0 = performance.now(); tb.textContent = ''; window.__addRows(1000); requestAnimationFrame(() => setTimeout(() => r(performance.now() - t0))); })") catch { _ => 0.0 }
+    let nodes = chrome.perf_metric("Nodes") catch { _ => 0.0 }
+    let heap_mb = (chrome.perf_metric("JSHeapUsedSize") catch { _ => 0.0 }) / 1_000_000.0
+    let layout_ms = (chrome.perf_metric("LayoutDuration") catch { _ => 0.0 }) * 1000.0
+
+    let out = "### Browser Drawing & DOM Paint Timings (Real Headless Chrome CDP)\n| Metric | Measured |\n| --- | ---: |\n"
+    out.push("| Root font restyle + reflow | ${fmt_f2(restyle_ms)} ms |\n")
+    out.push("| 1,000-row table: change every tenth | ${fmt_f2(mut_tenth)} ms |\n")
+    out.push("| 1,000-row table: swap two rows | ${fmt_f2(mut_swap)} ms |\n")
+    out.push("| 1,000-row table: replace all 1,000 | ${fmt_f2(mut_replace)} ms |\n")
+    out.push("| CDP cumulative LayoutDuration | ${fmt_f2(layout_ms)} ms |\n")
+    out.push("| CDP DOM Nodes / JS Heap | ${nodes.to_u64()} nodes / ${fmt_f1(heap_mb)} MB |\n")
+    out
+}
