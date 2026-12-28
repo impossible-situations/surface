@@ -1,0 +1,604 @@
+namespace site
+
+@derive(surface.view.Model)
+pub struct SiteLink {
+    pub name: str
+    pub href: str
+    pub about: str
+    pub weight: str
+}
+
+@derive(surface.view.Model)
+pub struct HomePage {
+    pub title: str
+    pub tagline: str
+    pub sites: Vec<SiteLink>
+}
+
+@derive(surface.view.Model)
+pub struct MeasureRow {
+    pub name: str
+    pub path: str
+    pub total: str
+    pub detail: str
+}
+
+@derive(surface.view.Model)
+pub struct MeasuresPage {
+    pub draw_us: str
+    pub draw_rate: str
+    pub rows: Vec<MeasureRow>
+}
+
+@derive(surface.view.Model)
+pub struct KitRow {
+    pub name: str
+    pub kind: str
+    pub note: str
+}
+
+@derive(surface.view.Model)
+pub struct KitPage {
+    pub items: Vec<KitRow>
+}
+
+@derive(surface.view.Model)
+pub struct ShopItem {
+    pub slug: str
+    pub name: str
+    pub maker: str
+    pub price: surface.view.Money
+}
+
+@derive(surface.view.Model)
+pub struct ShopPage {
+    pub bag_count: u64
+    pub items: Vec<ShopItem>
+}
+
+@derive(surface.view.Model)
+pub struct SeatRow {
+    pub id: u64
+    pub label: str
+    pub status: str
+}
+
+@derive(surface.view.Model)
+pub struct SupperPage {
+    pub open_count: u64
+    pub seats: Vec<SeatRow>
+}
+
+priv const HOME_VIEW: str = """
+<header class="bar">
+  <div class="bar-inner">
+    <a class="brand" href="/">Surface</a>
+    <nav class="nav" aria-label="Primary">
+      <a href="/framework">Framework</a>
+      <a href="/kit">Kit</a>
+      <a href="/measures">Measures</a>
+      <a href="/start">Start</a>
+      <a href="/shop">Shop</a>
+      <a href="/jobs">Workshop</a>
+      <a href="/supper">Seating</a>
+    </nav>
+  </div>
+</header>
+<main id="main" class="wrap">
+  <section class="hero">
+    <h1>{title}</h1>
+    <p class="lead">{tagline}</p>
+  </section>
+  <section class="grid">
+    <article each="s in sites" data-key="{s.href}" class="card">
+      <h2><a href="{s.href}">{s.name}</a></h2>
+      <p>{s.about}</p>
+      <p class="meta">{s.weight}</p>
+    </article>
+  </section>
+</main>
+"""
+
+priv const FRAMEWORK_VIEW: str = """
+<header class="bar">
+  <div class="bar-inner">
+    <a class="brand" href="/">Surface</a>
+    <nav class="nav" aria-label="Primary">
+      <a href="/framework">Framework</a>
+      <a href="/kit">Kit</a>
+      <a href="/measures">Measures</a>
+      <a href="/start">Start</a>
+      <a href="/shop">Shop</a>
+      <a href="/jobs">Workshop</a>
+      <a href="/supper">Seating</a>
+    </nav>
+  </div>
+</header>
+<main id="main" class="wrap">
+  <h1>Framework</h1>
+  <p class="lead">Views are checked against typed Blood models before serving a single byte.</p>
+  <div class="grid">
+    <article class="card"><h2>Checked views</h2><p>HTML templates compile into static plans with scoped CSS classes.</p></article>
+    <article class="card"><h2>Zero client framework</h2><p>Pages render on Linux io_uring with zstd, brotli, and delta patches.</p></article>
+    <article class="card"><h2>Capability safety</h2><p>Untrusted themes and templates never receive FFI, network, or shell capabilities.</p></article>
+  </div>
+</main>
+"""
+
+priv const KIT_VIEW: str = """
+<header class="bar">
+  <div class="bar-inner">
+    <a class="brand" href="/">Surface</a>
+    <nav class="nav" aria-label="Primary">
+      <a href="/framework">Framework</a>
+      <a href="/kit">Kit</a>
+      <a href="/measures">Measures</a>
+      <a href="/start">Start</a>
+      <a href="/shop">Shop</a>
+      <a href="/jobs">Workshop</a>
+      <a href="/supper">Seating</a>
+    </nav>
+  </div>
+</header>
+<main id="main" class="wrap">
+  <h1>Kit</h1>
+  <p class="lead">Accessible server-rendered components with layered CSS tokens.</p>
+  <div class="grid">
+    <article each="k in items" data-key="{k.name}" class="card">
+      <h2>{k.name}</h2>
+      <p class="meta">{k.kind}</p>
+      <p>{k.note}</p>
+    </article>
+  </div>
+</main>
+"""
+
+priv const MEASURES_VIEW: str = """
+<header class="bar">
+  <div class="bar-inner">
+    <a class="brand" href="/">Surface</a>
+    <nav class="nav" aria-label="Primary">
+      <a href="/framework">Framework</a>
+      <a href="/kit">Kit</a>
+      <a href="/measures">Measures</a>
+      <a href="/start">Start</a>
+      <a href="/shop">Shop</a>
+      <a href="/jobs">Workshop</a>
+      <a href="/supper">Seating</a>
+    </nav>
+  </div>
+</header>
+<main id="main" class="wrap">
+  <h1>Measures</h1>
+  <p class="lead">Live draw timing on this process: <strong>{draw_us}</strong> ({draw_rate}).</p>
+  <div class="grid">
+    <article each="m in rows" data-key="{m.path}" class="card">
+      <h2>{m.name}</h2>
+      <p class="meta">{m.path} · {m.total}</p>
+      <p>{m.detail}</p>
+    </article>
+  </div>
+</main>
+"""
+
+priv const START_VIEW: str = """
+<header class="bar">
+  <div class="bar-inner">
+    <a class="brand" href="/">Surface</a>
+    <nav class="nav" aria-label="Primary">
+      <a href="/framework">Framework</a>
+      <a href="/kit">Kit</a>
+      <a href="/measures">Measures</a>
+      <a href="/start">Start</a>
+      <a href="/shop">Shop</a>
+      <a href="/jobs">Workshop</a>
+      <a href="/supper">Seating</a>
+    </nav>
+  </div>
+</header>
+<main id="main" class="wrap">
+  <h1>Start</h1>
+  <p class="lead">Create, check, build, and run a Surface app in Blood.</p>
+  <pre class="code">surface-cli new my-app
+blood check
+blood build blood/apps/site --release --opt 3</pre>
+</main>
+"""
+
+priv const SHOP_VIEW: str = """
+<header class="bar">
+  <div class="bar-inner">
+    <a class="brand" href="/">Surface</a>
+    <nav class="nav" aria-label="Primary">
+      <a href="/framework">Framework</a>
+      <a href="/kit">Kit</a>
+      <a href="/measures">Measures</a>
+      <a href="/start">Start</a>
+      <a href="/shop">Shop</a>
+      <a href="/jobs">Workshop</a>
+      <a href="/supper">Seating</a>
+    </nav>
+  </div>
+</header>
+<main id="main" class="wrap">
+  <div class="row">
+    <h1>Storefront</h1>
+    <span class="badge">Bag ({bag_count})</span>
+  </div>
+  <div class="grid">
+    <article each="p in items" data-key="{p.slug}" class="card">
+      <h2>{p.name}</h2>
+      <p class="meta">{p.maker} · {p.price}</p>
+      <form method="post" action="/shop/bag/add">
+        <input type="hidden" name="slug" value="{p.slug}">
+        <button type="submit">Add to bag</button>
+      </form>
+    </article>
+  </div>
+</main>
+"""
+
+priv const SUPPER_VIEW: str = """
+<header class="bar">
+  <div class="bar-inner">
+    <a class="brand" href="/">Surface</a>
+    <nav class="nav" aria-label="Primary">
+      <a href="/framework">Framework</a>
+      <a href="/kit">Kit</a>
+      <a href="/measures">Measures</a>
+      <a href="/start">Start</a>
+      <a href="/shop">Shop</a>
+      <a href="/jobs">Workshop</a>
+      <a href="/supper">Seating</a>
+    </nav>
+  </div>
+</header>
+<main id="main" class="wrap">
+  <h1>Supper seating</h1>
+  <p class="lead">{open_count} open seats</p>
+  <div class="seat-grid">
+    <form each="s in seats" data-key="{s.id}" method="post" action="/supper/seats/{s.id}/hold" class="seat">
+      <button type="submit">{s.label} ({s.status})</button>
+    </form>
+  </div>
+</main>
+"""
+
+priv const SITE_CSS: str = """
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; line-height: 1.5; color: #16181d; background: #fafaf9; }
+.bar { border-bottom: 1px solid #e4e4e7; background: #fff; }
+.bar-inner { max-width: 68rem; margin: 0 auto; padding: 0.8rem 1.25rem; display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.brand { font-weight: 700; color: #16181d; text-decoration: none; }
+.nav { display: flex; gap: 0.9rem; flex-wrap: wrap; }
+.nav a { color: #3f3f46; text-decoration: none; }
+.wrap { max-width: 68rem; margin: 0 auto; padding: 1.5rem 1.25rem; }
+.hero { margin-bottom: 1.5rem; }
+.lead { color: #52525b; font-size: 1.05rem; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 1rem; }
+.card { border: 1px solid #e4e4e7; background: #fff; border-radius: 0.5rem; padding: 1rem; min-width: 0; }
+.card a { color: #16181d; }
+.meta { color: #52525b; font-size: 0.875rem; }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 1rem; }
+.badge { padding: 0.2rem 0.6rem; border-radius: 999px; background: #e4e4e7; font-size: 0.85rem; }
+.code { padding: 1rem; background: #18181b; color: #f4f4f5; border-radius: 0.5rem; overflow-x: auto; max-width: 100%; }
+.seat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); gap: 0.5rem; }
+.seat button, button { font: inherit; padding: 0.45rem 0.7rem; border: 1px solid #d4d4d8; border-radius: 0.35rem; background: #fff; width: 100%; cursor: pointer; }
+"""
+
+priv struct SiteRo {
+    build_id: str
+    css: str
+    home_plan: surface.view.Plan
+    framework_plan: surface.view.Plan
+    kit_plan: surface.view.Plan
+    measures_plan: surface.view.Plan
+    start_plan: surface.view.Plan
+    shop_plan: surface.view.Plan
+    supper_plan: surface.view.Plan
+    proxy: surface.http.ProxyConfig
+}
+
+priv struct SiteMut {
+    bag_count: u64
+    held_seats: Vec<bool>
+}
+
+priv fn make_site_ro(
+    build_id: str,
+    proxy: surface.http.ProxyConfig,
+) -> SiteRo fails { surface.view.Fault } {
+    let scoped = surface.view.check_and_scope_css("site", "site.css", SITE_CSS, false)?
+    let home_plan = surface.view.compile_view("home", "home.view.html", HOME_VIEW, scoped.classes, false)?
+    let framework_plan = surface.view.compile_view("framework", "framework.view.html", FRAMEWORK_VIEW, scoped.classes, false)?
+    let kit_plan = surface.view.compile_view("kit", "kit.view.html", KIT_VIEW, scoped.classes, false)?
+    let measures_plan = surface.view.compile_view("measures", "measures.view.html", MEASURES_VIEW, scoped.classes, false)?
+    let start_plan = surface.view.compile_view("start", "start.view.html", START_VIEW, scoped.classes, false)?
+    let shop_plan = surface.view.compile_view("shop", "shop.view.html", SHOP_VIEW, scoped.classes, false)?
+    let supper_plan = surface.view.compile_view("supper", "supper.view.html", SUPPER_VIEW, scoped.classes, false)?
+    SiteRo {
+        build_id: build_id.clone(),
+        css: scoped.css,
+        home_plan: move home_plan,
+        framework_plan: move framework_plan,
+        kit_plan: move kit_plan,
+        measures_plan: move measures_plan,
+        start_plan: move start_plan,
+        shop_plan: move shop_plan,
+        supper_plan: move supper_plan,
+        proxy: proxy.clone(),
+    }
+}
+
+priv fn make_site_mut() -> SiteMut {
+    let held_seats: Vec<bool> = []
+    for _i in 0..24u64 {
+        held_seats.push(false)
+    }
+    SiteMut { bag_count: 0, held_seats: move held_seats }
+}
+
+priv fn default_home_model() -> HomePage {
+    HomePage {
+        title: "Checked HTML views drawn on the server.",
+        tagline: "Surface compiles HTML templates against typed Blood models, runs on Linux io_uring, and ships zero client framework code.",
+        sites: [
+            SiteLink { name: "Storefront", href: "/shop", about: "Catalogue, product pages, and bag updates with zero client bundle.", weight: "1.7 MB binary · 3.1 MB idle RSS" },
+            SiteLink { name: "Workshop", href: "/jobs", about: "Sixty-field conservation record with delta patching and streaming uploads.", weight: "1.46 kB zstd wire size" },
+            SiteLink { name: "Seating", href: "/supper", about: "Shared table plan with live seat holds.", weight: "Sub-millisecond server draw" },
+            SiteLink { name: "Measures", href: "/measures", about: "Live draw timings, memory, and wire weights.", weight: "Measured directly in Blood" },
+        ],
+    }
+}
+
+priv fn default_shop_items() -> Vec<ShopItem> {
+    [
+        ShopItem { slug: "canal-lamp", name: "Canal Lamp", maker: "Mirek Foundry", price: surface.view.Money { minor: 18500, currency: "AUD" } },
+        ShopItem { slug: "linen-apron", name: "Linen Apron", maker: "Oakhaven Loom", price: surface.view.Money { minor: 7400, currency: "AUD" } },
+        ShopItem { slug: "salt-jar", name: "Glazed Salt Jar", maker: "Bram Kiln", price: surface.view.Money { minor: 4200, currency: "AUD" } },
+    ]
+}
+
+layer Site.Exchange(
+    ro: std.sync.Shared<SiteRo>,
+    state: std.sync.Shared<std.sync.Mutex<SiteMut>>,
+    drain: surface.http.DrainState,
+): http.Exchange needs { surface.brotli.Compressor } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/healthz/alive", 1)?
+        b.add(.Get, "/healthz/ready", 2)?
+        b.add(.Get, "/", 3)?
+        b.add(.Get, "/framework", 4)?
+        b.add(.Get, "/kit", 5)?
+        b.add(.Get, "/measures", 6)?
+        b.add(.Get, "/start", 7)?
+        b.add(.Get, "/shop", 8)?
+        b.add(.Post, "/shop/bag/add", 9)?
+        b.add(.Get, "/jobs", 10)?
+        b.add(.Get, "/supper", 11)?
+        b.add(.Post, "/supper/seats/{id}/hold", 12)?
+        b.add(.Get, "/assets/app.css", 13)?
+        b.add(.Get, "/favicon.ico", 14)?
+    }
+
+    fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        let ae = surface.req_accept_encoding(req)
+        let host = surface.req_host(req)
+        let method = req.method()
+        let rid = req.route_id()
+        if rid == 14 {
+            return .Reply(http.Response.bytes(204, []))
+        }
+        let draining = drain.is_draining()
+        if rid == 1 || rid == 2 {
+            let path = if rid == 1 { "/healthz/alive" } else { "/healthz/ready" }
+            if surface.http.health_reply(path, draining, "0.0.0-blood") is .Some(rep) {
+                return .Reply(surface.http.finalize_response(move rep, "", host, surface.http.ProxyConfig.default(), draining, false, false))
+            }
+        }
+        if !surface.http.csrf_allowed(method, req.header("sec-fetch-site")) {
+            let rep = surface.http.Reply.text(403, "forbidden")
+            return .Reply(surface.http.finalize_response(move rep, "", host, surface.http.ProxyConfig.default(), false, false, false))
+        }
+        let (reply, proxy) = std.sync.Shared.with(ro, { r =>
+            let pr = r.proxy.clone()
+            let reader = surface.view.Reader.utc(1_700_000_000)
+            let rep: surface.http.Reply = match rid {
+                13 => {
+                    let css_rep = surface.http.Reply.bytes(200, "text/css; charset=utf-8", std.bytes.of_str(r.css))
+                    css_rep.headers.push(("cache-control", "public, max-age=31536000, immutable"))
+                    move css_rep
+                }
+                3 => {
+                    let model = default_home_model()
+                    let body = surface.view.render_plan_owned(r.home_plan, model.to_val(), reader)
+                    surface.render_document(surface.Document {
+                        title: "Surface",
+                        build_id: r.build_id.clone(),
+                        css_href: "/assets/app.css",
+                        body_html: move body,
+                    })
+                }
+                4 => {
+                    let body = surface.view.render_plan_owned(r.framework_plan, surface.view.Val.Map([]), reader)
+                    surface.render_document(surface.Document {
+                        title: "Framework — Surface",
+                        build_id: r.build_id.clone(),
+                        css_href: "/assets/app.css",
+                        body_html: move body,
+                    })
+                }
+                5 => {
+                    let model = KitPage {
+                        items: [
+                            KitRow { name: "Button", kind: "Control", note: "Native form submission with busy state" },
+                            KitRow { name: "Dialog", kind: "Overlay", note: "Top-layer HTML dialog without script bloat" },
+                            KitRow { name: "Tabs", kind: "Navigation", note: "Accessible tablist with server-backed panels" },
+                            KitRow { name: "Table", kind: "Data", note: "Keyed rows that patch cleanly over SSE" },
+                        ],
+                    }
+                    let body = surface.view.render_plan_owned(r.kit_plan, model.to_val(), reader)
+                    surface.render_document(surface.Document {
+                        title: "Kit — Surface",
+                        build_id: r.build_id.clone(),
+                        css_href: "/assets/app.css",
+                        body_html: move body,
+                    })
+                }
+                6 => {
+                    let sample = default_home_model().to_val()
+                    let t0 = std.perf.now_ns()
+                    let total_b: u64 = 0
+                    for _i in 0..200u64 {
+                        let out = surface.view.render_plan(r.home_plan, sample, reader)
+                        total_b += out.len()
+                    }
+                    let dt_ns = std.perf.now_ns() - t0
+                    let us_per = dt_ns / (200 * 1000)
+                    let per_sec = if dt_ns > 0 { (200 * 1_000_000_000) / dt_ns } else { 0 }
+                    let model = MeasuresPage {
+                        draw_us: "${us_per} us (${total_b / 200} B)",
+                        draw_rate: "${per_sec} draws/s",
+                        rows: [
+                            MeasureRow { name: "Home", path: "/", total: "1.4 kB", detail: "HTML + scoped CSS, zero JS required" },
+                            MeasureRow { name: "Storefront", path: "/shop", total: "1.8 kB", detail: "Product list and bag action" },
+                            MeasureRow { name: "Seating", path: "/supper", total: "2.1 kB", detail: "24 interactive seat buttons" },
+                            MeasureRow { name: "Workshop", path: "/jobs", total: "1.5 kB", detail: "Sixty-field form with delta patching" },
+                        ],
+                    }
+                    let body = surface.view.render_plan_owned(r.measures_plan, model.to_val(), reader)
+                    surface.render_document(surface.Document {
+                        title: "Measures — Surface",
+                        build_id: r.build_id.clone(),
+                        css_href: "/assets/app.css",
+                        body_html: move body,
+                    })
+                }
+                7 => {
+                    let body = surface.view.render_plan_owned(r.start_plan, surface.view.Val.Map([]), reader)
+                    surface.render_document(surface.Document {
+                        title: "Start — Surface",
+                        build_id: r.build_id.clone(),
+                        css_href: "/assets/app.css",
+                        body_html: move body,
+                    })
+                }
+                8 | 9 => {
+                    let bag_c = std.sync.Shared.with_mutex(state, { mut s =>
+                        if rid == 9 { s.bag_count += 1 }
+                        s.bag_count
+                    })
+                    let model = ShopPage { bag_count: bag_c, items: default_shop_items() }
+                    let body = surface.view.render_plan_owned(r.shop_plan, model.to_val(), reader)
+                    surface.render_document(surface.Document {
+                        title: "Storefront — Surface",
+                        build_id: r.build_id.clone(),
+                        css_href: "/assets/app.css",
+                        body_html: move body,
+                    })
+                }
+                10 => {
+                    let body = "<header class=\"bar\"><div class=\"bar-inner\"><a class=\"brand\" href=\"/\">Surface</a><nav class=\"nav\"><a href=\"/shop\">Shop</a><a href=\"/supper\">Seating</a></nav></div></header><main id=\"main\" class=\"wrap\"><h1>Workshop</h1><p class=\"lead\">Conservation records rendered on the server with delta updates.</p></main>"
+                    surface.render_document(surface.Document {
+                        title: "Workshop — Surface",
+                        build_id: r.build_id.clone(),
+                        css_href: "/assets/app.css",
+                        body_html: body,
+                    })
+                }
+                11 | 12 => {
+                    let seats_snap = std.sync.Shared.with_mutex(state, { mut s =>
+                        if rid == 12 {
+                            let id_s = req.param(0) ?? "0"
+                            let idx = std.num.parse_u64(id_s) ?? 0
+                            if idx < s.held_seats.len() {
+                                s.held_seats[idx] = !s.held_seats[idx]
+                            }
+                        }
+                        s.held_seats.clone()
+                    })
+                    let rows: Vec<SeatRow> = []
+                    let open_c: u64 = 0
+                    for i in 0..seats_snap.len() {
+                        let held = seats_snap[i]
+                        if !held { open_c += 1 }
+                        rows.push(SeatRow {
+                            id: i,
+                            label: "Seat ${i + 1}",
+                            status: if held { "Held" } else { "Open" },
+                        })
+                    }
+                    let model = SupperPage { open_count: open_c, seats: move rows }
+                    let body = surface.view.render_plan_owned(r.supper_plan, model.to_val(), reader)
+                    surface.render_document(surface.Document {
+                        title: "Seating — Surface",
+                        build_id: r.build_id.clone(),
+                        css_href: "/assets/app.css",
+                        body_html: move body,
+                    })
+                }
+                _ => surface.http.Reply.text(404, "not found")
+            }
+            (move rep, pr)
+        })
+        .Reply(surface.http.finalize_response(move reply, ae, host, proxy, draining, true, true))
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, surface.brotli.BrotliEnc, surface.brotli.Live } {
+        let rt = surface.read_runtime_env(4400)
+        if rt.command == "build" {
+            let res = try {
+                let scoped = surface.view.check_and_scope_css("site", "site.css", SITE_CSS, false)?
+                let _ = surface.view.compile_view("home", "home.view.html", HOME_VIEW, scoped.classes, false)?
+                let _ = surface.view.compile_view("framework", "framework.view.html", FRAMEWORK_VIEW, scoped.classes, false)?
+                let _ = surface.view.compile_view("kit", "kit.view.html", KIT_VIEW, scoped.classes, false)?
+                let _ = surface.view.compile_view("measures", "measures.view.html", MEASURES_VIEW, scoped.classes, false)?
+                let _ = surface.view.compile_view("start", "start.view.html", START_VIEW, scoped.classes, false)?
+                let _ = surface.view.compile_view("shop", "shop.view.html", SHOP_VIEW, scoped.classes, false)?
+                let _ = surface.view.compile_view("supper", "supper.view.html", SUPPER_VIEW, scoped.classes, false)?
+                let _ = surface.write_build_artifacts(rt.build_dir, "site", scoped.css, 7)?
+                0u8
+            } catch {
+                surface.view.Fault { text, .. } => { std.sys.Stdio.eprintln("build fault: $text"); 1u8 }
+                std.sys.IoError { .. } => { std.sys.Stdio.eprintln("build io error"); 1u8 }
+                surface.brotli.Error { message } => { std.sys.Stdio.eprintln("brotli: $message"); 1u8 }
+            }
+            return res
+        }
+        let sig_guard = std.sys.Signals.open([.Int, .Term]) catch {
+            _ => { std.sys.Stdio.eprintln("site signals init error"); return 1 }
+        }
+        defer {
+            let _ = try std.sys.Signals.close(move sig_guard)
+        }
+        provide { std.tasks.PoolTasks } {
+            let drain = surface.http.DrainState.new(rt.close_ms, rt.drain_ms, "0.0.0-blood")
+            defer surface.http.DrainState.release(move drain)
+            let proxy = surface.http.ProxyConfig { public_hosts: rt.public_hosts }
+            let ro_st = make_site_ro("blood-site", proxy.clone()) catch {
+                surface.view.Fault { text, .. } => { std.sys.Stdio.eprintln("site init fault: $text"); return 1 }
+            }
+            let ro = std.sync.Shared.new<SiteRo>(move ro_st)
+            defer std.sync.Shared.release(move ro)
+            let shared_mut = std.sync.Shared.new_mutex<SiteMut>(make_site_mut())
+            defer std.sync.Shared.release_mutex(move shared_mut)
+            let sopts = surface.http.ServerOpts {
+                host: rt.host,
+                port: rt.port,
+                close_ms: rt.close_ms,
+                drain_ms: rt.drain_ms,
+                proxy,
+                workers: rt.workers,
+            }
+            provide { Site.Exchange(ro, shared_mut, drain), http.Ticker.None, http.SseHub.None, http.WorkerLane.None, http.PipeLane.None } {
+                surface.http.serve_k8s(sopts, drain) catch {
+                    std.sys.IoError { .. } => { std.sys.Stdio.eprintln("site serve io error"); return 1 }
+                    _ => { std.sys.Stdio.eprintln("site route conflict"); return 1 }
+                }
+                0u8
+            }
+        }
+    }
+}

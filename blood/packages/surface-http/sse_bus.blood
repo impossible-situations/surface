@@ -1,0 +1,319 @@
+namespace surface.http
+
+priv struct TopicEntry {
+    topic: str
+    conns: Vec<http.ConnId>
+}
+
+priv struct ShardData {
+    owner_reactor: u64
+    wake: http.OffloadWake
+    max_pending: u64
+    topics: Vec<TopicEntry>
+    pending: Vec<http.SseDelivery>
+}
+
+pub struct SseBus {
+    shards: std.sync.Shared<std.sync.Mutex<Vec<ShardData>>>
+    has_subs: std.sync.Shared<std.sync.Atomic<u64>>
+    has_pending: std.sync.Shared<std.sync.Atomic<u64>>
+}
+
+priv fn shard_bit(shard_id: u64) -> u64 {
+    if shard_id < 63 { 1u64 << shard_id } else { 1u64 << 63 }
+}
+
+priv fn shard_has_subs(sh: ShardData) -> bool {
+    for te in sh.topics {
+        if !te.conns.is_empty() { return true }
+    }
+    false
+}
+
+priv fn sync_masks(
+    shards: Vec<ShardData>,
+    has_subs: std.sync.Shared<std.sync.Atomic<u64>>,
+    has_pending: std.sync.Shared<std.sync.Atomic<u64>>,
+) {
+    let subs_mask: u64 = 0
+    let pend_mask: u64 = 0
+    let i: u64 = 0
+    while i < shards.len() {
+        let bit = shard_bit(i)
+        if shard_has_subs(shards[i]) { subs_mask = subs_mask | bit }
+        if !shards[i].pending.is_empty() { pend_mask = pend_mask | bit }
+        i += 1
+    }
+    std.sync.Shared.with(has_subs, { a => a.store(subs_mask, .Release) })
+    std.sync.Shared.with(has_pending, { a => a.store(pend_mask, .Release) })
+}
+
+pub fn SseBus.new(workers: u64, max_pending_per_conn: u64) -> SseBus {
+    let n: u64 = if workers < 1 { 1 } else { workers }
+    let cap: u64 = if max_pending_per_conn == 0 { 64 } else { max_pending_per_conn }
+    let list: Vec<ShardData> = Vec.new_linear<ShardData>()
+    for _i in 0..n {
+        list.push_linear(ShardData {
+            owner_reactor: 0,
+            wake: http.OffloadWake.none(),
+            max_pending: cap,
+            topics: [],
+            pending: [],
+        })
+    }
+    SseBus {
+        shards: std.sync.Shared.new_mutex<Vec<ShardData>>(move list),
+        has_subs: std.sync.Shared.new_atomic<u64>(0),
+        has_pending: std.sync.Shared.new_atomic<u64>(0),
+    }
+}
+
+pub fn SseBus.share(bus: SseBus) -> SseBus {
+    SseBus {
+        shards: bus.shards.share(),
+        has_subs: bus.has_subs.share(),
+        has_pending: bus.has_pending.share(),
+    }
+}
+
+pub fn SseBus.release(move bus: SseBus) {
+    std.sync.Shared.release_mutex_with(move bus.shards) { move list =>
+        for sh in move list {
+            sh.wake.release()
+        }
+    }
+    std.sync.Shared.release_atomic(move bus.has_subs)
+    std.sync.Shared.release_atomic(move bus.has_pending)
+}
+
+priv fn signal_and_release_all(move wakes: Vec<http.OffloadWake>) {
+    for w in move wakes {
+        w.signal()
+        w.release()
+    }
+}
+
+priv fn count_pending_for_conn(pending: Vec<http.SseDelivery>, conn: http.ConnId) -> u64 {
+    let raw = conn.raw()
+    let c: u64 = 0
+    for d in pending {
+        if d.conn.raw() == raw { c += 1 }
+    }
+    c
+}
+
+priv fn find_topic_idx(topics: Vec<TopicEntry>, topic: str) -> Option<u64> {
+    let i: u64 = 0
+    while i < topics.len() {
+        if topics[i].topic == topic { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+pub layer SseBus.Shard(bus: SseBus, shard_id: u64): http.SseHub {
+    fn is_active() -> bool { true }
+
+    fn subscribe(conn: http.ConnId, topic: str) -> bool {
+        let bit = shard_bit(shard_id)
+        let ok = std.sync.Shared.with_mutex(bus.shards, { mut list =>
+            if shard_id >= list.len() { return false }
+            let raw = conn.raw()
+            match find_topic_idx(list[shard_id].topics, topic) {
+                .Some(idx) => {
+                    let already = false
+                    for c in list[shard_id].topics[idx].conns {
+                        if c.raw() == raw { already = true }
+                    }
+                    if !already {
+                        list[shard_id].topics[idx].conns.push(conn)
+                    }
+                }
+                .None => {
+                    list[shard_id].topics.push(TopicEntry { topic: topic.clone(), conns: [conn] })
+                }
+            }
+            let prev = std.sync.Shared.with(bus.has_subs, { a => a.load(.Acquire) })
+            std.sync.Shared.with(bus.has_subs, { a => a.store(prev | bit, .Release) })
+            true
+        })
+        ok
+    }
+
+    fn unsubscribe(conn: http.ConnId, topic: str) {
+        let bit = shard_bit(shard_id)
+        let mask = std.sync.Shared.with(bus.has_subs, { a => a.load(.Acquire) })
+        if (mask & bit) == 0 { return }
+        std.sync.Shared.with_mutex(bus.shards, { mut list =>
+            if shard_id >= list.len() { return }
+            let raw = conn.raw()
+            if find_topic_idx(list[shard_id].topics, topic) is .Some(idx) {
+                let next: Vec<http.ConnId> = []
+                for c in list[shard_id].topics[idx].conns {
+                    if c.raw() != raw { next.push(c) }
+                }
+                list[shard_id].topics[idx].conns = move next
+            }
+            sync_masks(list, bus.has_subs, bus.has_pending)
+        })
+    }
+
+    fn unsubscribe_all(conn: http.ConnId) {
+        let bit = shard_bit(shard_id)
+        let mask = std.sync.Shared.with(bus.has_subs, { a => a.load(.Acquire) })
+        let pmask = std.sync.Shared.with(bus.has_pending, { a => a.load(.Acquire) })
+        if (mask & bit) == 0 && (pmask & bit) == 0 { return }
+        std.sync.Shared.with_mutex(bus.shards, { mut list =>
+            if shard_id >= list.len() { return }
+            let raw = conn.raw()
+            let updated: Vec<TopicEntry> = []
+            for te in list[shard_id].topics {
+                let next: Vec<http.ConnId> = []
+                for c in te.conns {
+                    if c.raw() != raw { next.push(c) }
+                }
+                if !next.is_empty() {
+                    updated.push(TopicEntry { topic: te.topic.clone(), conns: move next })
+                }
+            }
+            list[shard_id].topics = move updated
+            if !list[shard_id].pending.is_empty() {
+                let old_p = std.mem.replace<Vec<http.SseDelivery>>(mut list[shard_id].pending, [])
+                let keep: Vec<http.SseDelivery> = []
+                for d in move old_p {
+                    if d.conn.raw() != raw { keep.push(move d) }
+                }
+                list[shard_id].pending = move keep
+            }
+            sync_masks(list, bus.has_subs, bus.has_pending)
+        })
+    }
+
+    fn publish(topic: str, frame: http.SseFrame) -> u64 {
+        if std.sync.Shared.with(bus.has_subs, { a => a.load(.Acquire) }) == 0 {
+            return 0
+        }
+        let (sent, wakes) = std.sync.Shared.with_mutex(bus.shards, { mut list =>
+            let total: u64 = 0
+            let to_wake: Vec<http.OffloadWake> = Vec.new_linear<http.OffloadWake>()
+            let i: u64 = 0
+            while i < list.len() {
+                if find_topic_idx(list[i].topics, topic) is .Some(tidx) {
+                    let cs = list[i].topics[tidx].conns.clone()
+                    let shard_sent: u64 = 0
+                    for c in cs {
+                        if count_pending_for_conn(list[i].pending, c) < list[i].max_pending {
+                            list[i].pending.push(http.SseDelivery { conn: c, frame: frame.clone() })
+                            shard_sent += 1
+                        }
+                    }
+                    if shard_sent > 0 {
+                        total += shard_sent
+                        if !(list[i].wake is .None) {
+                            to_wake.push_linear(list[i].wake.share())
+                        }
+                    }
+                }
+                i += 1
+            }
+            if total > 0 {
+                sync_masks(list, bus.has_subs, bus.has_pending)
+            }
+            (total, move to_wake)
+        })
+        signal_and_release_all(move wakes)
+        sent
+    }
+
+    fn push_to(conn: http.ConnId, frame: http.SseFrame) -> bool {
+        let (ok, wake) = std.sync.Shared.with_mutex(bus.shards, { mut list =>
+            if shard_id >= list.len() { return (false, http.OffloadWake.none()) }
+            if count_pending_for_conn(list[shard_id].pending, conn) >= list[shard_id].max_pending {
+                return (false, http.OffloadWake.none())
+            }
+            list[shard_id].pending.push(http.SseDelivery { conn, frame: frame.clone() })
+            sync_masks(list, bus.has_subs, bus.has_pending)
+            let w = if !(list[shard_id].wake is .None) { list[shard_id].wake.share() } else { http.OffloadWake.none() }
+            (true, move w)
+        })
+        wake.signal()
+        wake.release()
+        ok
+    }
+
+    fn drain_pending() -> Vec<http.SseDelivery> {
+        let bit = shard_bit(shard_id)
+        if (std.sync.Shared.with(bus.has_pending, { a => a.load(.Acquire) }) & bit) == 0 {
+            return []
+        }
+        std.sync.Shared.with_mutex(bus.shards, { mut list =>
+            if shard_id >= list.len() { return [] }
+            let drained = std.mem.replace<Vec<http.SseDelivery>>(mut list[shard_id].pending, [])
+            sync_masks(list, bus.has_subs, bus.has_pending)
+            move drained
+        })
+    }
+
+    fn subscriber_count(topic: str) -> u64 {
+        if std.sync.Shared.with(bus.has_subs, { a => a.load(.Acquire) }) == 0 {
+            return 0
+        }
+        std.sync.Shared.with_mutex(bus.shards, { list =>
+            let total: u64 = 0
+            for sh in list {
+                if find_topic_idx(sh.topics, topic) is .Some(tidx) {
+                    total += sh.topics[tidx].conns.len()
+                }
+            }
+            total
+        })
+    }
+
+    fn claim_reactor(reactor_id: u64, move wake: http.OffloadWake) -> bool {
+        if reactor_id == 0 {
+            wake.release()
+            return false
+        }
+        let incoming = move wake
+        let (ok, prev, notify) = std.sync.Shared.with_mutex(bus.shards, { mut list =>
+            if shard_id >= list.len() {
+                return (false, http.OffloadWake.none(), http.OffloadWake.none())
+            }
+            let cur_owner = list[shard_id].owner_reactor
+            if cur_owner != 0 && cur_owner != reactor_id {
+                (false, http.OffloadWake.none(), http.OffloadWake.none())
+            } else {
+                list[shard_id].owner_reactor = reactor_id
+                if incoming is .None {
+                    (true, http.OffloadWake.none(), http.OffloadWake.none())
+                } else {
+                    let next = std.mem.replace<http.OffloadWake>(mut incoming, http.OffloadWake.none())
+                    let notify_w = if !list[shard_id].pending.is_empty() {
+                        next.share()
+                    } else {
+                        http.OffloadWake.none()
+                    }
+                    let prev_w = std.mem.replace<http.OffloadWake>(mut list[shard_id].wake, move next)
+                    (true, move prev_w, move notify_w)
+                }
+            }
+        })
+        incoming.release()
+        prev.release()
+        notify.signal()
+        notify.release()
+        ok
+    }
+
+    fn release_reactor(reactor_id: u64) {
+        let prev = std.sync.Shared.with_mutex(bus.shards, { mut list =>
+            if shard_id < list.len() && reactor_id != 0 && list[shard_id].owner_reactor == reactor_id {
+                list[shard_id].owner_reactor = 0
+                std.mem.replace<http.OffloadWake>(mut list[shard_id].wake, http.OffloadWake.none())
+            } else {
+                http.OffloadWake.none()
+            }
+        })
+        prev.release()
+    }
+}

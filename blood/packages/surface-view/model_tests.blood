@@ -1,0 +1,50 @@
+namespace surface.view
+
+@derive(surface.view.Model, Copy, Eq)
+@surface.view.Model(rename_all: "kebab-case")
+pub enum Finish {
+    RawBrass
+    MossGreen
+}
+
+@derive(surface.view.Model)
+pub struct LampCard {
+    pub title: str
+    pub price: Money
+    pub finish: Finish
+    pub available: bool
+    pub tags: Vec<str>
+}
+
+test "derive Model produces accurate Ty and Val for structs and enums" {
+    let ty = Model.ty<LampCard>()
+    match ty {
+        .Struct { shape } => {
+            assert shape.name == "LampCard"
+            assert shape.fields.len() == 5
+            assert shape.fields[0].name == "title"
+            assert shape.fields[2].name == "finish"
+            match shape.fields[2].ty {
+                .Enum { name, values } => {
+                    assert name == "Finish"
+                    assert values.len() == 2
+                    assert values[0] == "raw-brass"
+                    assert values[1] == "moss-green"
+                }
+                _ => assert false
+            }
+        }
+        _ => assert false
+    }
+    let lamp = LampCard {
+        title: "Sample",
+        price: Money { minor: 18500, currency: "AUD" },
+        finish: .MossGreen,
+        available: true,
+        tags: ["table", "brass"],
+    }
+    let val = lamp.to_val()
+    assert val.field_cloned("title") == .Some(.Str("Sample"))
+    assert val.field_cloned("finish") == .Some(.Str("moss-green"))
+    assert val.field_cloned("available") == .Some(.Bool(true))
+}

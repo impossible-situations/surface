@@ -1,0 +1,13 @@
+Package {
+    name: "surface.changes"
+    src: "."
+    deps: [
+        Dep { name: "surface", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio], allow_ffi: true }
+        Dep { name: "pg", source: .Blood, caps: [.Clock, .Fs, .Net, .Random] }
+        Dep { name: "redis", source: .Blood, caps: [.Clock, .Fs, .Net, .Random] }
+    ]
+    test_deps: [
+        Dep { name: "verify", source: .Blood }
+    ]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+}

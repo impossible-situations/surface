@@ -1,0 +1,160 @@
+namespace surface.http
+
+test "ProxyConfig enforces PUBLIC_HOST origin, dev host allowlist, and Cloudflare/XFF IP" {
+    let cfg = ProxyConfig { public_hosts: ["app.test"], dev_mode: false }
+    assert is_public_host(cfg, "app.test")
+    assert is_public_host(cfg, "APP.TEST:443")
+    assert !is_public_host(cfg, "app.test:8443")
+    assert origin_for_host(cfg, "APP.TEST:443") == "https://app.test"
+    assert origin_for_host(cfg, "localhost:4400") == "http://localhost:4400"
+    assert origin_for_host(cfg, "evil.test") == "http://127.0.0.1"
+    assert allowed_dev_host(cfg, "localhost:4400")
+    assert !allowed_dev_host(cfg, "evil.test:4400")
+    assert local_path("/shop/canal?a=1")
+    assert !local_path("//evil.test")
+    assert !local_path("/\\evil.test")
+    assert resolve_client_ip(cfg, .Some("203.0.113.5"), .Some("1.1.1.1, 10.0.0.1"), "127.0.0.1") == "203.0.113.5"
+    assert resolve_client_ip(ProxyConfig { trust_cloudflare: false, trusted_hops: 2 }, .None, .Some("198.51.100.7, 10.0.0.2"), "127.0.0.1") == "198.51.100.7"
+}
+
+test "dynamic compression supports gzip, zstd, and brotli while skipping small payloads" {
+    provide { surface.brotli.BrotliEnc, surface.brotli.Live } {
+        let big = ""
+        for _i in 0..40u64 {
+            big.push("<p>Surface running natively in Blood behind Cloudflare and Istio!</p>")
+        }
+        let (gz, enc_gz) = compress_body(big, "text/html", "gzip", true, false)
+        assert enc_gz is .Gzip
+        assert gz.len() < big.len()
+
+        let (zs, enc_zs) = compress_body(big, "text/html", "zstd, br, gzip", true, true)
+        assert enc_zs is .Zstd
+        assert zs.len() < big.len()
+
+        let (br, enc_br) = compress_body(big, "text/html", "br, gzip", true, false)
+        assert enc_br is .Brotli
+        assert br.len() < big.len()
+        let decoded = brotli.decompress(br.view_of(), 1024 * 1024)?
+        assert std.text.from_utf8_slice(decoded.view_of())? == big
+
+        let (_, enc_small) = compress_body("hi", "text/html", "br, gzip", true, true)
+        assert enc_small is .Identity
+    }
+}
+
+test "idle-evicting SseGzipPack decompresses heartbeats and data events cleanly" {
+    let pack = SseGzipPack.new()
+    let stream = std.bytes.Bytes.new()
+    stream.push_bytes(pack.pack("event: build\ndata: v1\n\n").view_of())
+    stream.push_bytes(pack.pack(SSE_HEARTBEAT).view_of())
+    stream.push_bytes(pack.pack(SSE_HEARTBEAT).view_of())
+    stream.push_bytes(pack.pack(format_sse_data("<p>hello\nworld</p>")).view_of())
+    stream.push_bytes(pack.pack(SSE_HEARTBEAT).view_of())
+    stream.push_bytes(pack.finish().view_of())
+
+    let dec = std.compress.gzip.Decoder.new()
+    let out: Vec<u8> = []
+    let _ = dec.push_bounded(stream.view_of(), 1024 * 1024, mut out)?
+    let _ = dec.finish(mut out)?
+    let text = std.text.from_utf8_slice(out.view_of())?
+    assert text == "event: build\ndata: v1\n\n:\n\n:\n\ndata: <p>hello\ndata: world</p>\n\n:\n\n"
+}
+
+test "streaming MultipartStream parses files and rejects oversized uploads early" {
+    let boundary = parse_boundary("multipart/form-data; boundary=x")?
+    assert boundary == "x"
+    let stream = MultipartStream.new(boundary, 1024)
+    let raw = "--x\r\nContent-Disposition: form-data; name=\"files\"; filename=\"../../a.pdf\"\r\nContent-Type: application/pdf\r\n\r\n%PDF-1.4\nhello\r\n--x--\r\n"
+    let bytes: [u8] = raw
+    // Feed 17 bytes at a time to verify incremental chunked streaming
+    let pos: u64 = 0
+    while pos < bytes.len() {
+        let end = if pos + 17 < bytes.len() { pos + 17 } else { bytes.len() }
+        stream.feed(bytes[pos..end])?
+        pos = end
+    }
+    let parts = stream.finish()?
+    assert parts.len() == 1
+    assert parts[0].name == "files"
+    assert parts[0].filename == .Some("a.pdf")
+    assert detect_mime(parts[0].data.view_of()) == "application/pdf"
+
+    // Verify oversized upload fails immediately on the chunk that breaches limit
+    let capped = MultipartStream.new("x", 100)
+    let big_chunk = Vec.filled<u8>(120, 'a')
+    let res = try capped.feed(big_chunk.view_of())
+    assert res is .Err(.TooLarge)
+}
+
+test "h2c bridge serves multiplexed HTTP/2 cleartext requests with security headers" {
+    provide { std.sys.Host, std.tasks.PoolTasks, http.LiteralLookup, surface.brotli.BrotliEnc, surface.brotli.Live } {
+        let listener = std.sys.Net.listen(
+            std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr { addr: 0x7f00_0001 }, port: 0 },
+            std.sys.ListenOptions { reuse_addr: true },
+        )?
+        defer {
+            let _ = try std.sys.Net.close(move listener)
+        }
+        let port = std.sys.Net.local_port(listener)?
+        scope {
+            let cli = fork {
+                let ok = try {
+                    let url = http.parse_url("http://127.0.0.1:$port/jobs/j1")?
+                    let deadline = http.read_deadline(std.sys.Clock.now(), 5000)
+                    let client = http.H2Socket.connect(
+                        url,
+                        http.H2Policy { allow_http: true, allow_private_ips: true },
+                        tls.TrustStore.new(),
+                        http.H2Config {},
+                        deadline,
+                    )?
+                    defer http.H2Socket.close(move client)
+                    let req1 = http.H2Message.request(.Get, url)?
+                    let s1 = client.request(move req1)?
+                    let url2 = http.parse_url("http://127.0.0.1:$port/healthz/alive")?
+                    let req2 = http.H2Message.request(.Get, url2)?
+                    let s2 = client.request(move req2)?
+                    client.flush(deadline)?
+
+                    let got1 = false
+                    let got2 = false
+                    for _i in 0..2u64 {
+                        let ev = client.next(deadline)?
+                        match move ev {
+                            .Some(.Message { stream, message }) => {
+                                let body = std.text.from_utf8_lossy(message.body.view_of())
+                                let has_csp = false
+                                let has_nosniff = false
+                                for f in message.headers {
+                                    let n = std.text.from_utf8_lossy(f.name.view_of())
+                                    if n == "content-security-policy" { has_csp = true }
+                                    if n == "x-content-type-options" { has_nosniff = true }
+                                }
+                                if has_csp && has_nosniff {
+                                    if stream == s1 && body == "<h1>h2c GET /jobs/j1</h1>" { got1 = true }
+                                    if stream == s2 && body == "<h1>h2c GET /healthz/alive</h1>" { got2 = true }
+                                }
+                            }
+                            _ => ()
+                        }
+                    }
+                    client.drain()
+                    let _ = try client.flush(deadline)
+                    got1 && got2
+                } catch { _ => false }
+                ok
+            }
+            let peer_res = try std.sys.Net.accept(listener)
+            match move peer_res {
+                .Ok(peer) => {
+                    let _: Option<()> = try serve_h2c_conn(move peer, ProxyConfig.default(), 1_048_576, 5000, { req =>
+                        Reply.html(200, "<h1>h2c ${req.method} ${req.path}</h1>")
+                    })
+                }
+                .Err(_) => ()
+            }
+            let passed = std.tasks.Task.join_ok(move cli)
+            assert passed
+        }
+    }
+}

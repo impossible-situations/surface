@@ -1,0 +1,139 @@
+namespace surface.view
+
+pub const LANGUAGE: u64 = 2
+
+pub struct FileEntry {
+    pub path: str
+    pub bytes: Vec<u8>
+    pub over: bool = false
+}
+
+pub struct Files {
+    pub items: std.OrderedMap<str, FileEntry>
+}
+
+pub fn Files.new() -> Files {
+    Files { items: std.OrderedMap.new<str, FileEntry>() }
+}
+
+pub fn Files.insert(mut f: Files, name: str, path: str, move bytes: Vec<u8>, over: bool) {
+    f.items.insert(name.clone(), FileEntry { path: path.clone(), bytes: move bytes, over })
+}
+
+pub fn Files.get_text(f: Files, name: str) -> Option<str> {
+    if f.items.get_view(name) is .Some(entry) {
+        let s = std.text.from_utf8_slice(entry.bytes.view_of()) catch { _ => return .None }
+        return .Some(s)
+    }
+    .None
+}
+
+pub fn Files.contains(f: Files, name: str) -> bool {
+    f.items.get_view(name).is_some()
+}
+
+pub fn digest_hex12(bytes: [u8]) -> str {
+    let hash = std.crypto.sha256(bytes)
+    let hex = std.bytes.Bytes.with_capacity(12)
+    let digits: [u8; 16] = b"0123456789abcdef"
+    for i in 0..6u64 {
+        let b = hash[i]
+        hex.push_byte(digits[(b >> 4).to_u64()])
+        hex.push_byte(digits[(b & 0x0f).to_u64()])
+    }
+    hex.to_str() ?? ""
+}
+
+pub fn sha256_base64(bytes: [u8]) -> str {
+    let hash = std.crypto.sha256(bytes)
+    base64_encode(hash)
+}
+
+pub fn hashed_name(name: str, bytes: [u8]) -> str {
+    let d = digest_hex12(bytes)
+    let dot = find_last_dot(name)
+    if dot is .Some(idx) {
+        let stem: view str = name[0..idx]
+        let ext: view str = name[idx..]
+        "$stem.$d$ext"
+    } else {
+        "$name.$d"
+    }
+}
+
+priv fn find_last_dot(s: str) -> Option<u64> {
+    let b: [u8] = s
+    let found: Option<u64> = .None
+    for i in 0..b.len() {
+        if b[i] == '.' {
+            found = .Some(i)
+        }
+    }
+    found
+}
+
+pub fn base64_encode(input: [u8]) -> str {
+    let table: [u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    let out = std.bytes.Bytes.with_capacity(((input.len() + 2) / 3) * 4)
+    let i: u64 = 0
+    while i + 3 <= input.len() {
+        let n: u32 = (input[i].to_u32() << 16) | (input[i + 1].to_u32() << 8) | input[i + 2].to_u32()
+        out.push_byte(table[((n >> 18) & 63).to_u64()])
+        out.push_byte(table[((n >> 12) & 63).to_u64()])
+        out.push_byte(table[((n >> 6) & 63).to_u64()])
+        out.push_byte(table[(n & 63).to_u64()])
+        i += 3
+    }
+    let rem = input.len() - i
+    if rem == 1 {
+        let n: u32 = input[i].to_u32() << 16
+        out.push_byte(table[((n >> 18) & 63).to_u64()])
+        out.push_byte(table[((n >> 12) & 63).to_u64()])
+        out.push_byte('=')
+        out.push_byte('=')
+    } else if rem == 2 {
+        let n: u32 = (input[i].to_u32() << 16) | (input[i + 1].to_u32() << 8)
+        out.push_byte(table[((n >> 18) & 63).to_u64()])
+        out.push_byte(table[((n >> 12) & 63).to_u64()])
+        out.push_byte(table[((n >> 6) & 63).to_u64()])
+        out.push_byte('=')
+    }
+    out.to_str() ?? ""
+}
+
+pub fn trim_svg_symbols(svg: str, used: Set<str>) -> str {
+    let out = std.bytes.Bytes.with_capacity(svg.len())
+    let pos: u64 = 0
+    while pos < svg.len() {
+        let next = svg.find_from("<symbol", pos) catch {
+            _ => {
+                out.push_str(svg[pos..])
+                break
+            }
+        }
+        out.push_str(svg[pos..next])
+        let end_tag = svg.find_from("</symbol>", next) catch {
+            _ => {
+                out.push_str(svg[next..])
+                break
+            }
+        }
+        let end = end_tag + 9
+        let sym: view str = svg[next..end]
+        let keep = extract_symbol_id(sym) is .Some(id) && used.contains(id)
+        if keep {
+            out.push_str(sym)
+        }
+        pos = end
+    }
+    out.to_str() ?? svg.clone()
+}
+
+priv fn extract_symbol_id(sym: view str) -> Option<str> {
+    let s = sym.to_owned()
+    let idx = s.find("id=\"") catch { _ => return .None }
+    let start = idx + 4
+    let end = s.find_from("\"", start) catch { _ => return .None }
+    let slice: view str = s[start..end]
+    .Some(slice.to_owned())
+}

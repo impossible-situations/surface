@@ -1,0 +1,71 @@
+namespace surface.view
+
+pub fn decode_form_pairs(raw: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    if raw.is_empty() { return out }
+    let parts = raw.split("&")
+    for p in parts {
+        if p.is_empty() { continue }
+        let eq = p.find("=") catch {
+            _ => {
+                out.push((percent_decode_plus(p), ""))
+                continue
+            }
+        }
+        let k_view: view str = p[0..eq]
+        let v_view: view str = p[(eq + 1)..]
+        out.push((percent_decode_plus(k_view.to_owned()), percent_decode_plus(v_view.to_owned())))
+    }
+    move out
+}
+
+pub fn percent_decode_plus(s: str) -> str {
+    let bytes: [u8] = s
+    let out = std.bytes.Bytes.with_capacity(bytes.len())
+    let i: u64 = 0
+    while i < bytes.len() {
+        let b = bytes[i]
+        if b == '+' {
+            out.push_byte(' ')
+            i += 1
+        } else if b == '%' && i + 2 < bytes.len() {
+            if hex_nibble(bytes[i + 1]) is .Some(hi) && hex_nibble(bytes[i + 2]) is .Some(lo) {
+                out.push_byte((hi << 4) | lo)
+                i += 3
+            } else {
+                out.push_byte(b)
+                i += 1
+            }
+        } else {
+            out.push_byte(b)
+            i += 1
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv fn hex_nibble(b: u8) -> Option<u8> {
+    if b >= '0' && b <= '9' { .Some(b - '0') }
+    else if b >= 'a' && b <= 'f' { .Some(b - 'a' + 10) }
+    else if b >= 'A' && b <= 'F' { .Some(b - 'A' + 10) }
+    else { .None }
+}
+
+pub fn form_get(pairs: Vec<(str, str)>, key: str) -> Option<str> {
+    for p in pairs {
+        if p.0 == key {
+            return .Some(p.1.clone())
+        }
+    }
+    .None
+}
+
+pub fn form_get_all(pairs: Vec<(str, str)>, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in pairs {
+        if p.0 == key {
+            out.push(p.1.clone())
+        }
+    }
+    move out
+}

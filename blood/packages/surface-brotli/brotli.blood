@@ -1,0 +1,98 @@
+namespace surface.brotli
+
+@derive(Copy, Eq, Show)
+pub enum Mode {
+    Generic
+    Text
+    Font
+}
+
+@derive(Eq, Show)
+pub struct Error {
+    pub message: str
+}
+
+pub shareable extern service BrotliEnc {
+    fn max_compressed_size(input_size: std.ffi.CSize) -> std.ffi.CSize = "BrotliEncoderMaxCompressedSize"
+    fn compress_raw(
+        quality: i32,
+        lgwin: i32,
+        mode: i32,
+        input_size: std.ffi.CSize,
+        @ptr input: [u8],
+        mut encoded_size: std.ffi.CSize,
+        @ptr mut out: [u8],
+    ) -> i32 = "BrotliEncoderCompress"
+}
+
+priv fn mode_code(mode: Mode) -> i32 {
+    match mode {
+        .Generic => 0
+        .Text => 1
+        .Font => 2
+    }
+}
+
+pub fn compress_with(input: [u8], quality: u8, lgwin: u8, mode: Mode) -> Vec<u8> needs { BrotliEnc } fails { Error } {
+    let q: i32 = if quality > 11 { 11 } else { quality.to_i32() }
+    let w: i32 = if lgwin < 10 { 10 } else if lgwin > 24 { 24 } else { lgwin.to_i32() }
+    let bound = BrotliEnc.max_compressed_size(std.ffi.CSize.from_u64(input.len())).to_u64()
+    let cap: u64 = if bound < 64 { 64 } else { bound }
+    let out = Vec.filled<u8>(cap, 0)
+    let encoded = std.ffi.CSize.from_u64(cap)
+    let ok = BrotliEnc.compress_raw(
+        q,
+        w,
+        mode_code(mode),
+        std.ffi.CSize.from_u64(input.len()),
+        input,
+        mut encoded,
+        mut out.items.slice_mut(0, cap),
+    )
+    if ok == 0 {
+        fail Error { message: "brotli compression failed" }
+    }
+    let final_len = encoded.to_u64()
+    if final_len > cap {
+        fail Error { message: "brotli output length exceeded buffer" }
+    }
+    out.truncate(final_len)
+    move out
+}
+
+pub fn compress(input: [u8], quality: u8) -> Vec<u8> needs { BrotliEnc } fails { Error } {
+    compress_with(input, quality, 22, .Text)?
+}
+
+pub fn compress_dynamic(input: [u8]) -> Vec<u8> needs { BrotliEnc } fails { Error } {
+    compress_with(input, 4, 22, .Text)?
+}
+
+pub fn compress_asset(input: [u8]) -> Vec<u8> needs { BrotliEnc } fails { Error } {
+    compress_with(input, 11, 22, .Text)?
+}
+
+pub shareable service Compressor {
+    fn compress_buf(input: [u8], quality: u8, lgwin: u8, mode: Mode) -> Vec<u8> fails { Error }
+}
+
+pub layer Live : Compressor needs { BrotliEnc } {
+    fn compress_buf(input: [u8], quality: u8, lgwin: u8, mode: Mode) -> Vec<u8> fails { Error } {
+        compress_with(input, quality, lgwin, mode)?
+    }
+}
+
+pub layer Disabled : Compressor {
+    fn compress_buf(_input: [u8], _quality: u8, _lgwin: u8, _mode: Mode) -> Vec<u8> fails { Error } {
+        fail Error { message: "brotli disabled" }
+    }
+}
+
+pub fn compress_dynamic_svc(input: [u8]) -> Vec<u8> needs { Compressor } fails { Error } {
+    Compressor.compress_buf(input, 4, 22, .Text)?
+}
+
+pub fn compress_asset_svc(input: [u8]) -> Vec<u8> needs { Compressor } fails { Error } {
+    Compressor.compress_buf(input, 11, 22, .Text)?
+}
+

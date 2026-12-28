@@ -1,0 +1,148 @@
+namespace surface
+
+// Surface wire-protocol `<template>` patch builder (docs/wire.md)
+pub struct Patch {
+    pub build_id: str
+    pub kind: str = ""
+    pub status: u16 = 200
+    pub body: std.bytes.Bytes
+    pub headers: Vec<(str, str)> = []
+}
+
+pub fn Patch.new(build_id: str) -> Patch {
+    Patch {
+        build_id: build_id.clone(),
+        body: std.bytes.Bytes.with_capacity(512),
+    }
+}
+
+pub fn Patch.with_kind(mut p: Patch, kind: str) {
+    p.kind = kind.clone()
+}
+
+pub fn Patch.refused(mut p: Patch) {
+    p.status = 422
+}
+
+pub fn Patch.signed_out(mut p: Patch) {
+    p.status = 401
+}
+
+pub fn Patch.region(mut p: Patch, id: str, html_str: str, is_fp: Option<str>, was_fp: Option<str>) {
+    p.body.push_str("<template data-region=\"")
+    html.escape_attr_into(id, mut p.body)
+    p.body.push_byte('"')
+    if is_fp is .Some(v) {
+        p.body.push_str(" data-is=\"")
+        html.escape_attr_into(v, mut p.body)
+        p.body.push_byte('"')
+    }
+    if was_fp is .Some(v) {
+        p.body.push_str(" data-was=\"")
+        html.escape_attr_into(v, mut p.body)
+        p.body.push_byte('"')
+    }
+    p.body.push_byte('>')
+    p.body.push_str(html_str)
+    p.body.push_str("</template>")
+}
+
+pub fn Patch.insert(mut p: Patch, list_id: str, at: str, html_str: str) {
+    p.body.push_str("<template data-into=\"")
+    html.escape_attr_into(list_id, mut p.body)
+    p.body.push_str("\" data-at=\"")
+    html.escape_attr_into(at, mut p.body)
+    p.body.push_str("\">")
+    p.body.push_str(html_str)
+    p.body.push_str("</template>")
+}
+
+pub fn Patch.move_item(mut p: Patch, list_id: str, at: str, item_id: str) {
+    p.body.push_str("<template data-into=\"")
+    html.escape_attr_into(list_id, mut p.body)
+    p.body.push_str("\" data-at=\"")
+    html.escape_attr_into(at, mut p.body)
+    p.body.push_str("\" data-move=\"")
+    html.escape_attr_into(item_id, mut p.body)
+    p.body.push_str("\"></template>")
+}
+
+pub fn Patch.text(mut p: Patch, id: str, words: str) {
+    p.body.push_str("<template data-words=\"")
+    html.escape_attr_into(id, mut p.body)
+    p.body.push_str("\">")
+    html.escape_text_into(words, mut p.body)
+    p.body.push_str("</template>")
+}
+
+pub fn Patch.remove(mut p: Patch, id: str) {
+    p.body.push_str("<template data-gone=\"")
+    html.escape_attr_into(id, mut p.body)
+    p.body.push_str("\"></template>")
+}
+
+pub fn Patch.title(mut p: Patch, t: str) {
+    p.body.push_str("<template data-title>")
+    html.escape_text_into(t, mut p.body)
+    p.body.push_str("</template>")
+}
+
+pub fn Patch.toast(mut p: Patch, msg: str) {
+    p.body.push_str("<template data-toast>")
+    html.escape_text_into(msg, mut p.body)
+    p.body.push_str("</template>")
+}
+
+pub fn Patch.open(mut p: Patch, dialog_id: str) {
+    p.body.push_str("<template data-open=\"")
+    html.escape_attr_into(dialog_id, mut p.body)
+    p.body.push_str("\"></template>")
+}
+
+pub fn Patch.redirect(mut p: Patch, location: str) {
+    p.body.push_str("<template data-location=\"")
+    html.escape_attr_into(location, mut p.body)
+    p.body.push_str("\"></template>")
+}
+
+pub fn Patch.by(mut p: Patch, key: str) {
+    p.body.push_str("<template data-by=\"")
+    html.escape_attr_into(key, mut p.body)
+    p.body.push_str("\"></template>")
+}
+
+pub fn Patch.follows(mut p: Patch, path: str) {
+    p.body.push_str("<template data-follow=\"")
+    html.escape_attr_into(path, mut p.body)
+    p.body.push_str("\"></template>")
+}
+
+pub fn Patch.to_reply(move p: Patch, if_none_match: Option<str>, allow_etag: bool) -> surface.http.Reply {
+    let raw = std.bytes.Bytes.into_vec(move p.body)
+    let hdrs = p.headers
+    hdrs.push(("surface-build", p.build_id))
+    hdrs.push(("cache-control", "no-store"))
+    if !p.kind.is_empty() {
+        hdrs.push(("surface-kind", p.kind))
+    }
+    if allow_etag && p.status == 200 {
+        let tag = "W/\"${surface.view.digest_hex12(raw.view_of())}\""
+        hdrs.push(("etag", tag.clone()))
+        if if_none_match is .Some(inm) {
+            if inm.trim() == tag {
+                return surface.http.Reply {
+                    status: 304,
+                    content_type: "",
+                    headers: move hdrs,
+                    body: [],
+                }
+            }
+        }
+    }
+    surface.http.Reply {
+        status: p.status,
+        content_type: "text/html; charset=utf-8",
+        headers: move hdrs,
+        body: move raw,
+    }
+}

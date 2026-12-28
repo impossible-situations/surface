@@ -1,0 +1,272 @@
+namespace workshop
+
+@derive(surface.view.Model)
+pub struct FormField {
+    pub key: str
+    pub label: str
+    pub value: str
+    pub hint: str
+    pub required: bool
+}
+
+@derive(surface.view.Model)
+pub struct FormSection {
+    pub id: str
+    pub heading: str
+    pub fields: Vec<FormField>
+}
+
+@derive(surface.view.Model)
+pub struct JobModel {
+    pub id: str
+    pub title: str
+    pub kind: str
+    pub estimate: surface.view.Money
+    pub sections: Vec<FormSection>
+}
+
+priv const JOB_VIEW: str = """
+<main id="job" class="page">
+  <header class="head">
+    <h1>{title}</h1>
+    <p class="meta">Job {id} · Treatment: <strong>{kind}</strong> · Estimate: <strong>{estimate}</strong></p>
+  </header>
+  <form id="draft" method="post" action="/jobs/{id}/draft">
+    <section each="sec in sections" id="sec-{sec.id}" data-key="{sec.id}" class="section">
+      <h2>{sec.heading}</h2>
+      <div each="f in sec.fields" data-key="{f.key}" class="field">
+        <label for="in-{f.key}">{f.label}</label>
+        <input id="in-{f.key}" name="{f.key}" value="{f.value}">
+        <p class="hint">{f.hint}</p>
+      </div>
+    </section>
+    <button type="submit">Save job</button>
+  </form>
+</main>
+"""
+
+priv const WORKSHOP_CSS: str = """
+.page { max-width: 78rem; margin: 0 auto; padding: var(--space-4); }
+.head { margin-bottom: var(--space-4); }
+.meta { color: var(--muted); }
+.section { border-top: 1px solid var(--line); padding: var(--space-3) 0; }
+.field { margin-bottom: var(--space-2); display: grid; gap: var(--space-1); }
+.hint { font-size: 0.875rem; color: var(--muted); }
+"""
+
+priv struct WorkshopRo {
+    build_id: str
+    job_plan: surface.view.Plan
+    proxy: surface.http.ProxyConfig
+}
+
+priv fn build_job_model(id: str, kind: str) -> JobModel {
+    let sections: Vec<FormSection> = []
+    let names: Vec<str> = [
+        "Object provenance and accession details",
+        "Surface condition and structural survey",
+        "Treatment proposal and materials schedule",
+        "Environmental housing and display mounts",
+        "Photography, documentation and sign-off",
+    ]
+    for s in 0..names.len() {
+        let fields: Vec<FormField> = []
+        for f in 0..12u64 {
+            let key = "s${s}_f${f}"
+            let val = if s == 2 && f == 0 { kind.clone() } else { "Recorded measurement $s.$f for $kind conservation plan" }
+            fields.push(FormField {
+                key,
+                label: "Assessment item ${s + 1}.${f + 1}",
+                value: val,
+                hint: "Checked against museum conservation standard CS-${100 + s * 10 + f}.",
+                required: f < 4,
+            })
+        }
+        sections.push(FormSection {
+            id: "s$s",
+            heading: names[s].clone(),
+            fields: move fields,
+        })
+    }
+    let est: i64 = if kind == "textile" { 345000 } else { 218000 }
+    JobModel {
+        id: id.clone(),
+        title: "Conservation Record — Painted Panel $id",
+        kind: kind.clone(),
+        estimate: surface.view.Money { minor: est, currency: "AUD" },
+        sections: move sections,
+    }
+}
+
+priv fn make_workshop_ro(
+    build_id: str,
+    proxy: surface.http.ProxyConfig,
+) -> WorkshopRo fails { surface.view.Fault } {
+    let scoped = surface.view.check_and_scope_css("workshop", "workshop.css", WORKSHOP_CSS, true)?
+    let plan = surface.view.compile_view("job", "job.view.html", JOB_VIEW, scoped.classes, false)?
+    WorkshopRo {
+        build_id: build_id.clone(),
+        job_plan: move plan,
+        proxy: proxy.clone(),
+    }
+}
+
+layer Workshop.Exchange(
+    ro: std.sync.Shared<WorkshopRo>,
+    held_mu: std.sync.Shared<std.sync.Mutex<surface.HeldStore>>,
+    drain: surface.http.DrainState,
+): http.Exchange needs { surface.brotli.Compressor } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/healthz/alive", 1)?
+        b.add(.Get, "/healthz/ready", 2)?
+        b.add(.Get, "/", 3)?
+        b.add(.Get, "/jobs", 7)?
+        b.add(.Get, "/jobs/{id}", 4)?
+        b.add(.Post, "/jobs/{id}/draft", 5)?
+        b.add(.Post, "/jobs/{id}/files", 6)?
+        b.add(.Get, "/assets/app.css", 8)?
+        b.add(.Get, "/favicon.ico", 9)?
+    }
+
+    // Early reject oversized uploads (> 10 MiB) BEFORE buffering any body bytes in RAM
+    fn check_head(_meta: http.RequestMeta, req: http.Request) -> http.ExchangeHeadVerdict {
+        if req.route_id() == 6 {
+            if req.header("content-length") is .Some(cl_s) {
+                let cl = std.num.parse_u64(cl_s.trim()) ?? 0
+                if cl > surface.http.DEFAULT_MAX_UPLOAD {
+                    let resp = http.Response.text(413, "upload exceeds the size limit")
+                    return .Reply(move resp)
+                }
+            }
+        }
+        .Proceed
+    }
+
+    fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        let ae = surface.req_accept_encoding(req)
+        let host = surface.req_host(req)
+        let method = req.method()
+        let rid = req.route_id()
+        if rid == 9 {
+            return .Reply(http.Response.bytes(204, []))
+        }
+        if rid == 8 {
+            let rep = surface.http.Reply.bytes(200, "text/css; charset=utf-8", std.bytes.of_str(WORKSHOP_CSS))
+            return .Reply(surface.http.finalize_response(move rep, ae, host, surface.http.ProxyConfig.default(), false, true, true))
+        }
+        let draining = drain.is_draining()
+        if rid == 1 || rid == 2 {
+            let path = if rid == 1 { "/healthz/alive" } else { "/healthz/ready" }
+            if surface.http.health_reply(path, draining, "0.0.0-blood") is .Some(rep) {
+                return .Reply(surface.http.finalize_response(move rep, "", host, surface.http.ProxyConfig.default(), draining, false, false))
+            }
+        }
+        if !surface.http.csrf_allowed(method, req.header("sec-fetch-site")) {
+            let rep = surface.http.Reply.text(403, "forbidden")
+            return .Reply(surface.http.finalize_response(move rep, "", host, surface.http.ProxyConfig.default(), false, false, false))
+        }
+        let (reply, proxy) = std.sync.Shared.with(ro, { r =>
+            let pr = r.proxy.clone()
+            let rep: surface.http.Reply = match rid {
+                3 | 4 | 7 => {
+                    let id = req.param(0) ?? "j1"
+                    let model = build_job_model(id, "wood")
+                    let html_s = surface.view.render_plan_cap(r.job_plan, model.to_val(), surface.view.Reader.utc(1_700_000_000), 24_000)
+                    let fp = std.sync.Shared.with_mutex(held_mu, { mut h => h.remember(html_s) })
+                    surface.render_document(surface.Document {
+                        title: "Job $id — Workshop",
+                        build_id: r.build_id.clone(),
+                        css_href: "/assets/app.css",
+                        holds: "job=$fp",
+                        body_html: move html_s,
+                    })
+                }
+                5 => {
+                    let id = req.param(0) ?? "j1"
+                    let raw = std.text.from_utf8_lossy(req.body_bytes())
+                    let pairs = surface.view.decode_form_pairs(raw)
+                    let kind = surface.view.form_get(pairs, "treatment.kind") ?? "wood"
+                    let model = build_job_model(id, kind)
+                    let html_s = surface.view.render_plan_cap(r.job_plan, model.to_val(), surface.view.Reader.utc(1_700_000_000), 24_000)
+                    let holds = surface.parse_holds(req.header("surface-holds") ?? "")
+                    let prev = holds.lookup("job")
+                    let (delta_html, is_fp, was_opt) = std.sync.Shared.with_mutex(held_mu, { mut h => h.delta(html_s, prev) })
+                    let p = surface.Patch.new(r.build_id)
+                    p.region("job", delta_html, .Some(is_fp), was_opt)
+                    p.to_reply(req.header("if-none-match"), false)
+                }
+                6 => {
+                    let ct = req.header("content-type") ?? ""
+                    let res = try {
+                        let boundary = surface.http.parse_boundary(ct)?
+                        let mp = surface.http.MultipartStream.new(boundary, surface.http.DEFAULT_MAX_UPLOAD)
+                        mp.feed(req.body_bytes())?
+                        let parts = mp.finish()?
+                        let p = surface.Patch.new(r.build_id)
+                        p.toast("Uploaded ${parts.len()} file(s)")
+                        p.to_reply(.None, false)
+                    } catch {
+                        e => surface.http.Reply.text(e.status_code(), "upload rejected")
+                    }
+                    move res
+                }
+                _ => surface.http.Reply.text(404, "not found")
+            }
+            (move rep, pr)
+        })
+        .Reply(surface.http.finalize_response(move reply, ae, host, proxy, draining, true, true))
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, surface.brotli.BrotliEnc, surface.brotli.Live } {
+        let rt = surface.read_runtime_env(4402)
+        if rt.command == "build" {
+            let res = try {
+                let scoped = surface.view.check_and_scope_css("workshop", "workshop.css", WORKSHOP_CSS, true)?
+                let _ = surface.view.compile_view("job", "job.view.html", JOB_VIEW, scoped.classes, false)?
+                let _ = surface.write_build_artifacts(rt.build_dir, "workshop", scoped.css, 1)?
+                0u8
+            } catch {
+                surface.view.Fault { text, .. } => { std.sys.Stdio.eprintln("build fault: $text"); 1u8 }
+                std.sys.IoError { .. } => { std.sys.Stdio.eprintln("build io error"); 1u8 }
+                surface.brotli.Error { message } => { std.sys.Stdio.eprintln("brotli: $message"); 1u8 }
+            }
+            return res
+        }
+        let sig_guard = std.sys.Signals.open([.Int, .Term]) catch {
+            _ => { std.sys.Stdio.eprintln("workshop signals init error"); return 1 }
+        }
+        defer {
+            let _ = try std.sys.Signals.close(move sig_guard)
+        }
+        provide { std.tasks.PoolTasks } {
+            let drain = surface.http.DrainState.new(rt.close_ms, rt.drain_ms, "0.0.0-blood")
+            defer surface.http.DrainState.release(move drain)
+            let proxy = surface.http.ProxyConfig { public_hosts: rt.public_hosts }
+            let ro_st = make_workshop_ro("blood-ws", proxy.clone()) catch {
+                surface.view.Fault { text, .. } => { std.sys.Stdio.eprintln("workshop init fault: $text"); return 1 }
+            }
+            let ro = std.sync.Shared.new<WorkshopRo>(move ro_st)
+            defer std.sync.Shared.release(move ro)
+            let sip = std.crypto.SipKey.from_bytes(b"workshop00000001")
+            let held_mu = std.sync.Shared.new_mutex<surface.HeldStore>(surface.HeldStore.new(0x55aa_1122, sip, 16 * 1024 * 1024))
+            defer std.sync.Shared.release_mutex(move held_mu)
+            let sopts = surface.http.ServerOpts {
+                host: rt.host,
+                port: rt.port,
+                close_ms: rt.close_ms,
+                drain_ms: rt.drain_ms,
+                proxy,
+                workers: rt.workers,
+            }
+            provide { Workshop.Exchange(ro, held_mu, drain), http.Ticker.None, http.SseHub.None, http.WorkerLane.None, http.PipeLane.None } {
+                surface.http.serve_k8s(sopts, drain) catch {
+                    std.sys.IoError { .. } => { std.sys.Stdio.eprintln("workshop serve io error"); return 1 }
+                    _ => { std.sys.Stdio.eprintln("workshop route conflict"); return 1 }
+                }
+                0u8
+            }
+        }
+    }
+}

@@ -1,0 +1,15 @@
+Package {
+    name: "surface.http"
+    src: "."
+    deps: [
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "surface.brotli", allow_ffi: true }
+        Dep { name: "metrics", source: .Blood }
+        Dep { name: "otel", source: .Blood, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+    test_deps: [
+        Dep { name: "brotli", source: .Blood }
+        Dep { name: "verify", source: .Blood }
+    ]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+}

@@ -1,0 +1,42 @@
+# syntax=docker/dockerfile:1
+# Multi-stage Linux container build for Blood Surface services.
+# Runs cleartext HTTP/1.1 keep-alive behind a TLS-terminating proxy (Cloudflare + Istio Envoy).
+
+FROM ubuntu:24.04 AS builder
+ARG BLOOD_VERSION=v0.0.25
+ARG BLOOD_CPU=generic
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+       ca-certificates curl clang lld libbrotli-dev tzdata \
+    && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/main/tools/install/install.sh | sh -s -- "${BLOOD_VERSION}"
+ENV PATH="/root/.blood/bin:${PATH}"
+
+WORKDIR /src
+COPY workspace.blood package.lock ./
+COPY blood ./blood
+RUN BLOOD_CPU="${BLOOD_CPU}" blood build blood/examples/workshop --release --opt 3 -o /out/workshop \
+    && BLOOD_CPU="${BLOOD_CPU}" blood build blood/examples/storefront --release --opt 3 -o /out/storefront \
+    && BLOOD_CPU="${BLOOD_CPU}" blood build blood/apps/pressure --release --opt 3 -o /out/pressure \
+    && BLOOD_CPU="${BLOOD_CPU}" blood build blood/examples/seating --release --opt 3 -o /out/seating \
+    && /out/workshop build
+
+FROM debian:bookworm-slim AS runtime
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libbrotli1 tzdata \
+    && rm -rf /var/lib/apt/lists/*
+USER 65532:65532
+ENV HOST=0.0.0.0 PORT=8080 SURFACE_BUILD=/app/build SURFACE_STORE=/app/build/store SURFACE_CLOSE_MS=5000 SURFACE_DRAIN_MS=20000
+EXPOSE 8080
+
+FROM runtime AS workshop
+COPY --from=builder /src/build /app/build
+COPY --from=builder /out/workshop /usr/local/bin/workshop
+ENTRYPOINT ["/usr/local/bin/workshop"]
+CMD ["serve"]
+
+FROM runtime AS storefront
+COPY --from=builder /out/storefront /usr/local/bin/storefront
+ENTRYPOINT ["/usr/local/bin/storefront"]
+CMD ["serve"]

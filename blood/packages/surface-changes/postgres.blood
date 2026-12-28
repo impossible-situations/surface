@@ -1,0 +1,86 @@
+namespace surface.changes
+
+// Concrete PostgreSQL LISTEN/NOTIFY + UNLOGGED MVCC snapshot backend over Blood pkg/pg.
+pub struct PostgresBackend {
+    pub url: str
+    pub channel: str
+}
+
+pub fn PostgresBackend.new(url: str) -> PostgresBackend {
+    PostgresBackend { url: url.clone(), channel: "surface_changes" }
+}
+
+pub fn PostgresBackend.install_schema(mut conn: pg.Conn) needs { std.sys.Net, std.sys.Poll } fails { surface.ChangeError } {
+    let _ = conn.simple_query(POSTGRES_SCHEMA) catch {
+        e => fail surface.ChangeError { message: "postgres schema init failed: $e" }
+    }
+}
+
+pub fn PostgresBackend.listen(b: PostgresBackend, mut conn: pg.Conn) needs { std.sys.Net, std.sys.Poll } fails { surface.ChangeError } {
+    conn.listen(b.channel) catch {
+        e => fail surface.ChangeError { message: "postgres listen failed: $e" }
+    }
+}
+
+pub fn PostgresBackend.poll_notify(mut conn: pg.Conn) -> bool needs { std.sys.Net, std.sys.Poll } fails { surface.ChangeError } {
+    let got = conn.poll_notification() catch {
+        e => fail surface.ChangeError { message: "postgres poll failed: $e" }
+    }
+    got is .Some(_)
+}
+
+pub fn PostgresBackend.publish_topics(mut conn: pg.Conn, topics: Vec<str>) needs { std.sys.Net, std.sys.Poll } fails { surface.ChangeError } {
+    if topics.is_empty() { return }
+    let joined = std.text.join(topics, ",")
+    let sql = "select surface_changed(variadic string_to_array($1, ','))"
+    let _ = conn.exec(sql, [pg.Param.text(joined)], 1, .Auto) catch {
+        e => fail surface.ChangeError { message: "postgres publish failed: $e" }
+    }
+}
+
+pub fn PostgresBackend.fetch_batch(
+    mut conn: pg.Conn,
+    order: u64,
+    at: u64,
+) -> surface.ChangeBatch needs { std.sys.Net, std.sys.Poll } fails { surface.ChangeError } {
+    let res = conn.query(
+        POSTGRES_NEXT_SQL,
+        [pg.Param.text("$order"), pg.Param.text("$at")],
+        2,
+        .Auto,
+    ) catch {
+        e => fail surface.ChangeError { message: "postgres next query failed: $e" }
+    }
+    let out_order = order
+    let out_upto = at
+    let out_head = at
+    let out_from = at
+    let topics: Vec<(str, u64)> = []
+    for row in res.rows {
+        if row.len() >= 6 {
+            if row[0] is .Some(ep) {
+                out_order = std.num.parse_u64(std.text.from_utf8_lossy(ep.view_of())) ?? out_order
+            }
+            if row[1] is .Some(xmin) {
+                out_upto = std.num.parse_u64(std.text.from_utf8_lossy(xmin.view_of())) ?? out_upto
+            }
+            if row[2] is .Some(xmax) {
+                out_head = std.num.parse_u64(std.text.from_utf8_lossy(xmax.view_of())) ?? out_head
+            }
+            if row[3] is .Some(fl) {
+                out_from = std.num.parse_u64(std.text.from_utf8_lossy(fl.view_of())) ?? out_from
+            }
+            if row[4] is .Some(xid_s) && row[5] is .Some(topic) {
+                let xid = std.num.parse_u64(std.text.from_utf8_lossy(xid_s.view_of())) ?? out_upto
+                topics.push((std.text.from_utf8_lossy(topic.view_of()), xid))
+            }
+        }
+    }
+    surface.ChangeBatch {
+        order: out_order,
+        upto: out_upto,
+        head: out_head,
+        from: out_from,
+        topics: move topics,
+    }
+}

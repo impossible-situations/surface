@@ -1,0 +1,208 @@
+namespace surface.http
+
+@derive(Copy, Eq, Show)
+pub enum Encoding {
+    Identity
+    Gzip
+    Zstd
+    Brotli
+}
+
+pub fn Encoding.header_value(e: Encoding) -> str {
+    match e {
+        .Identity => ""
+        .Gzip => "gzip"
+        .Zstd => "zstd"
+        .Brotli => "br"
+    }
+}
+
+pub fn accepts_token(accept_encoding: str, token: str) -> bool {
+    if accept_encoding.is_empty() { return false }
+    let parts = accept_encoding.split(",")
+    for p in parts {
+        let trimmed = p.trim()
+        let semi = trimmed.find(";") catch {
+            _ => {
+                if eq_ascii_ci(trimmed, token) { return true }
+                continue
+            }
+        }
+        let name = trimmed[0..semi].trim()
+        if eq_ascii_ci(name, token) {
+            let r = trimmed[(semi + 1)..].trim()
+            if r == "q=0" || r == "q=0.0" || r == "q=0.00" || r == "q=0.000" {
+                return false
+            }
+            return true
+        }
+    }
+    false
+}
+
+pub fn negotiate_encoding(accept_encoding: str, allow_br: bool, allow_zstd: bool) -> Encoding {
+    if allow_zstd && accepts_token(accept_encoding, "zstd") {
+        return .Zstd
+    }
+    if allow_br && accepts_token(accept_encoding, "br") {
+        return .Brotli
+    }
+    if accepts_token(accept_encoding, "gzip") {
+        return .Gzip
+    }
+    .Identity
+}
+
+pub fn should_compress(content_type: str, body_len: u64) -> bool {
+    if body_len <= 256 { return false }
+    if content_type.starts_with("image/") || content_type.starts_with("font/") || content_type.starts_with("text/event-stream") {
+        return false
+    }
+    true
+}
+
+pub fn compress_body(
+    body: [u8],
+    content_type: str,
+    accept_encoding: str,
+    allow_br: bool,
+    allow_zstd: bool,
+) -> (Vec<u8>, Encoding) needs { surface.brotli.Compressor } {
+    if !should_compress(content_type, body.len()) {
+        return (body.to_vec(), .Identity)
+    }
+    let enc = negotiate_encoding(accept_encoding, allow_br, allow_zstd)
+    match enc {
+        .Identity => (body.to_vec(), .Identity)
+        .Gzip => (std.compress.gzip.compress_level(body, 4), .Gzip)
+        .Zstd => {
+            let encoded = std.compress.zstd.compress(body)
+            (move encoded, .Zstd)
+        }
+        .Brotli => {
+            let res = try surface.brotli.compress_dynamic_svc(body)
+            match res {
+                .Ok(bytes) => (move bytes, .Brotli)
+                .Err(_) => (body.to_vec(), .Identity)
+            }
+        }
+    }
+}
+
+// --- Idle-evicting streaming Gzip SSE framing (port of crates/surface/src/stream.rs) ---
+
+pub const SSE_HEARTBEAT: str = ":\n\n"
+
+const GZIP_HEAD: [u8; 10] = [0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255]
+// Non-final raw deflate stored block for ":\n\n" (3 bytes: len=3, nlen=0xfffc)
+const STILL_PACKED: [u8; 8] = [0x00, 0x03, 0x00, 0xfc, 0xff, ':', '\n', '\n']
+const STILL_FIRST: [u8; 18] = [0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255, 0x00, 0x03, 0x00, 0xfc, 0xff, ':', '\n', '\n']
+
+pub struct SseGzipPack {
+    begun: bool
+    crc: u32
+    amount: u32
+}
+
+pub fn SseGzipPack.new() -> SseGzipPack {
+    SseGzipPack { begun: false, crc: 0, amount: 0 }
+}
+
+pub fn SseGzipPack.pack(mut p: SseGzipPack, payload: str) -> Vec<u8> {
+    let bytes: [u8] = payload
+    p.crc = crc32_update(p.crc, bytes)
+    p.amount = p.amount.wrapping_add(bytes.len().to_u32())
+    if payload == SSE_HEARTBEAT {
+        if p.begun {
+            let out = std.bytes.Bytes.with_capacity(8)
+            out.push_bytes(STILL_PACKED)
+            return std.bytes.Bytes.into_vec(move out)
+        } else {
+            p.begun = true
+            let out = std.bytes.Bytes.with_capacity(18)
+            out.push_bytes(STILL_FIRST)
+            return std.bytes.Bytes.into_vec(move out)
+        }
+    }
+    let out = std.bytes.Bytes.with_capacity(bytes.len() + 32)
+    if !p.begun {
+        p.begun = true
+        out.push_bytes(GZIP_HEAD)
+    }
+    // Emit non-final deflate stored blocks (<= 65535 bytes each) or compressed block + sync flush
+    // Using non-final stored blocks keeps zero per-connection compressor state (0 bytes idle RAM!)
+    // while smaller payloads compress when > 128 bytes via fast raw deflate with BFINAL=0.
+    push_nonfinal_deflate(mut out, bytes)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+pub fn SseGzipPack.finish(mut p: SseGzipPack) -> Vec<u8> {
+    if !p.begun { return [] }
+    let out = std.bytes.Bytes.with_capacity(10)
+    // Empty final fixed-Huffman deflate block (BFINAL=1, BTYPE=01, EOB=0000000) -> 0x03 0x00
+    out.push_byte(0x03)
+    out.push_byte(0x00)
+    out.push_u32_le(p.crc)
+    out.push_u32_le(p.amount)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+priv fn push_nonfinal_deflate(mut out: std.bytes.Bytes, bytes: [u8]) {
+    if bytes.len() > 128 {
+        let compressed = std.compress.deflate.deflate_level(bytes, 1)
+        if compressed.len() + 5 < bytes.len() && compressed.len() > 0 {
+            // Clear BFINAL bit on the single compressed block and append empty stored sync flush (0x00 0x00 0x00 0xff 0xff)
+            let copy = compressed.clone()
+            copy[0] = copy[0] & 0xfe
+            out.push_bytes(copy.view_of())
+            out.push_byte(0x00)
+            out.push_byte(0x00)
+            out.push_byte(0x00)
+            out.push_byte(0xff)
+            out.push_byte(0xff)
+            return
+        }
+    }
+    let off: u64 = 0
+    while off < bytes.len() {
+        let rem = bytes.len() - off
+        let chunk = if rem > 65535 { 65535 } else { rem }
+        let len16 = chunk.to_u16()
+        let nlen16 = 0xffffu16 ^ len16
+        out.push_byte(0x00)
+        out.push_u16_le(len16)
+        out.push_u16_le(nlen16)
+        out.push_bytes(bytes[off..(off + chunk)])
+        off += chunk
+    }
+}
+
+pub fn format_sse_data(html: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(html.len() + 16)
+    out.push_str("data: ")
+    let bytes: [u8] = html
+    for b in bytes {
+        if b == '\r' {
+            continue
+        } else if b == '\n' {
+            out.push_str("\ndata: ")
+        } else {
+            out.push_byte(b)
+        }
+    }
+    out.push_str("\n\n")
+    out.to_str() ?? ""
+}
+
+@overflow(wrap)
+pub fn crc32_update(crc: u32, data: [u8]) -> u32 {
+    let c: u32 = crc ^ 0xffff_ffff
+    for b in data {
+        c = c ^ b.to_u32()
+        for _bit in 0..8u64 {
+            let mask: u32 = if (c & 1) != 0 { 0xedb8_8320 } else { 0 }
+            c = (c >> 1) ^ mask
+        }
+    }
+    c ^ 0xffff_ffff
+}

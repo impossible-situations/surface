@@ -1,0 +1,249 @@
+namespace surface
+
+// Structural HTML delta-compression matching crates/surface/src/held.rs
+pub const HELD_MIN_BYTES: u64 = 1024
+pub const HELD_MIN_SPARE: u64 = 48
+
+@overflow(wrap)
+pub fn mix64(a: u64, b: u64) -> u64 {
+    let x = a ^ b
+    let y = x * 0xff51_afd7_ed55_8ccdu64
+    let z = (y ^ (y >> 33)) * 0xc4ce_b9fe_1a85_ec53u64
+    z ^ (z >> 33)
+}
+
+@overflow(wrap)
+pub fn hash_bytes_keyed(key: u64, data: [u8]) -> u64 {
+    let h = mix64(key, data.len())
+    let i: u64 = 0
+    while i + 8 <= data.len() {
+        let word = std.bytes.load_u64_le(data, i)
+        h = mix64(h, word + 0x9e37_79b9_7f4a_7c15u64)
+        i += 8
+    }
+    while i < data.len() {
+        h = mix64(h, data[i].to_u64() + 0x9e37_79b9_7f4a_7c15u64)
+        i += 1
+    }
+    h
+}
+
+pub fn hex16(v: u64) -> str {
+    let out = std.bytes.Bytes.with_capacity(16)
+    let digits: [u8; 16] = b"0123456789abcdef"
+    let shift: u64 = 60
+    loop (s: u64 = shift) {
+        out.push_byte(digits[(v >> s) & 0x0f])
+        if s == 0 { break }
+        continue(s - 4)
+    }
+    out.to_str() ?? ""
+}
+
+@derive(Eq, Show)
+pub struct KeyedSpan {
+    pub key: str
+    pub tag: str
+    pub attr_name: str
+    pub start: u64
+    pub end: u64
+    pub hash: u64
+}
+
+@derive(Eq, Show)
+pub struct Outline {
+    pub whole: str
+    pub marks: Map<str, u64>
+}
+
+pub struct HeldStore {
+    key: u64
+    outlines: Shelf<Outline>
+}
+
+pub fn HeldStore.new(seed_key: u64, sip: std.crypto.SipKey, max_bytes: u64) -> HeldStore {
+    HeldStore {
+        key: seed_key,
+        outlines: Shelf.new<Outline>(sip, max_bytes),
+    }
+}
+
+pub fn HeldStore.fingerprint(h: HeldStore, src: str) -> str {
+    hex16(hash_bytes_keyed(h.key, src))
+}
+
+pub fn HeldStore.remember(mut h: HeldStore, src: str) -> str {
+    let fp = h.fingerprint(src)
+    if src.len() < HELD_MIN_BYTES || h.outlines.contains(fp) || src.contains("data-live") || src.contains("data-stream") {
+        return fp
+    }
+    let spans = scan_keyed_spans(h.key, src)
+    let marks = Map.new<str, u64>()
+    for sp in spans {
+        marks.insert(sp.key.clone(), sp.hash)
+    }
+    let weight = 128 + spans.len() * 48
+    h.outlines.insert(fp.clone(), Outline { whole: fp.clone(), marks: move marks }, weight)
+    fp
+}
+
+// Returns (compressed_html, is_fp, was_fp_used)
+pub fn HeldStore.delta(mut h: HeldStore, src: str, prev_fp: Option<str>) -> (str, str, Option<str>) {
+    let is_fp = h.remember(src)
+    let was_owned: str = match prev_fp {
+        .Some(w) => w.clone()
+        .None => return (src.clone(), is_fp, .None)
+    }
+    if was_owned == is_fp {
+        return ("", is_fp, .Some(was_owned))
+    }
+    if src.len() < HELD_MIN_BYTES || src.contains("data-live") || src.contains("data-stream") {
+        return (src.clone(), is_fp, .None)
+    }
+    let .Some(old) = h.outlines.get_cloned(was_owned) else {
+        return (src.clone(), is_fp, .None)
+    }
+    let spans = scan_keyed_spans(h.key, src)
+    if spans.is_empty() {
+        return (src.clone(), is_fp, .None)
+    }
+    let out = std.bytes.Bytes.with_capacity(src.len())
+    let cursor: u64 = 0
+    let saved: u64 = 0
+    for sp in spans {
+        if sp.start < cursor { continue }
+        let matched = old.marks.lookup(sp.key) == .Some(sp.hash)
+        let span_len = sp.end - sp.start
+        let stub_len = sp.tag.len() * 2 + sp.attr_name.len() + sp.key.len() + 18
+        if matched && span_len > stub_len + HELD_MIN_SPARE {
+            out.push_str(src[cursor..sp.start])
+            out.push_byte('<')
+            out.push_str(sp.tag)
+            out.push_byte(' ')
+            out.push_str(sp.attr_name)
+            out.push_str("=\"")
+            html.escape_attr_into(sp.key, mut out)
+            out.push_str("\" data-same></")
+            out.push_str(sp.tag)
+            out.push_byte('>')
+            saved += span_len - stub_len
+            cursor = sp.end
+        }
+    }
+    if saved < HELD_MIN_SPARE {
+        return (src.clone(), is_fp, .None)
+    }
+    out.push_str(src[cursor..])
+    (out.to_str() ?? src.clone(), is_fp, .Some(was_owned))
+}
+
+// Fast single-pass scanner finding top-level keyed elements (`id="..."` or `data-key="..."`)
+pub fn scan_keyed_spans(key: u64, src: str) -> Vec<KeyedSpan> {
+    let out: Vec<KeyedSpan> = []
+    let bytes: [u8] = src
+    let i: u64 = 0
+    while i < bytes.len() {
+        if bytes[i] != '<' || i + 1 >= bytes.len() {
+            i += 1
+            continue
+        }
+        let next = bytes[i + 1]
+        if next == '/' || next == '!' || next == '?' {
+            i += 1
+            continue
+        }
+        let tag_start = i + 1
+        let j = tag_start
+        while j < bytes.len() && is_tag_byte(bytes[j]) { j += 1 }
+        if j == tag_start { i += 1; continue }
+        let tag_name = src[tag_start..j].clone()
+        let gt = find_tag_end(bytes, j)
+        let .Some(close_gt) = gt else { break }
+        let open_head = src[j..close_gt].clone()
+        let key_info = extract_key_attr(open_head)
+        if key_info is .Some((attr_name, attr_val)) && !surface.view.is_void_tag(tag_name) {
+            if find_matching_close(src, tag_name, close_gt + 1) is .Some(end_pos) {
+                let slice: [u8] = src[i..end_pos]
+                let h = hash_bytes_keyed(key, slice)
+                out.push(KeyedSpan {
+                    key: attr_val,
+                    tag: tag_name,
+                    attr_name,
+                    start: i,
+                    end: end_pos,
+                    hash: h,
+                })
+                i = end_pos
+                continue
+            }
+        }
+        i = close_gt + 1
+    }
+    move out
+}
+
+priv fn is_tag_byte(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-'
+}
+
+priv fn find_tag_end(bytes: [u8], from: u64) -> Option<u64> {
+    let i = from
+    let in_q: u8 = 0
+    while i < bytes.len() {
+        let b = bytes[i]
+        if in_q != 0 {
+            if b == in_q { in_q = 0 }
+        } else if b == '"' || b == '\'' {
+            in_q = b
+        } else if b == '>' {
+            return .Some(i)
+        }
+        i += 1
+    }
+    .None
+}
+
+priv fn extract_key_attr(head: str) -> Option<(str, str)> {
+    if extract_attr_value(head, " data-key=\"") is .Some(v) {
+        return .Some(("data-key", v))
+    }
+    if extract_attr_value(head, " id=\"") is .Some(v) {
+        return .Some(("id", v))
+    }
+    .None
+}
+
+priv fn extract_attr_value(head: str, prefix: str) -> Option<str> {
+    let idx = head.find(prefix) catch { _ => return .None }
+    let start = idx + prefix.len()
+    let end = head.find_from("\"", start) catch { _ => return .None }
+    let v: view str = head[start..end]
+    .Some(v.to_owned())
+}
+
+priv fn find_matching_close(src: str, tag: str, from: u64) -> Option<u64> {
+    let open_pat = "<$tag"
+    let close_pat = "</$tag>"
+    let depth: u64 = 1
+    let pos = from
+    while pos < src.len() {
+        let next_open = src.find_from(open_pat, pos) catch { _ => src.len() }
+        let next_close = src.find_from(close_pat, pos) catch { _ => return .None }
+        if next_open < next_close {
+            let after = next_open + open_pat.len()
+            let bytes: [u8] = src
+            if after < bytes.len() && (bytes[after] == ' ' || bytes[after] == '>' || bytes[after] == '\t' || bytes[after] == '\n') {
+                depth += 1
+            }
+            pos = after
+        } else {
+            depth -= 1
+            let end = next_close + close_pat.len()
+            if depth == 0 {
+                return .Some(end)
+            }
+            pos = end
+        }
+    }
+    .None
+}

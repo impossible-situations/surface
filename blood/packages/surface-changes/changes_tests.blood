@@ -1,0 +1,23 @@
+namespace surface.changes
+
+test "MemoryLog tracks sequence, floor eviction, and epoch mismatches" {
+    let log = MemoryLog.new(7, 3)
+    let _ = log.publish(["a"])
+    let _ = log.publish(["b"])
+    let b1 = log.after(7, 0)
+    assert b1.order == 7 && b1.upto == 2 && b1.topics.len() == 2
+    // Push 2 more to evict "a" and advance floor
+    let _ = log.publish(["c"])
+    let _ = log.publish(["d"])
+    assert log.floor >= 1
+    let b_mismatch = log.after(99, 0)
+    assert b_mismatch.order == 7 && b_mismatch.from == log.head
+}
+
+test "ValkeyConfig uses Redis Cluster hash tags" {
+    let cfg = ValkeyConfig { prefix: "app" }
+    assert cfg.stream_key() == "{app}:changes"
+    assert cfg.epoch_key() == "{app}:epoch"
+    assert cfg.seq_key() == "{app}:seq"
+    assert cfg.floor_key() == "{app}:floor"
+}

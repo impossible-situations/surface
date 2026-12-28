@@ -1,0 +1,48 @@
+namespace surface
+
+// Event-driven filesystem watcher for dev mode over Blood's pure-Blood pkg/watch
+// (Linux inotify + epoll, macOS FSEvents, Windows IOCP) replacing 250ms polling.
+@derive(Eq, Show)
+pub struct DevChange {
+    pub path: str
+    pub is_view: bool
+    pub is_style: bool
+}
+
+pub fn watch_once(root_dir: str, timeout_ms: u32) -> Vec<DevChange> needs { std.sys.Fs, std.sys.Clock, std.os.Libc } {
+    let cfg = watch.Config.opencode()
+    let w_res = try watch.Watch.open(move cfg)
+    match move w_res {
+        .Err(_) => []
+        .Ok(w) => {
+            defer watch.Watch.close(move w)
+            let _ = w.attach(root_dir)
+            let batch: Vec<watch.Event> = []
+            let _ = try w.next_batch(mut batch, timeout_ms.to_u64())
+            let out: Vec<DevChange> = []
+            for ev in batch {
+                let p = ev.path
+                let is_view = p.ends_with(".view.html")
+                let is_style = p.ends_with(".css") || p.ends_with("tokens.json")
+                if is_view || is_style {
+                    out.push(DevChange { path: p.clone(), is_view, is_style })
+                }
+            }
+            move out
+        }
+    }
+}
+
+pub fn watch_dir_count(root_dir: str) -> u64 needs { std.sys.Fs } {
+    let cfg = watch.Config.opencode()
+    let w_res = try watch.Watch.open(move cfg)
+    match move w_res {
+        .Err(_) => 0
+        .Ok(w) => {
+            defer watch.Watch.close(move w)
+            let _ = w.attach(root_dir)
+            w.count()
+        }
+    }
+}
+

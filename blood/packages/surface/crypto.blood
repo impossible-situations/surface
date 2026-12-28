@@ -1,0 +1,84 @@
+namespace surface
+
+// Swappable cryptographic boundary (Recommendation #4).
+// Pure-Blood hashes handle non-secret fingerprints; signed cookies/tokens and
+// secret MACs flow through this service so production deployments can swap in
+// an audited FFI backend (libsodium / BoringSSL) without changing call sites.
+pub shareable service Crypto {
+    fn sign_mac(key: [u8], message: [u8]) -> [u8; 32]
+    fn verify_mac(key: [u8], message: [u8], tag: [u8; 32]) -> bool
+    fn random_bytes(count: u64) -> Vec<u8>
+    fn sha256_bytes(input: [u8]) -> [u8; 32]
+}
+
+pub layer PureBloodCrypto : Crypto needs { std.sys.Random } {
+    fn sign_mac(key: [u8], message: [u8]) -> [u8; 32] {
+        std.crypto.hmac_sha256(key, message)
+    }
+
+    fn verify_mac(key: [u8], message: [u8], tag: [u8; 32]) -> bool {
+        let computed = std.crypto.hmac_sha256(key, message)
+        std.crypto.ct_eq(computed, tag)
+    }
+
+    fn random_bytes(count: u64) -> Vec<u8> {
+        std.sys.Random.bytes(count) catch { _ => Vec.filled<u8>(count, 0) }
+    }
+
+    fn sha256_bytes(input: [u8]) -> [u8; 32] {
+        std.crypto.sha256(input)
+    }
+}
+
+pub fn sign_cookie_value(key: [u8], payload: str) -> str needs { Crypto } {
+    let mac = Crypto.sign_mac(key, payload)
+    let hex_tag = bytes_to_hex(mac)
+    "$payload.$hex_tag"
+}
+
+pub fn verify_cookie_value(key: [u8], signed: str) -> Option<str> needs { Crypto } {
+    let dot = signed.rfind(".") catch { _ => return .None }
+    let payload = {
+        let p: view str = signed[0..dot]
+        p.to_owned()
+    }
+    let hex_tag = {
+        let t: view str = signed[(dot + 1)..]
+        t.to_owned()
+    }
+    let .Some(tag) = hex_to_bytes32(hex_tag) else { return .None }
+    if Crypto.verify_mac(key, payload, tag) {
+        .Some(payload)
+    } else {
+        .None
+    }
+}
+
+priv fn bytes_to_hex(bytes: [u8]) -> str {
+    let hex: [u8; 16] = b"0123456789abcdef"
+    let out = std.bytes.Bytes.with_capacity(bytes.len() * 2)
+    for b in bytes {
+        out.push_byte(hex[(b >> 4).to_u64()])
+        out.push_byte(hex[(b & 0x0f).to_u64()])
+    }
+    out.to_str() ?? ""
+}
+
+priv fn hex_nibble(c: u8) -> Option<u8> {
+    if c >= '0' && c <= '9' { .Some(c - '0') }
+    else if c >= 'a' && c <= 'f' { .Some(c - 'a' + 10) }
+    else if c >= 'A' && c <= 'F' { .Some(c - 'A' + 10) }
+    else { .None }
+}
+
+priv fn hex_to_bytes32(s: str) -> Option<[u8; 32]> {
+    let b: [u8] = s
+    if b.len() != 64 { return .None }
+    let out: [u8; 32] = [0; 32]
+    for i in 0..32u64 {
+        let hi = hex_nibble(b[i * 2])?
+        let lo = hex_nibble(b[i * 2 + 1])?
+        out[i] = (hi << 4) | lo
+    }
+    .Some(out)
+}

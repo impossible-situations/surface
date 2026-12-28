@@ -1,0 +1,137 @@
+namespace surface
+
+pub struct Document {
+    pub title: str
+    pub description: str = ""
+    pub lang: str = "en"
+    pub kind: str = ""
+    pub build_id: str = "dev"
+    pub css_href: str = ""
+    pub core_js_href: str = ""
+    pub importmap_json: str = ""
+    pub holds: str = ""
+    pub body_html: str = ""
+    pub shared: bool = false
+    pub live_path: str = ""
+    pub allow_frames: bool = false
+    pub allow_embedding: bool = false
+    pub html_attrs: Vec<(str, str)> = []
+    pub meta: Vec<(str, str)> = []
+    pub idle_preloads: Vec<str> = []
+    pub font_preloads: Vec<str> = []
+    pub extra_sheets: Vec<str> = []
+    pub json_ld: str = ""
+}
+
+pub fn render_document(doc: Document) -> surface.http.Reply {
+    let out = std.bytes.Bytes.with_capacity(doc.body_html.len() + 1024)
+    out.push_str("<!doctype html><html lang=\"")
+    html.escape_attr_into(doc.lang, mut out)
+    out.push_str("\" data-build=\"")
+    html.escape_attr_into(doc.build_id, mut out)
+    out.push_byte('"')
+    if !doc.kind.is_empty() {
+        out.push_str(" data-kind=\"")
+        html.escape_attr_into(doc.kind, mut out)
+        out.push_byte('"')
+    }
+    if !doc.holds.is_empty() {
+        out.push_str(" data-holds=\"")
+        html.escape_attr_into(doc.holds, mut out)
+        out.push_byte('"')
+    }
+    for kv in doc.html_attrs {
+        out.push_byte(' ')
+        out.push_str(kv.0)
+        out.push_str("=\"")
+        html.escape_attr_into(kv.1, mut out)
+        out.push_byte('"')
+    }
+    out.push_str("><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>")
+    html.escape_text_into(doc.title, mut out)
+    out.push_str("</title>")
+    if !doc.description.is_empty() {
+        out.push_str("<meta name=\"description\" content=\"")
+        html.escape_attr_into(doc.description, mut out)
+        out.push_str("\">")
+    }
+    for m in doc.meta {
+        out.push_str("<meta name=\"")
+        html.escape_attr_into(m.0, mut out)
+        out.push_str("\" content=\"")
+        html.escape_attr_into(m.1, mut out)
+        out.push_str("\">")
+    }
+    for fp in doc.font_preloads {
+        out.push_str("<link rel=\"preload\" as=\"font\" type=\"font/woff2\" crossorigin href=\"")
+        html.escape_attr_into(fp, mut out)
+        out.push_str("\">")
+    }
+    if !doc.css_href.is_empty() {
+        out.push_str("<link rel=\"stylesheet\" href=\"")
+        html.escape_attr_into(doc.css_href, mut out)
+        out.push_str("\">")
+    }
+    for sh in doc.extra_sheets {
+        out.push_str("<link rel=\"stylesheet\" href=\"")
+        html.escape_attr_into(sh, mut out)
+        out.push_str("\">")
+    }
+    let script_hashes: Vec<str> = []
+    if !doc.importmap_json.is_empty() {
+        let escaped_im = doc.importmap_json.replace("<", "\\u003c")
+        script_hashes.push("'sha256-${surface.view.sha256_base64(escaped_im)}'")
+        out.push_str("<script type=\"importmap\">")
+        out.push_str(escaped_im)
+        out.push_str("</script>")
+    }
+    for preload in doc.idle_preloads {
+        out.push_str("<link rel=\"modulepreload\" href=\"")
+        html.escape_attr_into(preload, mut out)
+        out.push_str("\">")
+    }
+    if !doc.core_js_href.is_empty() {
+        out.push_str("<script type=\"module\" src=\"")
+        html.escape_attr_into(doc.core_js_href, mut out)
+        out.push_str("\"></script>")
+    }
+    if !doc.json_ld.is_empty() {
+        let safe_ld = doc.json_ld.replace("<", "\\u003c")
+        out.push_str("<script type=\"application/ld+json\">")
+        out.push_str(safe_ld)
+        out.push_str("</script>")
+    }
+    out.push_str("</head><body>")
+    out.push_str(doc.body_html)
+    if !doc.live_path.is_empty() {
+        out.push_str("<div hidden data-follow=\"")
+        html.escape_attr_into(doc.live_path, mut out)
+        out.push_str("\"></div>")
+    }
+    out.push_str("</body></html>")
+
+    let csp = document_csp(script_hashes, doc.allow_frames, doc.allow_embedding)
+    let hdrs: Vec<(str, str)> = [
+        ("surface-build", doc.build_id.clone()),
+        ("cache-control", if doc.shared { "public, max-age=60" } else { "private, no-cache" }),
+    ]
+    surface.http.Reply {
+        status: 200,
+        content_type: "text/html; charset=utf-8",
+        headers: move hdrs,
+        body: std.bytes.Bytes.into_vec(move out),
+        allow_embedding: doc.allow_embedding,
+        custom_csp: .Some(csp),
+    }
+}
+
+pub fn document_csp(hashes: Vec<str>, allow_frames: bool, allow_embedding: bool) -> str {
+    let script_src = "'self'"
+    for h in hashes {
+        script_src.push(" ")
+        script_src.push(h)
+    }
+    let frame_anc = if allow_embedding { "'self'" } else { "'none'" }
+    let frame_src = if allow_frames { "; frame-src 'self'" } else { "" }
+    "default-src 'none'; script-src $script_src; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors $frame_anc$frame_src; require-trusted-types-for 'script'; trusted-types surface"
+}

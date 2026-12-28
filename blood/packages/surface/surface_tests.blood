@@ -1,0 +1,160 @@
+namespace surface
+
+test "Shelf enforces weight bounds and preserves recent entries across generation flip" {
+    let key = std.crypto.SipKey.from_bytes(b"0123456789abcdef")
+    let shelf = Shelf.new<str>(key, 2048)
+    shelf.insert("a", "alpha", 400)
+    shelf.insert("b", "beta", 400)
+    // Next insert crosses half=1024, moving a+b to older
+    shelf.insert("c", "gamma", 400)
+    assert shelf.get_cloned("a") == .Some("alpha")
+    assert shelf.get_cloned("c") == .Some("gamma")
+    // Two more inserts cross half=1024 again, evicting a+b
+    shelf.insert("d", "delta", 400)
+    shelf.insert("e", "eps", 400)
+    assert shelf.get_cloned("a") == .None
+    assert shelf.get_cloned("e") == .Some("eps")
+}
+
+test "Changes, Mine cookie, and Receipt enforce monotonic read-your-writes invariants" {
+    let known = KnownChanges.new(42)
+    let t_goods = topic_hash("goods")
+    let t_bag = topic_hash("bag")
+    let r = Receipt {
+        drawing: "abc123",
+        inputs_hash: 99,
+        order: 42,
+        at: 0,
+        until_ms: 10_000,
+        heard: true,
+        topics: [t_goods],
+    }
+    let enc = r.encode()
+    assert Receipt.decode(enc) == .Some(r.clone())
+    assert r.stands(99, known, .None, 5_000)
+    assert !r.stands(99, known, .None, 10_000)
+
+    // A writer's Mine cookie invalidates before broadcast even reaches this copy
+    let mine = Mine { order: 42, at: 1, when_ms: 5_000, all: false, topics: [t_goods] }
+    let mine_raw = mine.encode()
+    let decoded_mine = Mine.decode(mine_raw)
+    assert decoded_mine == .Some(mine.clone())
+    assert !r.stands(99, known, decoded_mine, 5_000)
+
+    // Unrelated topic change does not invalidate receipt
+    let _ = known.announce(["bag"])
+    assert r.stands(99, known, .None, 5_000)
+    // Matching topic change invalidates receipt
+    let _ = known.announce(["goods"])
+    assert !r.stands(99, known, .None, 5_000)
+    let _ = t_bag
+}
+
+test "HeldStore compresses unchanged keyed subtrees into data-same stubs" {
+    let key = std.crypto.SipKey.from_bytes(b"fedcba9876543210")
+    let held = HeldStore.new(0x1234_5678, key, 1024 * 1024)
+    let filler = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    let rows_a = ""
+    let rows_b = ""
+    for i in 0..16u64 {
+        rows_a.push("<tr data-key=\"r$i\"><td>Row $i $filler</td></tr>")
+        if i == 5 {
+            rows_b.push("<tr data-key=\"r$i\"><td>CHANGED $i $filler</td></tr>")
+        } else {
+            rows_b.push("<tr data-key=\"r$i\"><td>Row $i $filler</td></tr>")
+        }
+    }
+    let html_a = "<table><tbody>$rows_a</tbody></table>"
+    let html_b = "<table><tbody>$rows_b</tbody></table>"
+    let fp_a = held.remember(html_a)
+    let (delta, fp_b, was_opt) = held.delta(html_b, .Some(fp_a.clone()))
+    assert fp_b != fp_a
+    assert was_opt == .Some(fp_a)
+    assert delta.contains("data-same")
+    assert delta.contains("CHANGED 5")
+    assert delta.len() < html_b.len() / 2
+}
+
+test "Patch emits <template> wire protocol with weak ETag and 304 Not Modified" {
+    let p = Patch.new("build42")
+    p.region("stock", "<div>ok</div>", .Some("fp1"), .None)
+    p.toast("Saved")
+    let r1 = p.to_reply(.None, true)
+    assert r1.status == 200
+    let body_text = std.text.from_utf8_slice(r1.body.view_of())?
+    assert body_text == "<template data-region=\"stock\" data-is=\"fp1\"><div>ok</div></template><template data-toast>Saved</template>"
+    let etag = ""
+    for h in r1.headers {
+        if h.0 == "etag" { etag = h.1.clone() }
+    }
+    assert etag.starts_with("W/\"")
+
+    let p2 = Patch.new("build42")
+    p2.region("stock", "<div>ok</div>", .Some("fp1"), .None)
+    p2.toast("Saved")
+    let r2 = p2.to_reply(.Some(etag), true)
+    assert r2.status == 304
+    assert r2.body.is_empty()
+}
+
+test "Document emits strict CSP with Trusted Types and SHA-256 importmap hash" {
+    let doc = Document {
+        title: "Shop",
+        build_id: "b1",
+        css_href: "/assets/app.abc.css",
+        core_js_href: "/assets/core.def.js",
+        importmap_json: "{\"imports\":{\"@surface/patch\":\"/assets/patch.123.js\"}}",
+        body_html: "<main>Hello</main>",
+    }
+    let reply = render_document(doc)
+    assert reply.status == 200
+    let html_s = std.text.from_utf8_slice(reply.body.view_of())?
+    assert html_s.contains("data-build=\"b1\"")
+    assert html_s.contains("<script type=\"importmap\">")
+    assert reply.custom_csp is .Some(csp) && csp.contains("trusted-types surface") && csp.contains("'sha256-")
+}
+
+test "verify property: base36 round-trip holds for arbitrary u64 values" {
+    verify.property(seed: 42, trials: 200) { mut t =>
+        let n = t.draw<u64>()
+        let buf = std.bytes.Bytes.new()
+        push_base36(mut buf, n)
+        let s = buf.to_str() ?? ""
+        parse_base36(s) == .Some(n)
+    }
+}
+
+test "Crypto service signs and verifies cookies while rejecting tampered values" {
+    provide { std.sys.Host, PureBloodCrypto } {
+        let key: [u8] = b"surface-test-secret-key-32bytes!"
+        let signed = sign_cookie_value(key, "user=ada")
+        assert verify_cookie_value(key, signed) == .Some("user=ada")
+        assert verify_cookie_value(key, "user=bob${signed[8..]}") is .None
+        assert verify_cookie_value(b"wrong-key", signed) is .None
+    }
+}
+
+test "Letter qualifies relative links and Theme sandbox rejects scripts and external CSS URLs" {
+    let letter = render_letter(
+        "Receipt",
+        "<p><a href=\"/orders/1\">View</a><img src=\"/img/logo.png\"><a href=\"//cdn.test/x\">CDN</a></p>",
+        "p { color: #111; }",
+        "en-AU",
+        "https://shop.example/",
+        .Some("View order 1"),
+    )
+    assert letter.html.contains("href=\"https://shop.example/orders/1\"")
+    assert letter.html.contains("src=\"https://shop.example/img/logo.png\"")
+    assert letter.html.contains("href=\"//cdn.test/x\"")
+
+    let bad_script = try compile_theme([("theme.json", "{\"language\":1}"), ("evil.js", "alert(1)"), ("home.view.html", "<p>hi</p>")], "home")
+    assert bad_script is .Err(_)
+
+    let bad_css = try compile_theme([("theme.json", "{\"language\":1}"), ("s.css", ".a { background: url(https://x.test/p.png); }"), ("home.view.html", "<p class=\"a\">hi</p>")], "home")
+    assert bad_css is .Err(_)
+
+    let good = compile_theme([("theme.json", "{\"language\":1}"), ("s.css", ".card { color: var(--ink); }"), ("home.view.html", "<div class=\"card\">ok</div>")], "home")?
+    assert !good.id.is_empty()
+    assert good.css.contains("--ink")
+}
+

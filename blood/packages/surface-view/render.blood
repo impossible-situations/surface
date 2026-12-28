@@ -1,0 +1,566 @@
+namespace surface.view
+
+@derive(Copy, Eq, Show)
+pub struct WorkStopped {}
+
+pub struct RenderState {
+    pub env: EvalEnv
+    pub markdown: bool
+    pub work_left: u64
+    pub bounded: bool
+    pub scratch: std.bytes.Bytes
+}
+
+priv fn escape_text_bytes_into(raw: [u8], mut out: std.bytes.Bytes) {
+    let start: u64 = 0
+    for i in 0..raw.len() {
+        let b = raw[i]
+        let rep = if b == '&' { "&amp;" }
+            else if b == '<' { "&lt;" }
+            else if b == '>' { "&gt;" }
+            else { "" }
+        if !rep.is_empty() {
+            if i > start { out.push_bytes(raw[start..i]) }
+            out.push_str(rep)
+            start = i + 1
+        }
+    }
+    if start < raw.len() {
+        out.push_bytes(raw[start..])
+    }
+}
+
+priv fn escape_attr_bytes_into(raw: [u8], mut out: std.bytes.Bytes) {
+    let start: u64 = 0
+    for i in 0..raw.len() {
+        let b = raw[i]
+        let rep = if b == '&' { "&amp;" }
+            else if b == '<' { "&lt;" }
+            else if b == '>' { "&gt;" }
+            else if b == '"' { "&quot;" }
+            else { "" }
+        if !rep.is_empty() {
+            if i > start { out.push_bytes(raw[start..i]) }
+            out.push_str(rep)
+            start = i + 1
+        }
+    }
+    if start < raw.len() {
+        out.push_bytes(raw[start..])
+    }
+}
+
+pub fn render_plan(plan: Plan, root: Val, reader: Reader) -> str {
+    render_plan_cap(plan, root.clone(), reader, 4096)
+}
+
+pub fn render_plan_owned(plan: Plan, move root: Val, reader: Reader) -> str {
+    render_plan_cap(plan, move root, reader, 4096)
+}
+
+pub fn render_plan_cap(plan: Plan, move root: Val, reader: Reader, cap: u64) -> str {
+    let out = std.bytes.Bytes.with_capacity(cap)
+    let st = RenderState {
+        env: EvalEnv.from_owned(move root, reader),
+        markdown: plan.markdown,
+        work_left: 0,
+        bounded: false,
+        scratch: std.bytes.Bytes.with_capacity(128),
+    }
+    let _ = try render_list(mut out, plan.ir, mut st)
+    out.to_str() ?? ""
+}
+
+pub fn render_plan_into(mut out: std.bytes.Bytes, plan: Plan, root: Val, reader: Reader) {
+    let st = RenderState {
+        env: EvalEnv.new(root, reader),
+        markdown: plan.markdown,
+        work_left: 0,
+        bounded: false,
+        scratch: std.bytes.Bytes.with_capacity(128),
+    }
+    let _ = try render_list(mut out, plan.ir, mut st)
+}
+
+pub fn render_plan_budget(plan: Plan, root: Val, reader: Reader, budget: u64) -> str fails { WorkStopped } {
+    let out = std.bytes.Bytes.with_capacity(4096)
+    let st = RenderState {
+        env: EvalEnv.new(root, reader),
+        markdown: plan.markdown,
+        work_left: budget,
+        bounded: true,
+        scratch: std.bytes.Bytes.with_capacity(128),
+    }
+    render_list(mut out, plan.ir, mut st)?
+    out.to_str() ?? ""
+}
+
+priv fn step_work(mut st: RenderState) fails { WorkStopped } {
+    if !st.bounded { return }
+    if st.work_left == 0 { fail WorkStopped {} }
+    st.work_left -= 1
+}
+
+priv fn prepare_cursor_loop(env: EvalEnv, var_name: str, path: Vec<str>) -> Option<(u64, ScopeFrame)> {
+    let list_v: view Val = env.lookup_view(path)?
+    let n: u64 = match list_v {
+        .List(items) => items.len()
+        _ => return .None
+    }
+    if path.is_empty() { return .None }
+    if env.find_local_index(path[0]) is .Some(parent) {
+        let rel: Vec<str> = []
+        for i in 1..path.len() {
+            rel.push(path[i].clone())
+        }
+        return .Some((n, ScopeFrame { name: var_name.clone(), kind: .ParentCursor, value: Val.Null, path: move rel, parent, idx: 0 }))
+    }
+    .Some((n, ScopeFrame { name: var_name.clone(), kind: .RootCursor, value: Val.Null, path: path.clone(), parent: 0, idx: 0 }))
+}
+
+priv fn render_list(mut out: std.bytes.Bytes, nodes: Vec<Ir>, mut st: RenderState) fails { WorkStopped } {
+    for node in nodes {
+        render_ir(mut out, node, mut st)?
+    }
+}
+
+priv fn render_ir(mut out: std.bytes.Bytes, node: Ir, mut st: RenderState) fails { WorkStopped } {
+    step_work(mut st)?
+    match node {
+        .Raw(s) => out.push_str(s)
+        .Text(s) => {
+            if st.markdown { out.push_str(s) }
+            else { html.escape_text_into(s, mut out) }
+        }
+        .Print(e) => {
+            if e is .Path(p) {
+                if st.env.lookup_view(p) is .Some(v) {
+                    match v {
+                        .Str(s) => {
+                            if st.markdown { out.push_str(s) }
+                            else { escape_text_bytes_into(s, mut out) }
+                            return
+                        }
+                        .View(h) => {
+                            if st.markdown { out.push_str(h) }
+                            else { escape_text_bytes_into(h, mut out) }
+                            return
+                        }
+                        _ => {
+                            st.scratch.clear()
+                            push_val_text(mut st.scratch, v, st.env.reader)
+                            if st.markdown { out.push_bytes(st.scratch.view_of()) }
+                            else { escape_text_bytes_into(st.scratch.view_of(), mut out) }
+                            return
+                        }
+                    }
+                }
+                return
+            }
+            st.scratch.clear()
+            push_expr_text(mut st.scratch, e, st.env)
+            if st.markdown { out.push_bytes(st.scratch.view_of()) }
+            else { escape_text_bytes_into(st.scratch.view_of(), mut out) }
+        }
+        .Drawn(e) => {
+            let v = eval_expr(e, st.env)
+            match v {
+                .View(h) => out.push_str(h)
+                .Str(h) => out.push_str(h)
+                _ => ()
+            }
+        }
+        .Attr { name, expr } => {
+            render_attr(mut out, name, expr, mut st)
+        }
+        .El(boxed) => {
+            let tag = boxed.get()
+            render_tag(mut out, tag, mut st)?
+        }
+        .Group { when_e, each_var, each_expr, kids } => {
+            if when_e is .Some(cond) {
+                if !val_truthy(eval_expr(cond, st.env)) { return }
+            }
+            if each_expr is .Some(list_e) {
+                if list_e is .Path(path) {
+                    if prepare_cursor_loop(st.env, each_var, path) is .Some((n, frame)) {
+                        if n == 0 { return }
+                        let slot = st.env.locals.len()
+                        st.env.locals.push(move frame)
+                        for i in 0..n {
+                            st.env.locals[slot].idx = i
+                            render_list(mut out, kids, mut st)?
+                        }
+                        let _ = try st.env.locals.pop()
+                        return
+                    }
+                    return
+                }
+                let lv = eval_expr(list_e, st.env)
+                match move lv {
+                    .List(items) => {
+                        for item in move items {
+                            st.env.locals.push(ScopeFrame { name: each_var.clone(), kind: .Owned, value: move item, path: [], parent: 0, idx: 0 })
+                            render_list(mut out, kids, mut st)?
+                            let _ = try st.env.locals.pop()
+                        }
+                    }
+                    _ => ()
+                }
+            } else {
+                render_list(mut out, kids, mut st)?
+            }
+        }
+    }
+}
+
+priv fn render_tag(mut out: std.bytes.Bytes, tag: Tag, mut st: RenderState) fails { WorkStopped } {
+    if tag.each_expr is .Some(list_e) {
+        if list_e is .Path(path) {
+            if prepare_cursor_loop(st.env, tag.each_var, path) is .Some((n, frame)) {
+                if n == 0 { return }
+                let slot = st.env.locals.len()
+                st.env.locals.push(move frame)
+                for i in 0..n {
+                    st.env.locals[slot].idx = i
+                    render_single_tag(mut out, tag, mut st)?
+                }
+                let _ = try st.env.locals.pop()
+            }
+            return
+        }
+        let lv = eval_expr(list_e, st.env)
+        match move lv {
+            .List(items) => {
+                for item in move items {
+                    st.env.locals.push(ScopeFrame { name: tag.each_var.clone(), kind: .Owned, value: move item, path: [], parent: 0, idx: 0 })
+                    render_single_tag(mut out, tag, mut st)?
+                    let _ = try st.env.locals.pop()
+                }
+            }
+            _ => ()
+        }
+    } else {
+        render_single_tag(mut out, tag, mut st)?
+    }
+}
+
+priv fn render_single_tag(mut out: std.bytes.Bytes, tag: Tag, mut st: RenderState) fails { WorkStopped } {
+    if tag.when_e is .Some(cond) {
+        if !val_truthy(eval_expr(cond, st.env)) { return }
+    }
+    out.push_byte('<')
+    out.push_str(tag.tag)
+    for kv in tag.plain {
+        out.push_byte(' ')
+        out.push_str(kv.0)
+        if !kv.1.is_empty() {
+            out.push_str("=\"")
+            html.escape_attr_into(kv.1, mut out)
+            out.push_byte('"')
+        }
+    }
+    for attr in tag.attrs {
+        render_attr(mut out, attr.name, attr.expr, mut st)
+    }
+    if tag.bind is .Some(bind) {
+        render_bind_attr(mut out, bind, st.env)
+    }
+    out.push_byte('>')
+    if is_void_tag(tag.tag) {
+        return
+    }
+    if tag.live_text is .Some(te) {
+        st.scratch.clear()
+        push_expr_text(mut st.scratch, te, st.env)
+        escape_text_bytes_into(st.scratch.view_of(), mut out)
+    } else {
+        render_list(mut out, tag.kids, mut st)?
+    }
+    out.push_str("</")
+    out.push_str(tag.tag)
+    out.push_byte('>')
+}
+
+priv fn render_attr(mut out: std.bytes.Bytes, name: str, expr: Expr, mut st: RenderState) {
+    match expr {
+        .Path(p) => {
+            let .Some(v) = st.env.lookup_view(p) else { return }
+            match v {
+                .Bool(b) => {
+                    if b {
+                        out.push_byte(' ')
+                        out.push_str(name)
+                    }
+                    return
+                }
+                .Null => return
+                .Str(s) => {
+                    out.push_byte(' ')
+                    out.push_str(name)
+                    out.push_str("=\"")
+                    escape_attr_bytes_into(s, mut out)
+                    out.push_byte('"')
+                    return
+                }
+                _ => {
+                    st.scratch.clear()
+                    push_val_text(mut st.scratch, v, st.env.reader)
+                    out.push_byte(' ')
+                    out.push_str(name)
+                    out.push_str("=\"")
+                    escape_attr_bytes_into(st.scratch.view_of(), mut out)
+                    out.push_byte('"')
+                    return
+                }
+            }
+        }
+        _ => {
+            let v = eval_expr(expr, st.env)
+            match v {
+                .Bool(b) => {
+                    if b {
+                        out.push_byte(' ')
+                        out.push_str(name)
+                    }
+                    return
+                }
+                .Null => return
+                _ => {
+                    st.scratch.clear()
+                    push_val_text(mut st.scratch, v, st.env.reader)
+                    out.push_byte(' ')
+                    out.push_str(name)
+                    out.push_str("=\"")
+                    escape_attr_bytes_into(st.scratch.view_of(), mut out)
+                    out.push_byte('"')
+                }
+            }
+        }
+    }
+}
+
+priv fn render_bind_attr(mut out: std.bytes.Bytes, bind: BindSpec, env: EvalEnv) {
+    let v = eval_expr(bind.expr, env)
+    match bind.kind {
+        .Check => {
+            if val_truthy(v) { out.push_str(" checked") }
+        }
+        .Choice => {
+            if bind.value is .Some(ve) {
+                if vals_equal_str(v, eval_expr(ve, env)) {
+                    out.push_str(" checked")
+                }
+            }
+        }
+        .Pick => {
+            if bind.value is .Some(ve) {
+                if vals_equal_str(v, eval_expr(ve, env)) {
+                    out.push_str(" selected")
+                }
+            }
+        }
+        .Member => {
+            if bind.value is .Some(ve) {
+                let target = val_as_str(eval_expr(ve, env))
+                match v {
+                    .List(xs) => {
+                        for x in xs {
+                            if val_as_str(x) == target {
+                                out.push_str(" checked")
+                                break
+                            }
+                        }
+                    }
+                    _ => ()
+                }
+            }
+        }
+        .Text | .Int => {
+            out.push_str(" value=\"")
+            html.escape_attr_into(val_as_str(v), mut out)
+            out.push_byte('"')
+        }
+    }
+}
+
+priv fn vals_equal_str(a: Val, b: Val) -> bool {
+    val_as_str(a) == val_as_str(b)
+}
+
+// --- Staged / Partial Rendering (`Kept`) ---
+
+@derive(Eq, Show)
+pub enum KeptPiece {
+    Html(str)
+    Wait { ir: Ir, locals: Vec<(str, Val)> }
+}
+
+@derive(Eq, Show)
+pub struct Kept {
+    pub view: str
+    pub markdown: bool
+    pub names: Vec<str>
+    pub pieces: Vec<KeptPiece>
+}
+
+pub fn keep_plan(plan: Plan, root: Val, reader: Reader) -> Kept {
+    let pieces: Vec<KeptPiece> = []
+    let names: Vec<str> = []
+    let buf = std.bytes.Bytes.with_capacity(2048)
+    let st = RenderState {
+        env: EvalEnv.new(root, reader),
+        markdown: plan.markdown,
+        work_left: 0,
+        bounded: false,
+        scratch: std.bytes.Bytes.with_capacity(128),
+    }
+    collect_later_names(st.env.root, mut names)
+    keep_list(plan.ir, mut st, mut buf, mut pieces)
+    if !buf.is_empty() {
+        pieces.push(.Html(buf.to_str() ?? ""))
+    }
+    Kept { view: plan.name.clone(), markdown: plan.markdown, names: move names, pieces: move pieces }
+}
+
+priv fn keep_list(nodes: Vec<Ir>, mut st: RenderState, mut buf: std.bytes.Bytes, mut pieces: Vec<KeptPiece>) {
+    for node in nodes {
+        keep_ir(node, mut st, mut buf, mut pieces)
+    }
+}
+
+priv fn keep_ir(node: Ir, mut st: RenderState, mut buf: std.bytes.Bytes, mut pieces: Vec<KeptPiece>) {
+    if !ir_needs_later(node, st.env) {
+        let _ = try render_ir(mut buf, node, mut st)
+        return
+    }
+    match node {
+        .El(boxed) => {
+            let tag = boxed.get()
+            let head_late = tag_head_is_later(tag, st.env)
+            if !head_late && tag.each_expr is .None && tag.when_e is .None && tag.live_text is .None {
+                buf.push_byte('<')
+                buf.push_str(tag.tag)
+                for kv in tag.plain {
+                    buf.push_byte(' ')
+                    buf.push_str(kv.0)
+                    if !kv.1.is_empty() {
+                        buf.push_str("=\"")
+                        html.escape_attr_into(kv.1, mut buf)
+                        buf.push_byte('"')
+                    }
+                }
+                for attr in tag.attrs {
+                    render_attr(mut buf, attr.name, attr.expr, mut st)
+                }
+                buf.push_byte('>')
+                if !is_void_tag(tag.tag) {
+                    keep_list(tag.kids, mut st, mut buf, mut pieces)
+                    buf.push_str("</")
+                    buf.push_str(tag.tag)
+                    buf.push_byte('>')
+                }
+                return
+            }
+            flush_wait(node, st.env, mut buf, mut pieces)
+        }
+        _ => flush_wait(node, st.env, mut buf, mut pieces)
+    }
+}
+
+priv fn tag_head_is_later(tag: Tag, env: EvalEnv) -> bool {
+    for a in tag.attrs {
+        if expr_is_later(a.expr, env) { return true }
+    }
+    false
+}
+
+priv fn flush_wait(node: Ir, env: EvalEnv, mut buf: std.bytes.Bytes, mut pieces: Vec<KeptPiece>) {
+    if !buf.is_empty() {
+        pieces.push(.Html(buf.to_str() ?? ""))
+        buf.clear()
+    }
+    let captured: Vec<(str, Val)> = []
+    for i in 0..env.locals.len() {
+        let val = if resolve_frame_view(env, i) is .Some(v) { v.to_owned() } else { Val.Null }
+        captured.push((env.locals[i].name.clone(), move val))
+    }
+    pieces.push(.Wait { ir: node.clone(), locals: move captured })
+}
+
+pub fn finish_kept(kept: Kept, known: Map<str, Val>, reader: Reader) -> str {
+    let out = std.bytes.Bytes.with_capacity(2048)
+    let entries: Vec<FieldVal> = []
+    known.for_each { k, v =>
+        entries.push(FieldVal { name: k.clone(), value: v.clone() })
+    }
+    let root = Val.Map(move entries)
+    for piece in kept.pieces {
+        match piece {
+            .Html(s) => out.push_str(s)
+            .Wait { ir, locals } => {
+                let st = RenderState {
+                    env: EvalEnv.new(root.clone(), reader.clone()),
+                    markdown: kept.markdown,
+                    work_left: 0,
+                    bounded: false,
+                    scratch: std.bytes.Bytes.with_capacity(128),
+                }
+                for l in locals {
+                    st.env.locals.push(ScopeFrame { name: l.0.clone(), kind: .Owned, value: l.1.clone(), path: [], parent: 0, idx: 0 })
+                }
+                let _ = try render_ir(mut out, ir, mut st)
+            }
+        }
+    }
+    out.to_str() ?? ""
+}
+
+priv fn collect_later_names(v: Val, mut names: Vec<str>) {
+    match v {
+        .Later(n) => {
+            if !names.contains(n) { names.push(n.clone()) }
+        }
+        .List(xs) => {
+            for x in xs { collect_later_names(x, mut names) }
+        }
+        .Map(ms) => {
+            for e in ms { collect_later_names(e.value, mut names) }
+        }
+        _ => ()
+    }
+}
+
+priv fn ir_needs_later(node: Ir, env: EvalEnv) -> bool {
+    match node {
+        .Raw(_) | .Text(_) => false
+        .Print(e) | .Drawn(e) => expr_is_later(e, env)
+        .Attr { expr, .. } => expr_is_later(expr, env)
+        .El(boxed) => {
+            let tag = boxed.get()
+            for a in tag.attrs {
+                if expr_is_later(a.expr, env) { return true }
+            }
+            for k in tag.kids {
+                if ir_needs_later(k, env) { return true }
+            }
+            false
+        }
+        .Group { kids, .. } => {
+            for k in kids {
+                if ir_needs_later(k, env) { return true }
+            }
+            false
+        }
+    }
+}
+
+priv fn expr_is_later(e: Expr, env: EvalEnv) -> bool {
+    match e {
+        .As { form: .Moment(_), .. } => true
+        _ => match eval_expr(e, env) {
+            .Later(_) | .Moment(_) => true
+            _ => false
+        }
+    }
+}

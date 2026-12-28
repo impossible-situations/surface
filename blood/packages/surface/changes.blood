@@ -1,0 +1,205 @@
+namespace surface
+
+pub const MAX_TOPICS: u64 = 200_000
+pub const COOKIE_HOLDS: u64 = 16
+pub const MINE_SKEW_MS: u64 = 2000
+
+@overflow(wrap)
+pub fn topic_hash(name: str) -> u64 {
+    let bytes: [u8] = name
+    let h: u64 = 0xcbf2_9ce4_8422_2325u64
+    for b in bytes {
+        h = (h ^ b.to_u64()) * 0x0000_0100_0000_01b3u64
+    }
+    h
+}
+
+@derive(Eq, Show)
+pub struct ChangeBatch {
+    pub order: u64
+    pub upto: u64
+    pub head: u64
+    pub from: u64
+    pub topics: Vec<(str, u64)>
+}
+
+@derive(Eq, Show)
+pub struct ChangeError {
+    pub message: str
+}
+
+// Pluggable distributed change source (implemented by Memory, Postgres, Valkey layers)
+pub shareable service ChangeSource {
+    fn next_batch(order: u64, at: u64, wait_ms: u64) -> ChangeBatch fails { ChangeError }
+    fn publish(topics: Vec<str>) fails { ChangeError }
+    fn ring()
+}
+
+pub struct KnownChanges {
+    pub order: u64
+    pub at: u64
+    pub floor: u64
+    pub head: u64
+    pub heard: bool
+    pub last: Map<u64, u64>
+}
+
+pub fn KnownChanges.new(order: u64) -> KnownChanges {
+    KnownChanges {
+        order,
+        at: 0,
+        floor: 0,
+        head: 0,
+        heard: true,
+        last: Map.new<u64, u64>(),
+    }
+}
+
+pub fn KnownChanges.announce(mut k: KnownChanges, topics: Vec<str>) -> u64 {
+    k.at += 1
+    k.head = k.at
+    for t in topics {
+        k.last.insert(topic_hash(t), k.at)
+    }
+    if k.last.len() > MAX_TOPICS {
+        k.floor = k.at
+        k.last = Map.new<u64, u64>()
+    }
+    k.at
+}
+
+pub fn KnownChanges.apply_batch(mut k: KnownChanges, b: ChangeBatch) {
+    if b.order != k.order {
+        k.order = b.order
+        k.at = b.upto
+        k.floor = b.upto
+        k.head = b.head
+        k.last = Map.new<u64, u64>()
+        k.heard = true
+        return
+    }
+    if b.from > k.floor {
+        k.floor = b.from
+    }
+    for pair in b.topics {
+        let th = topic_hash(pair.0)
+        let prev = k.last.lookup(th) ?? 0
+        if pair.1 > prev {
+            k.last.insert(th, pair.1)
+        }
+    }
+    if b.upto > k.at { k.at = b.upto }
+    if b.head > k.head { k.head = b.head }
+    k.heard = true
+}
+
+pub fn KnownChanges.is_fresh(k: KnownChanges, order: u64, at: u64, topics: Vec<u64>) -> bool {
+    if !k.heard || order != k.order || at < k.floor {
+        return false
+    }
+    for th in topics {
+        let last_seq = k.last.lookup(th) ?? 0
+        if last_seq > at {
+            return false
+        }
+    }
+    true
+}
+
+// Read-your-writes cookie (`surface-mine`) encoding order.at.when.topics in base36
+@derive(Eq, Show)
+pub struct Mine {
+    pub order: u64
+    pub at: u64
+    pub when_ms: u64
+    pub all: bool
+    pub topics: Vec<u64>
+}
+
+pub fn Mine.encode(m: Mine) -> str {
+    let out = std.bytes.Bytes.with_capacity(64)
+    push_base36(mut out, m.order)
+    out.push_byte('.')
+    push_base36(mut out, m.at)
+    out.push_byte('.')
+    push_base36(mut out, m.when_ms)
+    out.push_byte('.')
+    if m.all {
+        out.push_str("all")
+    } else {
+        for i in 0..m.topics.len() {
+            if i > 0 { out.push_byte('-') }
+            push_base36(mut out, m.topics[i])
+        }
+    }
+    out.to_str() ?? ""
+}
+
+pub fn Mine.decode(raw: str) -> Option<Mine> {
+    let parts = raw.split(".")
+    if parts.len() != 4 { return .None }
+    let order = parse_base36(parts[0])?
+    let at = parse_base36(parts[1])?
+    let when_ms = parse_base36(parts[2])?
+    if parts[3] == "all" {
+        return .Some(Mine { order, at, when_ms, all: true, topics: [] })
+    }
+    let topics: Vec<u64> = []
+    if !parts[3].is_empty() {
+        for seg in parts[3].split("-") {
+            if seg.is_empty() { continue }
+            let th = parse_base36(seg)?
+            topics.push(th)
+        }
+    }
+    .Some(Mine { order, at, when_ms, all: false, topics: move topics })
+}
+
+pub fn Mine.invalidates(m: Mine, order: u64, at: u64, topics: Vec<u64>) -> bool {
+    if m.order != order { return true }
+    if m.at <= at { return false }
+    if m.all { return true }
+    for th in topics {
+        if m.topics.contains(th) { return true }
+    }
+    false
+}
+
+pub fn push_base36(mut out: std.bytes.Bytes, n: u64) {
+    if n == 0 {
+        out.push_byte('0')
+        return
+    }
+    let alphabet: [u8; 36] = b"0123456789abcdefghijklmnopqrstuvwxyz"
+    let rev: Vec<u8> = []
+    let v = n
+    while v > 0 {
+        rev.push(alphabet[v % 36])
+        v = v / 36
+    }
+    let i = rev.len()
+    while i > 0 {
+        i -= 1
+        out.push_byte(rev[i])
+    }
+}
+
+pub fn parse_base36(s: str) -> Option<u64> {
+    if s.is_empty() { return .None }
+    let bytes: [u8] = s
+    let acc: u64 = 0
+    for b in bytes {
+        let d: u64 = if b >= '0' && b <= '9' {
+            (b - '0').to_u64()
+        } else if b >= 'a' && b <= 'z' {
+            (b - 'a' + 10).to_u64()
+        } else if b >= 'A' && b <= 'Z' {
+            (b - 'A' + 10).to_u64()
+        } else {
+            return .None
+        }
+        let next = acc.checked_mul(36) catch { _ => return .None }
+        acc = next.checked_add(d) catch { _ => return .None }
+    }
+    .Some(acc)
+}

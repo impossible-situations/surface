@@ -1,0 +1,703 @@
+namespace surface.view
+
+@derive(Copy, Eq, Show)
+pub enum FrameKind {
+    Owned
+    RootCursor
+    ParentCursor
+}
+
+pub struct ScopeFrame {
+    pub name: str
+    pub kind: FrameKind
+    pub value: Val
+    pub path: Vec<str>
+    pub parent: u64
+    pub idx: u64
+}
+
+pub struct EvalEnv {
+    pub root: Val
+    pub locals: Vec<ScopeFrame>
+    pub reader: Reader
+}
+
+pub fn EvalEnv.new(root: Val, reader: Reader) -> EvalEnv {
+    EvalEnv { root: root.clone(), locals: [], reader: reader.clone() }
+}
+
+pub fn EvalEnv.from_owned(move root: Val, reader: Reader) -> EvalEnv {
+    EvalEnv { root: move root, locals: [], reader: reader.clone() }
+}
+
+pub fn EvalEnv.find_local_index(env: EvalEnv, name: str) -> Option<u64> {
+    let i = env.locals.len()
+    while i > 0 {
+        i -= 1
+        if env.locals[i].name == name {
+            return .Some(i)
+        }
+    }
+    .None
+}
+
+priv fn walk_path_view(start: view Val, path: Vec<str>) -> Option<view Val> from { start } {
+    let cur: view Val = start
+    for seg in path {
+        cur = cur.field_view(seg)?
+    }
+    .Some(cur)
+}
+
+pub fn resolve_frame_view(env: EvalEnv, frame_idx: u64) -> Option<view Val> from { env } {
+    let frame: view ScopeFrame = env.locals.get_view(frame_idx)?
+    match frame.kind {
+        .Owned => .Some(frame.value)
+        .RootCursor => {
+            let list_v: view Val = walk_path_view(env.root, frame.path)?
+            match list_v {
+                .List(items) => items.get_view(frame.idx)
+                _ => .None
+            }
+        }
+        .ParentCursor => {
+            let base: view Val = resolve_frame_view(env, frame.parent)?
+            let list_v: view Val = walk_path_view(base, frame.path)?
+            match list_v {
+                .List(items) => items.get_view(frame.idx)
+                _ => .None
+            }
+        }
+    }
+}
+
+pub fn EvalEnv.lookup_view(env: EvalEnv, path: Vec<str>) -> Option<view Val> from { env } {
+    if path.is_empty() {
+        return .None
+    }
+    let head = path[0]
+    let cur: view Val = lookup_local_or_root_view(env, head)?
+    for i in 1..path.len() {
+        cur = cur.field_view(path[i])?
+    }
+    .Some(cur)
+}
+
+priv fn lookup_local_or_root_view(env: EvalEnv, name: str) -> Option<view Val> from { env } {
+    let i = env.locals.len()
+    while i > 0 {
+        i -= 1
+        if env.locals[i].name == name {
+            return resolve_frame_view(env, i)
+        }
+    }
+    env.root.field_view(name)
+}
+
+pub fn EvalEnv.lookup(env: EvalEnv, path: Vec<str>) -> Val {
+    if env.lookup_view(path) is .Some(v) {
+        return v.to_owned()
+    }
+    Val.Null
+}
+
+priv fn find_field_val(entries: Vec<FieldVal>, name: str) -> Val {
+    for e in entries {
+        if e.name == name {
+            return e.value.clone()
+        }
+    }
+    Val.Null
+}
+
+pub fn val_truthy(v: Val) -> bool {
+    match v {
+        .Null => false
+        .Bool(b) => b
+        .Int(n) => n != 0
+        .Uint(n) => n != 0
+        .Float(f) => f != 0.0
+        .Str(s) => !s.is_empty()
+        .List(xs) => !xs.is_empty()
+        .Map(ms) => !ms.is_empty()
+        .View(h) => !h.is_empty()
+        _ => true
+    }
+}
+
+pub fn val_as_i64(v: Val) -> i64 {
+    match v {
+        .Int(n) => n
+        .Uint(n) => n.to_i64()
+        .Bool(b) => if b { 1 } else { 0 }
+        .Moment(s) => s
+        .Money { minor, .. } => minor
+        _ => 0
+    }
+}
+
+pub fn val_as_str(v: Val) -> str {
+    match v {
+        .Str(s) => s.clone()
+        .View(h) => h.clone()
+        .Int(n) => "$n"
+        .Uint(n) => "$n"
+        .Bool(b) => if b { "true" } else { "false" }
+        .Null => ""
+        _ => ""
+    }
+}
+
+pub fn eval_expr(e: Expr, env: EvalEnv) -> Val {
+    match e {
+        .Str(s) => Val.Str(s.clone())
+        .Int(n) => Val.Int(n)
+        .Bool(b) => Val.Bool(b)
+        .Path(p) => env.lookup(p)
+        .Not(inner) => Val.Bool(!val_truthy(eval_expr(inner.get(), env)))
+        .Bin { op, left, right } => eval_bin(op, left.get(), right.get(), env)
+        .Cond { cond, then_e, else_e } => {
+            if val_truthy(eval_expr(cond.get(), env)) {
+                eval_expr(then_e.get(), env)
+            } else {
+                eval_expr(else_e.get(), env)
+            }
+        }
+        .Call { target, name, args } => eval_call(target.get(), name, args, env)
+        .Concat(parts) => {
+            let out = std.bytes.Bytes.with_capacity(64)
+            for p in parts {
+                push_expr_text(mut out, p, env)
+            }
+            Val.Str(out.to_str() ?? "")
+        }
+        .As { expr, form } => {
+            let out = std.bytes.Bytes.with_capacity(32)
+            push_formatted(mut out, eval_expr(expr.get(), env), form, env.reader)
+            Val.Str(out.to_str() ?? "")
+        }
+        .Show(inner) => eval_expr(inner.get(), env)
+    }
+}
+
+priv fn eval_bin(op: BinOp, left_e: Expr, right_e: Expr, env: EvalEnv) -> Val {
+    match op {
+        .Or => {
+            if val_truthy(eval_expr(left_e, env)) { Val.Bool(true) }
+            else { Val.Bool(val_truthy(eval_expr(right_e, env))) }
+        }
+        .And => {
+            if !val_truthy(eval_expr(left_e, env)) { Val.Bool(false) }
+            else { Val.Bool(val_truthy(eval_expr(right_e, env))) }
+        }
+        .Eq => Val.Bool(vals_equal(eval_expr(left_e, env), eval_expr(right_e, env)))
+        .Ne => Val.Bool(!vals_equal(eval_expr(left_e, env), eval_expr(right_e, env)))
+        .Lt => Val.Bool(val_as_i64(eval_expr(left_e, env)) < val_as_i64(eval_expr(right_e, env)))
+        .Le => Val.Bool(val_as_i64(eval_expr(left_e, env)) <= val_as_i64(eval_expr(right_e, env)))
+        .Gt => Val.Bool(val_as_i64(eval_expr(left_e, env)) > val_as_i64(eval_expr(right_e, env)))
+        .Ge => Val.Bool(val_as_i64(eval_expr(left_e, env)) >= val_as_i64(eval_expr(right_e, env)))
+        .Add => Val.Int(val_as_i64(eval_expr(left_e, env)).wrapping_add(val_as_i64(eval_expr(right_e, env))))
+        .Sub => Val.Int(val_as_i64(eval_expr(left_e, env)).wrapping_sub(val_as_i64(eval_expr(right_e, env))))
+    }
+}
+
+priv fn vals_equal(a: Val, b: Val) -> bool {
+    match a {
+        .Int(x) => match b {
+            .Int(y) => x == y
+            .Uint(y) => x >= 0 && x.to_u64() == y
+            _ => false
+        }
+        .Uint(x) => match b {
+            .Uint(y) => x == y
+            .Int(y) => y >= 0 && x == y.to_u64()
+            _ => false
+        }
+        _ => a == b
+    }
+}
+
+priv fn eval_call(target_e: Expr, name: str, args: Vec<Expr>, env: EvalEnv) -> Val {
+    let tv = eval_expr(target_e, env)
+    if name == "len" {
+        match tv {
+            .List(xs) => return Val.Int(xs.len().to_i64())
+            .Map(ms) => return Val.Int(ms.len().to_i64())
+            _ => return Val.Int(0)
+        }
+    }
+    if name == "is_empty" {
+        match tv {
+            .Str(s) => return Val.Bool(s.is_empty())
+            .List(xs) => return Val.Bool(xs.is_empty())
+            .Map(ms) => return Val.Bool(ms.is_empty())
+            .Null => return Val.Bool(true)
+            _ => return Val.Bool(false)
+        }
+    }
+    if name == "trim" {
+        return Val.Str(val_as_str(tv).trim())
+    }
+    if name == "contains" && args.len() == 1 {
+        let needle = eval_expr(args[0], env)
+        match tv {
+            .List(xs) => {
+                for x in xs {
+                    if vals_equal(x, needle) { return Val.Bool(true) }
+                }
+                return Val.Bool(false)
+            }
+            .Str(s) => return Val.Bool(s.contains(val_as_str(needle)))
+            _ => return Val.Bool(false)
+        }
+    }
+    if name == "at" && args.len() == 1 {
+        let key = val_as_str(eval_expr(args[0], env))
+        match tv {
+            .Map(entries) => return find_field_val(entries, key)
+            _ => return Val.Str("")
+        }
+    }
+    if name == "count" && args.len() == 2 {
+        let n = val_as_i64(tv)
+        let word = if n == 1 || n == -1 {
+            val_as_str(eval_expr(args[0], env))
+        } else {
+            val_as_str(eval_expr(args[1], env))
+        }
+        let out = std.bytes.Bytes.with_capacity(24)
+        push_grouped_i64(mut out, n)
+        out.push_byte(' ')
+        out.push_str(word)
+        return Val.Str(out.to_str() ?? "")
+    }
+    if name == "above" && args.len() == 1 {
+        let other = eval_expr(args[0], env)
+        return Val.Bool(val_as_i64(tv) > val_as_i64(other))
+    }
+    // Moment look helpers: usual, date, time, day, short, ago, iso
+    let look: Option<Look> = match name {
+        "usual" => .Some(.Usual)
+        "date" => .Some(.Date)
+        "time" => .Some(.Time)
+        "day" => .Some(.Day)
+        "short" => .Some(.Short)
+        "ago" => .Some(.Ago)
+        "iso" => .Some(.Iso)
+        _ => .None
+    }
+    if look is .Some(lk) {
+        let out = std.bytes.Bytes.with_capacity(32)
+        push_moment(mut out, env.reader, val_as_i64(tv), lk)
+        return Val.Str(out.to_str() ?? "")
+    }
+    Val.Null
+}
+
+pub fn push_formatted(mut out: std.bytes.Bytes, v: Val, form: Form, reader: Reader) {
+    match form {
+        .Number => push_grouped_i64(mut out, val_as_i64(v))
+        .Money => match v {
+            .Money { minor, currency } => push_money(mut out, minor, currency, reader.language)
+            _ => push_grouped_i64(mut out, val_as_i64(v))
+        }
+        .Moment(look) => push_moment(mut out, reader, val_as_i64(v), look)
+        .Link => out.push_str(safe_url(val_as_str(v)))
+        .Srcset => out.push_str(safe_srcset(val_as_str(v)))
+        .Encoded => push_percent_encoded(mut out, val_as_str(v))
+    }
+}
+
+pub fn push_val_text(mut out: std.bytes.Bytes, v: Val, reader: Reader) {
+    match v {
+        .Str(s) => out.push_str(s)
+        .Int(n) => push_grouped_i64(mut out, n)
+        .Uint(n) => push_grouped_u64(mut out, n)
+        .Bool(b) => out.push_str(if b { "true" } else { "false" })
+        .Money { minor, currency } => push_money(mut out, minor, currency, reader.language)
+        .Moment(secs) => push_moment(mut out, reader, secs, .Usual)
+        .View(h) => out.push_str(h)
+        _ => ()
+    }
+}
+
+pub fn push_expr_text(mut out: std.bytes.Bytes, e: Expr, env: EvalEnv) {
+    match e {
+        .Str(s) => out.push_str(s)
+        .Int(n) => push_grouped_i64(mut out, n)
+        .Bool(b) => out.push_str(if b { "true" } else { "false" })
+        .Path(p) => {
+            if env.lookup_view(p) is .Some(v) {
+                push_val_text(mut out, v, env.reader)
+            }
+        }
+        .Concat(parts) => {
+            for p in parts {
+                push_expr_text(mut out, p, env)
+            }
+        }
+        .As { expr, form } => push_formatted(mut out, eval_expr(expr.get(), env), form, env.reader)
+        _ => push_val_text(mut out, eval_expr(e, env), env.reader)
+    }
+}
+
+pub fn safe_url(raw: str) -> str {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() { return "" }
+    if trimmed.starts_with("//") || trimmed.starts_with("\\") || trimmed.starts_with("/\\") {
+        return ""
+    }
+    let bytes: [u8] = trimmed
+    for b in bytes {
+        if b < 0x20 || b == 0x7f { return "" }
+    }
+    if trimmed.starts_with("/") || trimmed.starts_with("?") || trimmed.starts_with("#") {
+        return trimmed
+    }
+    let lower = to_lower_ascii(trimmed)
+    if lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("mailto:") || lower.starts_with("tel:") {
+        return trimmed
+    }
+    if !trimmed.contains(":") {
+        return trimmed
+    }
+    ""
+}
+
+pub fn safe_srcset(raw: str) -> str {
+    let parts = raw.split(",")
+    let kept: Vec<str> = []
+    for p in parts {
+        let t = p.trim()
+        if t.is_empty() { continue }
+        let sp = t.find(" ") catch {
+            _ => {
+                let u = safe_url(t)
+                if !u.is_empty() { kept.push(u) }
+                continue
+            }
+        }
+        let u_view: view str = t[0..sp]
+        let desc: view str = t[sp..]
+        let u = safe_url(u_view.to_owned())
+        if !u.is_empty() {
+            kept.push("$u$desc")
+        }
+    }
+    std.text.join(kept, ", ")
+}
+
+pub fn push_percent_encoded(mut out: std.bytes.Bytes, s: str) {
+    let bytes: [u8] = s
+    let hex: [u8; 16] = b"0123456789ABCDEF"
+    for b in bytes {
+        let unreserved = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+            || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == '.' || b == '~'
+        if unreserved {
+            out.push_byte(b)
+        } else {
+            out.push_byte('%')
+            out.push_byte(hex[(b >> 4).to_u64()])
+            out.push_byte(hex[(b & 0x0f).to_u64()])
+        }
+    }
+}
+
+priv fn to_lower_ascii(s: str) -> str {
+    let bytes: [u8] = s
+    let out = std.bytes.Bytes.with_capacity(bytes.len())
+    for b in bytes {
+        out.push_byte(if b >= 'A' && b <= 'Z' { b + 32 } else { b })
+    }
+    out.to_str() ?? s.clone()
+}
+
+// --- Expression lexer & precedence-climbing parser ---
+
+@derive(Eq, Show)
+pub struct ExprParseError {
+    pub message: str
+}
+
+priv enum Tok {
+    Ident(str)
+    Str(str)
+    Int(i64)
+    Bool(bool)
+    Dot
+    Comma
+    LParen
+    RParen
+    Question
+    Colon
+    Bang
+    OrOr
+    AndAnd
+    EqEq
+    BangEq
+    Lt
+    Le
+    Gt
+    Ge
+    Plus
+    Minus
+    Eof
+}
+
+priv fn lex_expr(src: str) -> Vec<Tok> fails { ExprParseError } {
+    let bytes: [u8] = src
+    let out: Vec<Tok> = []
+    let i: u64 = 0
+    while i < bytes.len() {
+        let b = bytes[i]
+        if b == ' ' || b == '\t' || b == '\n' || b == '\r' {
+            i += 1
+            continue
+        }
+        if out.len() > 200 {
+            fail ExprParseError { message: "expression too long" }
+        }
+        if b == '.' { out.push(.Dot); i += 1; continue }
+        if b == ',' { out.push(.Comma); i += 1; continue }
+        if b == '(' { out.push(.LParen); i += 1; continue }
+        if b == ')' { out.push(.RParen); i += 1; continue }
+        if b == '?' { out.push(.Question); i += 1; continue }
+        if b == ':' { out.push(.Colon); i += 1; continue }
+        if b == '+' { out.push(.Plus); i += 1; continue }
+        if b == '-' {
+            if i + 1 < bytes.len() && bytes[i + 1] >= '0' && bytes[i + 1] <= '9' && (out.is_empty() || expects_unary(out[out.len() - 1])) {
+                let start = i
+                i += 1
+                while i < bytes.len() && bytes[i] >= '0' && bytes[i] <= '9' { i += 1 }
+                let s: view str = src[start..i]
+                let n = std.num.parse_i64(s) catch { _ => fail ExprParseError { message: "invalid integer" } }
+                out.push(.Int(n))
+                continue
+            }
+            out.push(.Minus); i += 1; continue
+        }
+        if b == '|' && i + 1 < bytes.len() && bytes[i + 1] == '|' { out.push(.OrOr); i += 2; continue }
+        if b == '&' && i + 1 < bytes.len() && bytes[i + 1] == '&' { out.push(.AndAnd); i += 2; continue }
+        if b == '=' && i + 1 < bytes.len() && bytes[i + 1] == '=' { out.push(.EqEq); i += 2; continue }
+        if b == '!' {
+            if i + 1 < bytes.len() && bytes[i + 1] == '=' { out.push(.BangEq); i += 2; continue }
+            out.push(.Bang); i += 1; continue
+        }
+        if b == '<' {
+            if i + 1 < bytes.len() && bytes[i + 1] == '=' { out.push(.Le); i += 2; continue }
+            out.push(.Lt); i += 1; continue
+        }
+        if b == '>' {
+            if i + 1 < bytes.len() && bytes[i + 1] == '=' { out.push(.Ge); i += 2; continue }
+            out.push(.Gt); i += 1; continue
+        }
+        if b == '\'' {
+            i += 1
+            let buf = std.bytes.Bytes.new()
+            while i < bytes.len() && bytes[i] != '\'' {
+                if bytes[i] == '\\' && i + 1 < bytes.len() {
+                    i += 1
+                    buf.push_byte(bytes[i])
+                } else {
+                    buf.push_byte(bytes[i])
+                }
+                i += 1
+            }
+            if i >= bytes.len() {
+                fail ExprParseError { message: "unterminated string literal" }
+            }
+            i += 1
+            out.push(.Str(buf.to_str() ?? ""))
+            continue
+        }
+        if b >= '0' && b <= '9' {
+            let start = i
+            while i < bytes.len() && bytes[i] >= '0' && bytes[i] <= '9' { i += 1 }
+            let s: view str = src[start..i]
+            let n = std.num.parse_i64(s) catch { _ => fail ExprParseError { message: "invalid integer" } }
+            out.push(.Int(n))
+            continue
+        }
+        if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_' {
+            let start = i
+            while i < bytes.len() && ((bytes[i] >= 'a' && bytes[i] <= 'z') || (bytes[i] >= 'A' && bytes[i] <= 'Z') || (bytes[i] >= '0' && bytes[i] <= '9') || bytes[i] == '_') {
+                i += 1
+            }
+            let w: view str = src[start..i]
+            if w == "true" { out.push(.Bool(true)) }
+            else if w == "false" { out.push(.Bool(false)) }
+            else { out.push(.Ident(w.to_owned())) }
+            continue
+        }
+        fail ExprParseError { message: "unexpected character in expression" }
+    }
+    out.push(.Eof)
+    move out
+}
+
+priv fn expects_unary(prev: Tok) -> bool {
+    match prev {
+        .Ident(_) | .Str(_) | .Int(_) | .Bool(_) | .RParen => false
+        _ => true
+    }
+}
+
+priv struct Parser {
+    toks: Vec<Tok>
+    pos: u64
+}
+
+priv fn Parser.peek(p: Parser) -> Tok {
+    if p.pos < p.toks.len() { p.toks[p.pos].clone() } else { Tok.Eof }
+}
+
+priv fn Parser.bump(mut p: Parser) -> Tok {
+    let t = p.peek()
+    if p.pos < p.toks.len() { p.pos += 1 }
+    t
+}
+
+pub fn parse_expr(src: str) -> Expr fails { ExprParseError } {
+    let toks = lex_expr(src)?
+    let p = Parser { toks: move toks, pos: 0 }
+    let e = parse_cond(mut p)?
+    if !(p.peek() is .Eof) {
+        fail ExprParseError { message: "unexpected trailing tokens in expression" }
+    }
+    e
+}
+
+priv fn parse_cond(mut p: Parser) -> Expr fails { ExprParseError } {
+    let c = parse_or(mut p)?
+    if p.peek() is .Question {
+        let _ = p.bump()
+        let then_e = parse_cond(mut p)?
+        if !(p.bump() is .Colon) {
+            fail ExprParseError { message: "expected `:` in ternary expression" }
+        }
+        let else_e = parse_cond(mut p)?
+        return Expr.Cond { cond: Box.new(c), then_e: Box.new(then_e), else_e: Box.new(else_e) }
+    }
+    c
+}
+
+priv fn parse_or(mut p: Parser) -> Expr fails { ExprParseError } {
+    let left = parse_and(mut p)?
+    while p.peek() is .OrOr {
+        let _ = p.bump()
+        let right = parse_and(mut p)?
+        left = Expr.Bin { op: .Or, left: Box.new(left), right: Box.new(right) }
+    }
+    left
+}
+
+priv fn parse_and(mut p: Parser) -> Expr fails { ExprParseError } {
+    let left = parse_eq(mut p)?
+    while p.peek() is .AndAnd {
+        let _ = p.bump()
+        let right = parse_eq(mut p)?
+        left = Expr.Bin { op: .And, left: Box.new(left), right: Box.new(right) }
+    }
+    left
+}
+
+priv fn parse_eq(mut p: Parser) -> Expr fails { ExprParseError } {
+    let left = parse_cmp(mut p)?
+    while p.peek() is .EqEq | .BangEq {
+        let op: BinOp = if p.bump() is .EqEq { .Eq } else { .Ne }
+        let right = parse_cmp(mut p)?
+        left = Expr.Bin { op, left: Box.new(left), right: Box.new(right) }
+    }
+    left
+}
+
+priv fn parse_cmp(mut p: Parser) -> Expr fails { ExprParseError } {
+    let left = parse_add(mut p)?
+    while p.peek() is .Lt | .Le | .Gt | .Ge {
+        let op: BinOp = match p.bump() {
+            .Lt => .Lt
+            .Le => .Le
+            .Gt => .Gt
+            _ => .Ge
+        }
+        let right = parse_add(mut p)?
+        left = Expr.Bin { op, left: Box.new(left), right: Box.new(right) }
+    }
+    left
+}
+
+priv fn parse_add(mut p: Parser) -> Expr fails { ExprParseError } {
+    let left = parse_unary(mut p)?
+    while p.peek() is .Plus | .Minus {
+        let op: BinOp = if p.bump() is .Plus { .Add } else { .Sub }
+        let right = parse_unary(mut p)?
+        left = Expr.Bin { op, left: Box.new(left), right: Box.new(right) }
+    }
+    left
+}
+
+priv fn parse_unary(mut p: Parser) -> Expr fails { ExprParseError } {
+    if p.peek() is .Bang {
+        let _ = p.bump()
+        let inner = parse_unary(mut p)?
+        return Expr.Not(Box.new(inner))
+    }
+    parse_postfix(mut p)?
+}
+
+priv fn parse_postfix(mut p: Parser) -> Expr fails { ExprParseError } {
+    let expr = parse_primary(mut p)?
+    loop () {
+        if !(p.peek() is .Dot) { break expr }
+        let _ = p.bump()
+        let name = match p.bump() {
+            .Ident(s) => s
+            _ => fail ExprParseError { message: "expected field or method name after `.`" }
+        }
+        if p.peek() is .LParen {
+            let _ = p.bump()
+            let args: Vec<Expr> = []
+            if !(p.peek() is .RParen) {
+                loop () {
+                    args.push(parse_cond(mut p)?)
+                    if p.peek() is .Comma {
+                        let _ = p.bump()
+                        continue()
+                    }
+                    break
+                }
+            }
+            if !(p.bump() is .RParen) {
+                fail ExprParseError { message: "expected `)` after call arguments" }
+            }
+            expr = Expr.Call { target: Box.new(expr), name, args: move args }
+        } else {
+            match expr {
+                .Path(segs) => {
+                    let next_segs = segs.clone()
+                    next_segs.push(name)
+                    expr = Expr.Path(move next_segs)
+                }
+                _ => expr = Expr.Call { target: Box.new(expr), name, args: [] }
+            }
+        }
+        continue()
+    }
+}
+
+priv fn parse_primary(mut p: Parser) -> Expr fails { ExprParseError } {
+    match p.bump() {
+        .Str(s) => Expr.Str(s)
+        .Int(n) => Expr.Int(n)
+        .Bool(b) => Expr.Bool(b)
+        .Ident(s) => Expr.Path([s])
+        .LParen => {
+            let inner = parse_cond(mut p)?
+            if !(p.bump() is .RParen) {
+                fail ExprParseError { message: "expected `)`" }
+            }
+            inner
+        }
+        _ => fail ExprParseError { message: "expected expression" }
+    }
+}

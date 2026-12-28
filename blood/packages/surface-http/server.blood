@@ -1,0 +1,518 @@
+namespace surface.http
+
+@derive(Eq, Show)
+pub struct ServerOpts {
+    pub host: str = "127.0.0.1"
+    pub port: u16 = 4400
+    pub close_ms: u64 = 5000
+    pub drain_ms: u64 = 20000
+    pub max_conns: u64 = 10000
+    pub max_body: u64 = 12_582_912
+    pub allow_br: bool = true
+    pub allow_zstd: bool = true
+    pub proxy: ProxyConfig = ProxyConfig {}
+    pub version: str = "0.0.0-blood"
+    pub workers: u64 = 1
+}
+
+pub struct DrainState {
+    pub draining: std.sync.Shared<std.sync.Atomic<bool>>
+    pub stopped: std.sync.Shared<std.sync.Atomic<bool>>
+    pub close_ms: u64
+    pub drain_ms: u64
+    pub version: str
+}
+
+pub fn DrainState.new(close_ms: u64, drain_ms: u64, version: str) -> DrainState {
+    DrainState {
+        draining: std.sync.Shared.new_atomic<bool>(false),
+        stopped: std.sync.Shared.new_atomic<bool>(false),
+        close_ms,
+        drain_ms,
+        version: version.clone(),
+    }
+}
+
+pub fn DrainState.share(d: DrainState) -> DrainState {
+    DrainState {
+        draining: d.draining.share(),
+        stopped: d.stopped.share(),
+        close_ms: d.close_ms,
+        drain_ms: d.drain_ms,
+        version: d.version.clone(),
+    }
+}
+
+pub fn DrainState.release(move d: DrainState) {
+    std.sync.Shared.release_atomic(move d.draining)
+    std.sync.Shared.release_atomic(move d.stopped)
+}
+
+pub fn DrainState.is_draining(d: DrainState) -> bool {
+    std.sync.Shared.with(d.draining, { a => a.load(.Acquire) })
+}
+
+pub fn DrainState.is_stopped(d: DrainState) -> bool {
+    std.sync.Shared.with(d.stopped, { a => a.load(.Acquire) })
+}
+
+pub fn DrainState.begin_drain(d: DrainState) {
+    std.sync.Shared.with(d.draining, { a => a.store(true, .Release) })
+}
+
+pub fn DrainState.mark_stopped(d: DrainState) {
+    std.sync.Shared.with(d.stopped, { a => a.store(true, .Release) })
+}
+
+pub struct Reply {
+    pub status: u16 = 200
+    pub content_type: str = "text/html; charset=utf-8"
+    pub headers: Vec<(str, str)> = []
+    pub body: Vec<u8> = []
+    pub allow_embedding: bool = false
+    pub custom_csp: Option<str> = .None
+    pub precompressed: bool = false
+}
+
+pub fn Reply.html(status: u16, html: str) -> Reply {
+    Reply { status, content_type: "text/html; charset=utf-8", body: std.bytes.of_str(html) }
+}
+
+pub fn Reply.text(status: u16, text: str) -> Reply {
+    Reply { status, content_type: "text/plain; charset=utf-8", body: std.bytes.of_str(text) }
+}
+
+pub fn Reply.bytes(status: u16, content_type: str, move body: Vec<u8>) -> Reply {
+    Reply { status, content_type: content_type.clone(), body: move body }
+}
+
+pub fn Reply.redirect(status: u16, location: str) -> Reply {
+    Reply { status, content_type: "text/plain; charset=utf-8", headers: [("location", location.clone())], body: [] }
+}
+
+pub fn Reply.empty(status: u16) -> Reply {
+    Reply { status, content_type: "", body: [] }
+}
+
+pub fn health_reply(path: str, draining: bool, version: str) -> Option<Reply> {
+    if path == "/healthz/alive" {
+        return .Some(Reply {
+            status: 200,
+            content_type: "text/plain; charset=utf-8",
+            headers: [("surface-version", version.clone()), ("cache-control", "no-store")],
+            body: std.bytes.of_str("ok\n"),
+        })
+    }
+    if path == "/healthz/ready" {
+        let st: u16 = if draining { 503 } else { 200 }
+        let msg = if draining { "draining\n" } else { "ready\n" }
+        return .Some(Reply {
+            status: st,
+            content_type: "text/plain; charset=utf-8",
+            headers: [("surface-version", version.clone()), ("cache-control", "no-store")],
+            body: std.bytes.of_str(msg),
+        })
+    }
+    .None
+}
+
+pub fn finalize_response(
+    move reply: Reply,
+    accept_encoding: str,
+    host_hdr: str,
+    proxy: ProxyConfig,
+    draining: bool,
+    allow_br: bool,
+    allow_zstd: bool,
+) -> http.Response needs { surface.brotli.Compressor } {
+    let strict = !proxy.dev_mode && is_public_host(proxy, host_hdr)
+    let hdrs = reply.headers
+    apply_security_headers(mut hdrs, strict, reply.allow_embedding, reply.custom_csp)
+    if draining {
+        set_if_missing(mut hdrs, "connection", "close")
+    }
+    let body_out: Vec<u8> = if reply.precompressed || !should_compress(reply.content_type, reply.body.len()) {
+        move reply.body
+    } else {
+        let enc = negotiate_encoding(accept_encoding, allow_br, allow_zstd)
+        if enc is .Identity {
+            move reply.body
+        } else {
+            let (compressed, used_enc) = compress_body(reply.body.view_of(), reply.content_type, accept_encoding, allow_br, allow_zstd)
+            if !(used_enc is .Identity) {
+                set_if_missing(mut hdrs, "content-encoding", used_enc.header_value())
+                set_if_missing(mut hdrs, "vary", "accept-encoding")
+            }
+            move compressed
+        }
+    }
+    let resp = http.Response.bytes(reply.status, move body_out)
+    if !reply.content_type.is_empty() {
+        resp = resp.with_header("content-type", reply.content_type)
+    }
+    for kv in hdrs {
+        resp = resp.with_header(kv.0, kv.1)
+    }
+    move resp
+}
+
+pub fn parse_bind_addr(host: str, port: u16) -> std.sys.SocketAddr {
+    if host.is_empty() || host == "127.0.0.1" || host == "localhost" {
+        return std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr { addr: 0x7f00_0001 }, port }
+    }
+    if host == "0.0.0.0" {
+        return std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr { addr: 0 }, port }
+    }
+    // Parse dotted IPv4 fallback to 127.0.0.1
+    let parts = host.split(".")
+    if parts.len() == 4 {
+        let a = (std.num.parse_u64(parts[0]) ?? 127).to_u32()
+        let b = (std.num.parse_u64(parts[1]) ?? 0).to_u32()
+        let c = (std.num.parse_u64(parts[2]) ?? 0).to_u32()
+        let d = (std.num.parse_u64(parts[3]) ?? 1).to_u32()
+        return std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr { addr: (a << 24) | (b << 16) | (c << 8) | d }, port }
+    }
+    std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr { addr: 0x7f00_0001 }, port }
+}
+
+pub fn cookie_value(cookie_header: Option<str>, name: str) -> Option<str> {
+    let .Some(raw) = cookie_header else { return .None }
+    let parts = raw.split(";")
+    for p in parts {
+        let t = p.trim()
+        let eq = t.find("=") catch { _ => continue }
+        let k: view str = t[0..eq]
+        if k.to_owned().trim() == name {
+            let v: view str = t[(eq + 1)..]
+            return .Some(v.to_owned().trim())
+        }
+    }
+    .None
+}
+
+priv fn join_worker_tasks(move tasks: Vec<std.tasks.Task<(), std.tasks.NoError>>) needs { std.tasks.Tasks } {
+    for wt in move tasks {
+        let _ = std.tasks.Task.join_ok(move wt)
+    }
+}
+
+priv fn run_extra_worker(
+    ip_u32: u32,
+    actual_port: u16,
+    max_body: u64,
+    max_conns: u64,
+    drain_ms: u64,
+    drain: DrainState,
+) needs {
+    http.Exchange,
+    http.Ticker,
+    http.SseHub,
+    http.WorkerLane,
+    http.PipeLane,
+    std.sys.Net,
+    std.sys.Poll,
+    std.sys.Clock,
+    std.tasks.Tasks,
+} {
+    let bound_sock = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr { addr: ip_u32 }, port: actual_port }
+    let fd_res = try std.sys.Net.listen(bound_sock, std.sys.ListenOptions { reuse_addr: true, reuse_port: true, backlog: 1024 })
+    match move fd_res {
+        .Err(_) => ()
+        .Ok(fdi) => {
+            let baddr = http.BoundAddr.Tcp { addr: ip_u32, port: actual_port }
+            let scfg = http.ServerConfig {
+                addr: ip_u32,
+                port: actual_port,
+                config: http.Config { max_body },
+                max_conns,
+                drain_ms,
+                reuseport: true,
+            }
+            let (srvi, hi) = http.BoundServer.from_listener(move fdi, baddr, move scfg)
+            defer http.ServerHandle.release(move hi)
+            scope {
+                let watch_task = fork {
+                    let hw = hi.share()
+                    defer http.ServerHandle.release(move hw)
+                    let dw = drain.share()
+                    defer DrainState.release(move dw)
+                    let marked_unready = false
+                    while !hw.is_done() {
+                        if !marked_unready && dw.is_draining() {
+                            hw.set_ready(false)
+                            marked_unready = true
+                        }
+                        if dw.is_stopped() {
+                            hw.shutdown()
+                            break
+                        }
+                        let _ = std.tasks.sleep(std.time.millis(20)) catch { _ => break }
+                    }
+                }
+                defer {
+                    hi.shutdown()
+                    let _ = std.tasks.Task.join_ok(move watch_task)
+                }
+                let _: Option<()> = try srvi.run()
+            }
+        }
+    }
+}
+
+// --- 3-phase Kubernetes Graceful Shutdown on Linux io_uring (1 or N SO_REUSEPORT workers) ---
+pub fn serve_k8s(
+    opts: ServerOpts,
+    drain: DrainState,
+) needs {
+    http.Exchange,
+    http.Ticker,
+    http.SseHub,
+    http.WorkerLane,
+    http.PipeLane,
+    std.sys.Net,
+    std.sys.Poll,
+    std.sys.Clock,
+    std.sys.Signals,
+    std.sys.Stdio,
+    std.tasks.Tasks,
+} fails { std.sys.IoError, http.RouteConflict } {
+    let workers: u64 = if opts.workers < 1 { 1 } else { opts.workers }
+    let use_reuseport = workers > 1
+    let addr = parse_bind_addr(opts.host, opts.port)
+    let fd0 = std.sys.Net.listen(addr, std.sys.ListenOptions { reuse_addr: true, reuse_port: use_reuseport, backlog: 1024 })?
+    let actual_port = std.sys.Net.local_port(fd0) catch {
+        e => {
+            let _ = try std.sys.Net.close(move fd0)
+            fail e
+        }
+    }
+    let ip_u32: u32 = match addr {
+        .V4 { ip, .. } => ip.addr
+        _ => 0x7f00_0001
+    }
+    let baddr = http.BoundAddr.Tcp { addr: ip_u32, port: actual_port }
+    let scfg0 = http.ServerConfig {
+        addr: ip_u32,
+        port: actual_port,
+        config: http.Config { max_body: opts.max_body },
+        max_conns: opts.max_conns,
+        drain_ms: opts.drain_ms,
+        reuseport: use_reuseport,
+    }
+    let (server0, handle0) = http.BoundServer.from_listener(move fd0, baddr, move scfg0)
+    defer http.ServerHandle.release(move handle0)
+
+    let host_print = if opts.host.is_empty() { "127.0.0.1" } else { opts.host.clone() }
+    std.sys.Stdio.eprintln("http://$host_print:$actual_port")
+    scope {
+        let sig_task = fork {
+            let h = handle0.share()
+            defer http.ServerHandle.release(move h)
+            let d = drain.share()
+            defer DrainState.release(move d)
+            let signals_res = try std.sys.Signals.open([.Int, .Term])
+            match move signals_res {
+                .Ok(signals) => {
+                    defer {
+                        let _ = try std.sys.Signals.close(move signals)
+                    }
+                    while !h.is_done() {
+                        let got = std.sys.Signals.try_recv(signals) catch { _ => .None }
+                        if got is .Some(_) {
+                            d.begin_drain()
+                            h.set_ready(false)
+                            if d.close_ms > 0 {
+                                let _ = std.tasks.sleep(std.time.millis(d.close_ms.to_i64())) catch { _ => () }
+                            }
+                            d.mark_stopped()
+                            h.shutdown()
+                            break
+                        }
+                        let _ = std.tasks.sleep(std.time.millis(25)) catch { _ => break }
+                    }
+                }
+                .Err(_) => ()
+            }
+        }
+        let worker_tasks: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        if workers > 1 {
+            let max_b = opts.max_body
+            let max_c = opts.max_conns
+            let dr_ms = opts.drain_ms
+            for _w in 1..workers {
+                let wt: std.tasks.Task<(), std.tasks.NoError> = fork {
+                    let dw = drain.share()
+                    defer DrainState.release(move dw)
+                    run_extra_worker(ip_u32, actual_port, max_b, max_c, dr_ms, dw)
+                }
+                worker_tasks.push_linear(move wt)
+            }
+        }
+        defer {
+            drain.mark_stopped()
+            handle0.shutdown()
+            join_worker_tasks(move worker_tasks)
+            let _ = std.tasks.Task.join_ok(move sig_task)
+        }
+        server0.run()?
+    }
+}
+
+pub shareable service WorkerRunner {
+    fn run_shard(shard_id: u64, move server: http.BoundServer) fails { std.sys.IoError, http.RouteConflict };
+}
+
+priv fn run_extra_sharded_worker(
+    shard_id: u64,
+    ip_u32: u32,
+    actual_port: u16,
+    max_body: u64,
+    max_conns: u64,
+    drain_ms: u64,
+    drain: DrainState,
+) needs {
+    WorkerRunner,
+    std.sys.Net,
+    std.sys.Poll,
+    std.sys.Clock,
+    std.tasks.Tasks,
+} {
+    let bound_sock = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr { addr: ip_u32 }, port: actual_port }
+    let fd_res = try std.sys.Net.listen(bound_sock, std.sys.ListenOptions { reuse_addr: true, reuse_port: true, backlog: 1024 })
+    match move fd_res {
+        .Err(_) => ()
+        .Ok(fdi) => {
+            let baddr = http.BoundAddr.Tcp { addr: ip_u32, port: actual_port }
+            let scfg = http.ServerConfig {
+                addr: ip_u32,
+                port: actual_port,
+                config: http.Config { max_body },
+                max_conns,
+                drain_ms,
+                reuseport: true,
+            }
+            let (srvi, hi) = http.BoundServer.from_listener(move fdi, baddr, move scfg)
+            defer http.ServerHandle.release(move hi)
+            scope {
+                let watch_task = fork {
+                    let hw = hi.share()
+                    defer http.ServerHandle.release(move hw)
+                    let dw = drain.share()
+                    defer DrainState.release(move dw)
+                    let marked_unready = false
+                    while !hw.is_done() {
+                        if !marked_unready && dw.is_draining() {
+                            hw.set_ready(false)
+                            marked_unready = true
+                        }
+                        if dw.is_stopped() {
+                            hw.shutdown()
+                            break
+                        }
+                        let _ = std.tasks.sleep(std.time.millis(20)) catch { _ => break }
+                    }
+                }
+                defer {
+                    hi.shutdown()
+                    let _ = std.tasks.Task.join_ok(move watch_task)
+                }
+                let _: Option<()> = try WorkerRunner.run_shard(shard_id, move srvi)
+            }
+        }
+    }
+}
+
+pub fn serve_k8s_sharded(
+    opts: ServerOpts,
+    drain: DrainState,
+) needs {
+    WorkerRunner,
+    std.sys.Net,
+    std.sys.Poll,
+    std.sys.Clock,
+    std.sys.Signals,
+    std.sys.Stdio,
+    std.tasks.Tasks,
+} fails { std.sys.IoError, http.RouteConflict } {
+    let workers: u64 = if opts.workers < 1 { 1 } else { opts.workers }
+    let use_reuseport = workers > 1
+    let addr = parse_bind_addr(opts.host, opts.port)
+    let fd0 = std.sys.Net.listen(addr, std.sys.ListenOptions { reuse_addr: true, reuse_port: use_reuseport, backlog: 1024 })?
+    let actual_port = std.sys.Net.local_port(fd0) catch {
+        e => {
+            let _ = try std.sys.Net.close(move fd0)
+            fail e
+        }
+    }
+    let ip_u32: u32 = match addr {
+        .V4 { ip, .. } => ip.addr
+        _ => 0x7f00_0001
+    }
+    let baddr = http.BoundAddr.Tcp { addr: ip_u32, port: actual_port }
+    let scfg0 = http.ServerConfig {
+        addr: ip_u32,
+        port: actual_port,
+        config: http.Config { max_body: opts.max_body },
+        max_conns: opts.max_conns,
+        drain_ms: opts.drain_ms,
+        reuseport: use_reuseport,
+    }
+    let (server0, handle0) = http.BoundServer.from_listener(move fd0, baddr, move scfg0)
+    defer http.ServerHandle.release(move handle0)
+
+    let host_print = if opts.host.is_empty() { "127.0.0.1" } else { opts.host.clone() }
+    std.sys.Stdio.eprintln("http://$host_print:$actual_port")
+    scope {
+        let sig_task = fork {
+            let h = handle0.share()
+            defer http.ServerHandle.release(move h)
+            let d = drain.share()
+            defer DrainState.release(move d)
+            let signals_res = try std.sys.Signals.open([.Int, .Term])
+            match move signals_res {
+                .Ok(signals) => {
+                    defer {
+                        let _ = try std.sys.Signals.close(move signals)
+                    }
+                    while !h.is_done() {
+                        let got = std.sys.Signals.try_recv(signals) catch { _ => .None }
+                        if got is .Some(_) {
+                            d.begin_drain()
+                            h.set_ready(false)
+                            if d.close_ms > 0 {
+                                let _ = std.tasks.sleep(std.time.millis(d.close_ms.to_i64())) catch { _ => () }
+                            }
+                            d.mark_stopped()
+                            h.shutdown()
+                            break
+                        }
+                        let _ = std.tasks.sleep(std.time.millis(25)) catch { _ => break }
+                    }
+                }
+                .Err(_) => ()
+            }
+        }
+        let worker_tasks: Vec<std.tasks.Task<(), std.tasks.NoError>> = Vec.new_linear<std.tasks.Task<(), std.tasks.NoError>>()
+        if workers > 1 {
+            let max_b = opts.max_body
+            let max_c = opts.max_conns
+            let dr_ms = opts.drain_ms
+            for w in 1..workers {
+                let sid = w
+                let wt: std.tasks.Task<(), std.tasks.NoError> = fork {
+                    let dw = drain.share()
+                    defer DrainState.release(move dw)
+                    run_extra_sharded_worker(sid, ip_u32, actual_port, max_b, max_c, dr_ms, dw)
+                }
+                worker_tasks.push_linear(move wt)
+            }
+        }
+        defer {
+            drain.mark_stopped()
+            handle0.shutdown()
+            join_worker_tasks(move worker_tasks)
+            let _ = std.tasks.Task.join_ok(move sig_task)
+        }
+        WorkerRunner.run_shard(0, move server0)?
+    }
+}

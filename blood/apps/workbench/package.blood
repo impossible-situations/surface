@@ -1,0 +1,13 @@
+Package {
+    name: "workbench"
+    entry: "workbench.main"
+    src: "."
+    deps: [
+        Dep { name: "surface", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio], allow_ffi: true }
+        Dep { name: "surface.view", caps: [.Fs] }
+        Dep { name: "surface.http", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio], allow_ffi: true }
+        Dep { name: "surface.brotli", allow_ffi: true }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+    caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
+}

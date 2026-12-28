@@ -1,0 +1,346 @@
+namespace storefront
+
+@derive(surface.view.Model)
+pub struct ProductModel {
+    pub slug: str
+    pub title: str
+    pub finish: str
+    pub size: str
+    pub summary: str
+    pub price: surface.view.Money
+    pub details: Vec<str>
+}
+
+@derive(surface.view.Model)
+pub struct BagLine {
+    pub item: str
+    pub many: u64
+    pub subtotal: surface.view.Money
+}
+
+@derive(surface.view.Model)
+pub struct BagModel {
+    pub total: surface.view.Money
+    pub count: u64
+    pub lines: Vec<BagLine>
+}
+
+priv const PRODUCT_VIEW: str = """
+<main id="page" class="shell">
+  <header class="head">
+    <h1>{title}</h1>
+    <p class="lead">{summary}</p>
+  </header>
+  <section class="spec">
+    <p>Finish: <strong>{finish}</strong> · Size: <strong>{size}</strong></p>
+    <p class="price">{price}</p>
+    <ul><li each="d in details">{d}</li></ul>
+  </section>
+  <form method="post" action="/shop/bag">
+    <input type="hidden" name="item" value="{slug}.{finish}.{size}">
+    <input type="hidden" name="many" value="1">
+    <button type="submit">Add to bag</button>
+  </form>
+  <aside id="yours" from="/shop/yours"></aside>
+</main>
+"""
+
+priv const BAG_VIEW: str = """
+<aside id="yours" class="bag">
+  <p class="count">{count} in bag · {total}</p>
+  <ul><li each="line in lines">{line.item} × {line.many} — {line.subtotal}</li></ul>
+</aside>
+"""
+
+priv const SHOP_CSS: str = """
+.shell { max-width: 72rem; margin: 0 auto; padding: var(--space-4); }
+.head { margin-bottom: var(--space-3); }
+.lead { color: var(--muted); }
+.price { font-weight: 600; }
+.bag { border-top: 1px solid var(--line); padding-top: var(--space-3); }
+"""
+
+priv struct SessionBag {
+    items: Map<str, u64>
+}
+
+priv struct ShopRo {
+    build_id: str
+    product_plan: surface.view.Plan
+    bag_plan: surface.view.Plan
+    cached_canal_br: Vec<u8>
+    cached_canal_plain: Vec<u8>
+    proxy: surface.http.ProxyConfig
+}
+
+priv struct ShopMut {
+    sessions: std.SecureMap<str, SessionBag>
+    next_sid: u64
+}
+
+priv fn make_shop_ro(
+    build_id: str,
+    proxy: surface.http.ProxyConfig,
+) -> ShopRo needs { surface.brotli.Compressor } fails { surface.view.Fault, surface.brotli.Error } {
+    let scoped = surface.view.check_and_scope_css("shop", "shop.css", SHOP_CSS, true)?
+    let p_plan = surface.view.compile_view("product", "product.view.html", PRODUCT_VIEW, scoped.classes, false)?
+    let b_plan = surface.view.compile_view("bag", "bag.view.html", BAG_VIEW, scoped.classes, false)?
+    let sample = render_product_page(p_plan, build_id, "canal", "moss", "table")
+    let br = surface.brotli.compress_dynamic_svc(sample.body.view_of())?
+    ShopRo {
+        build_id: build_id.clone(),
+        product_plan: move p_plan,
+        bag_plan: move b_plan,
+        cached_canal_br: move br,
+        cached_canal_plain: move sample.body,
+        proxy: proxy.clone(),
+    }
+}
+
+priv fn make_shop_mut() -> ShopMut needs { std.sys.Random } {
+    let sip = std.crypto.SipKey.random() catch { _ => std.crypto.SipKey.from_bytes(b"storefront000001") }
+    ShopMut {
+        sessions: std.SecureMap.with_key<str, SessionBag>(sip),
+        next_sid: 1,
+    }
+}
+
+priv fn render_product_page(
+    plan: surface.view.Plan,
+    build_id: str,
+    slug: str,
+    finish: str,
+    size: str,
+) -> surface.http.Reply {
+    let model = ProductModel {
+        slug: slug.clone(),
+        title: if slug == "canal" { "Canal Lamp" } else { "Stair Lamp" },
+        finish: finish.clone(),
+        size: size.clone(),
+        summary: "Spun brass shade with hand-patinated stem and warm linen diffuser.",
+        price: surface.view.Money { minor: 42000, currency: "AUD" },
+        details: [
+            "Height 340 mm, shade diameter 220 mm",
+            "Warm 2700K dimmable LED included",
+            "Fabric-braided cord with inline brass switch",
+            "Assembled to order in five working days",
+        ],
+    }
+    let body = surface.view.render_plan_owned(plan, model.to_val(), surface.view.Reader.utc(1_700_000_000))
+    surface.render_document(surface.Document {
+        title: "Canal — Storefront",
+        build_id: build_id.clone(),
+        css_href: "/assets/app.css",
+        body_html: move body,
+        shared: true,
+    })
+}
+
+priv fn render_bag_patch(plan: surface.view.Plan, build_id: str, bag: SessionBag) -> surface.http.Reply {
+    let lines: Vec<BagLine> = []
+    let total_minor: i64 = 0
+    let count: u64 = 0
+    bag.items.for_each { item, qty =>
+        let unit: i64 = 38000
+        let sub = unit * qty.to_i64()
+        total_minor += sub
+        count += qty
+        lines.push(BagLine {
+            item: item.clone(),
+            many: qty,
+            subtotal: surface.view.Money { minor: sub, currency: "AUD" },
+        })
+    }
+    let model = BagModel {
+        total: surface.view.Money { minor: total_minor, currency: "AUD" },
+        count,
+        lines: move lines,
+    }
+    let html_s = surface.view.render_plan_owned(plan, model.to_val(), surface.view.Reader.utc(1_700_000_000))
+    let p = surface.Patch.new(build_id)
+    p.region("yours", html_s, .None, .None)
+    p.to_reply(.None, false)
+}
+
+layer Storefront.Exchange(
+    ro: std.sync.Shared<ShopRo>,
+    state: std.sync.Shared<std.sync.Mutex<ShopMut>>,
+    drain: surface.http.DrainState,
+): http.Exchange needs { surface.brotli.Compressor } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/healthz/alive", 1)?
+        b.add(.Get, "/healthz/ready", 2)?
+        b.add(.Get, "/", 3)?
+        b.add(.Get, "/shop", 7)?
+        b.add(.Get, "/shop/yours", 4)?
+        b.add(.Post, "/shop/bag", 5)?
+        b.add(.Get, "/shop/{lamp}", 6)?
+        b.add(.Get, "/assets/app.css", 8)?
+        b.add(.Get, "/favicon.ico", 9)?
+    }
+
+    fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        let ae = surface.req_accept_encoding(req)
+        let host = surface.req_host(req)
+        let method = req.method()
+        let rid = req.route_id()
+        if rid == 9 {
+            return .Reply(http.Response.bytes(204, []))
+        }
+        if rid == 8 {
+            let rep = surface.http.Reply.bytes(200, "text/css; charset=utf-8", std.bytes.of_str(SHOP_CSS))
+            return .Reply(surface.http.finalize_response(move rep, ae, host, surface.http.ProxyConfig.default(), false, true, true))
+        }
+        let draining = drain.is_draining()
+        if rid == 1 || rid == 2 {
+            let path = if rid == 1 { "/healthz/alive" } else { "/healthz/ready" }
+            if surface.http.health_reply(path, draining, "0.0.0-blood") is .Some(rep) {
+                return .Reply(surface.http.finalize_response(move rep, "", host, surface.http.ProxyConfig.default(), draining, false, false))
+            }
+        }
+        if !surface.http.csrf_allowed(method, req.header("sec-fetch-site")) {
+            let rep = surface.http.Reply.text(403, "forbidden")
+            return .Reply(surface.http.finalize_response(move rep, "", host, surface.http.ProxyConfig.default(), false, false, false))
+        }
+        let (reply, proxy) = std.sync.Shared.with(ro, { r =>
+            let pr = r.proxy.clone()
+            let rep: surface.http.Reply = match rid {
+                6 => {
+                    let slug = req.param(0) ?? "canal"
+                    let finish = surface.query_param(req, "finish") ?? "moss"
+                    let size = surface.query_param(req, "size") ?? "table"
+                    if slug == "canal" && finish == "moss" && size == "table" {
+                        if surface.http.accepts_token(ae, "br") && !surface.http.accepts_token(ae, "zstd") {
+                            surface.http.Reply {
+                                status: 200,
+                                content_type: "text/html; charset=utf-8",
+                                headers: [
+                                    ("content-encoding", "br"),
+                                    ("vary", "accept-encoding"),
+                                    ("cache-control", "public, max-age=60"),
+                                    ("surface-build", r.build_id.clone()),
+                                ],
+                                body: r.cached_canal_br.clone(),
+                                custom_csp: .Some(surface.document_csp([], false, false)),
+                                precompressed: true,
+                            }
+                        } else {
+                            surface.http.Reply {
+                                status: 200,
+                                content_type: "text/html; charset=utf-8",
+                                headers: [
+                                    ("cache-control", "public, max-age=60"),
+                                    ("surface-build", r.build_id.clone()),
+                                ],
+                                body: r.cached_canal_plain.clone(),
+                                custom_csp: .Some(surface.document_csp([], false, false)),
+                                precompressed: false,
+                            }
+                        }
+                    } else {
+                        render_product_page(r.product_plan, r.build_id, slug, finish, size)
+                    }
+                }
+                4 => {
+                    let sid = surface.req_cookie(req, "session") ?? ""
+                    let bag = std.sync.Shared.with_mutex(state, { s =>
+                        if s.sessions.get_view(sid) is .Some(b) {
+                            SessionBag { items: b.items.clone() }
+                        } else {
+                            SessionBag { items: Map.new<str, u64>() }
+                        }
+                    })
+                    render_bag_patch(r.bag_plan, r.build_id, bag)
+                }
+                5 => {
+                    let raw = std.text.from_utf8_lossy(req.body_bytes())
+                    let pairs = surface.view.decode_form_pairs(raw)
+                    let item = surface.view.form_get(pairs, "item") ?? "stair.brass.table"
+                    let many = std.num.parse_u64(surface.view.form_get(pairs, "many") ?? "1") ?? 1
+                    let existing_sid = surface.req_cookie(req, "session")
+                    let (sid, bag_snap) = std.sync.Shared.with_mutex(state, { mut s =>
+                        let sid_val = match existing_sid {
+                            .Some(existing) if !existing.is_empty() => existing.clone()
+                            _ => {
+                                let id = "s${s.next_sid}"
+                                s.next_sid += 1
+                                id
+                            }
+                        }
+                        let bag = if s.sessions.get_view(sid_val) is .Some(b) {
+                            SessionBag { items: b.items.clone() }
+                        } else {
+                            SessionBag { items: Map.new<str, u64>() }
+                        }
+                        let cur = bag.items.lookup(item) ?? 0
+                        bag.items.insert(item.clone(), cur + many)
+                        let snap = SessionBag { items: bag.items.clone() }
+                        s.sessions.insert(sid_val.clone(), move bag)
+                        (sid_val, move snap)
+                    })
+                    let patch_rep = render_bag_patch(r.bag_plan, r.build_id, bag_snap)
+                    patch_rep.headers.push(("set-cookie", "session=$sid; Path=/; HttpOnly; SameSite=Lax"))
+                    move patch_rep
+                }
+                3 | 7 => render_product_page(r.product_plan, r.build_id, "canal", "moss", "table")
+                _ => surface.http.Reply.text(404, "not found")
+            }
+            (move rep, pr)
+        })
+        .Reply(surface.http.finalize_response(move reply, ae, host, proxy, draining, true, true))
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, surface.brotli.BrotliEnc, surface.brotli.Live } {
+        let rt = surface.read_runtime_env(4401)
+        if rt.command == "build" {
+            let res = try {
+                let scoped = surface.view.check_and_scope_css("shop", "shop.css", SHOP_CSS, true)?
+                let _ = surface.view.compile_view("product", "product.view.html", PRODUCT_VIEW, scoped.classes, false)?
+                let _ = surface.view.compile_view("bag", "bag.view.html", BAG_VIEW, scoped.classes, false)?
+                let _ = surface.write_build_artifacts(rt.build_dir, "storefront", scoped.css, 2)?
+                0u8
+            } catch {
+                surface.view.Fault { text, .. } => { std.sys.Stdio.eprintln("build fault: $text"); 1u8 }
+                std.sys.IoError { .. } => { std.sys.Stdio.eprintln("build io error"); 1u8 }
+                surface.brotli.Error { message } => { std.sys.Stdio.eprintln("brotli: $message"); 1u8 }
+            }
+            return res
+        }
+        let sig_guard = std.sys.Signals.open([.Int, .Term]) catch {
+            _ => { std.sys.Stdio.eprintln("storefront signals init error"); return 1 }
+        }
+        defer {
+            let _ = try std.sys.Signals.close(move sig_guard)
+        }
+        provide { std.tasks.PoolTasks } {
+            let drain = surface.http.DrainState.new(rt.close_ms, rt.drain_ms, "0.0.0-blood")
+            defer surface.http.DrainState.release(move drain)
+            let proxy = surface.http.ProxyConfig { public_hosts: rt.public_hosts }
+            let ro_st = make_shop_ro("blood-sf", proxy.clone()) catch {
+                surface.view.Fault { text, .. } => { std.sys.Stdio.eprintln("init fault: $text"); return 1 }
+                surface.brotli.Error { message } => { std.sys.Stdio.eprintln("init brotli: $message"); return 1 }
+            }
+            let ro = std.sync.Shared.new<ShopRo>(move ro_st)
+            defer std.sync.Shared.release(move ro)
+            let shared_mut = std.sync.Shared.new_mutex<ShopMut>(make_shop_mut())
+            defer std.sync.Shared.release_mutex(move shared_mut)
+            let sopts = surface.http.ServerOpts {
+                host: rt.host,
+                port: rt.port,
+                close_ms: rt.close_ms,
+                drain_ms: rt.drain_ms,
+                proxy,
+                workers: rt.workers,
+            }
+            provide { Storefront.Exchange(ro, shared_mut, drain), http.Ticker.None, http.SseHub.None, http.WorkerLane.None, http.PipeLane.None } {
+                surface.http.serve_k8s(sopts, drain) catch {
+                    std.sys.IoError { .. } => { std.sys.Stdio.eprintln("storefront serve io error"); return 1 }
+                    _ => { std.sys.Stdio.eprintln("storefront route conflict"); return 1 }
+                }
+                0u8
+            }
+        }
+    }
+}

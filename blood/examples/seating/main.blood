@@ -1,0 +1,385 @@
+namespace seating
+
+@derive(surface.view.Model)
+pub struct SeatModel {
+    pub id: str
+    pub place: str
+    pub label: str
+    pub who: str
+    pub held: str
+}
+
+@derive(surface.view.Model)
+pub struct TableModel {
+    pub id: str
+    pub name: str
+    pub seats: Vec<SeatModel>
+}
+
+@derive(surface.view.Model)
+pub struct PlanModel {
+    pub me: str
+    pub free: u64
+    pub tables: Vec<TableModel>
+}
+
+@derive(surface.view.Model)
+pub struct PointerModel {
+    pub id: str
+    pub name: str
+    pub tint: str
+    pub x: u64
+    pub y: u64
+}
+
+priv const PLAN_VIEW: str = """
+<main id="supper" class="room" data-live="/supper/live">
+  <header class="head">
+    <h1>Supper at the boathouse</h1>
+    <p>Signed in as <strong>{me}</strong> · {free} seats open</p>
+  </header>
+  <div class="tables">
+    <section each="t in tables" id="table-{t.id}" class="table">
+      <h2>{t.name}</h2>
+      <div id="over-{t.id}" class="overlay"></div>
+      <div class="seats">
+        <form each="s in t.seats" id="seat-{s.id}" method="post" action="/supper/seats/{s.id}" class="seat">
+          <button type="submit" aria-label="{s.label}">{s.place}: {s.who}</button>
+        </form>
+      </div>
+    </section>
+  </div>
+</main>
+"""
+
+priv const POINTER_VIEW: str = """
+<span id="at-{id}" class="pointer" data-tint="{tint}" data-x="{x}" data-y="{y}">{name}</span>
+"""
+
+priv const SEATING_CSS: str = """
+.room { max-width: 72rem; margin: 0 auto; padding: var(--space-4); }
+.tables { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-3); }
+.table { border: 1px solid var(--line); padding: var(--space-3); position: relative; }
+.seats { display: grid; grid-template-columns: repeat(2, 1fr); gap: var(--space-2); }
+.pointer { position: absolute; pointer-events: none; font-size: 0.75rem; }
+"""
+
+priv const GUEST_NAMES: [str; 12] = [
+    "Nora Reed",
+    "Owen Bell",
+    "Mina Park",
+    "Toby Hart",
+    "Sora Chen",
+    "Jude Ross",
+    "Iris Cole",
+    "Finn Shaw",
+    "Cleo Moss",
+    "Ezra Boyd",
+    "Lina Ward",
+    "Hugo Kent",
+]
+
+priv struct GuestInfo {
+    id: str
+    name: str
+    tint: str
+}
+
+priv struct RoomRo {
+    build_id: str
+    plan_view: surface.view.Plan
+    pointer_view: surface.view.Plan
+    proxy: surface.http.ProxyConfig
+}
+
+priv struct RoomMut {
+    seats: Vec<Option<str>>
+    guests: std.SecureMap<str, GuestInfo>
+    next_id: u64
+}
+
+priv fn make_room_ro(
+    build_id: str,
+    proxy: surface.http.ProxyConfig,
+) -> RoomRo fails { surface.view.Fault } {
+    let scoped = surface.view.check_and_scope_css("seating", "seating.css", SEATING_CSS, true)?
+    let plan_view = surface.view.compile_view("plan", "plan.view.html", PLAN_VIEW, scoped.classes, false)?
+    let pointer_view = surface.view.compile_view("pointer", "pointer.view.html", POINTER_VIEW, scoped.classes, false)?
+    RoomRo {
+        build_id: build_id.clone(),
+        plan_view: move plan_view,
+        pointer_view: move pointer_view,
+        proxy: proxy.clone(),
+    }
+}
+
+priv fn make_room_mut() -> RoomMut {
+    let seats: Vec<Option<str>> = []
+    for _i in 0..48u64 {
+        seats.push(.None)
+    }
+    let sip = std.crypto.SipKey.from_bytes(b"seating000000001")
+    RoomMut {
+        seats: move seats,
+        guests: std.SecureMap.with_key<str, GuestInfo>(sip),
+        next_id: 1,
+    }
+}
+
+priv fn new_guest_key() -> str needs { std.sys.Random } {
+    let buf: Vec<u8> = std.sys.Random.bytes(16) catch { _ => Vec.filled<u8>(16, 7) }
+    let hex: [u8; 16] = b"0123456789abcdef"
+    let out = std.bytes.Bytes.with_capacity(32)
+    for b in buf {
+        out.push_byte(hex[(b >> 4).to_u64()])
+        out.push_byte(hex[(b & 0x0f).to_u64()])
+    }
+    out.to_str() ?? "00000000000000000000000000000001"
+}
+
+priv fn ensure_guest(mut st: RoomMut, key: str) -> GuestInfo {
+    if st.guests.get_view(key) is .Some(g) {
+        return GuestInfo { id: g.id.clone(), name: g.name.clone(), tint: g.tint.clone() }
+    }
+    let n = st.next_id
+    st.next_id += 1
+    let info = GuestInfo {
+        id: "g$n",
+        name: GUEST_NAMES[(n - 1) % 12],
+        tint: "${(n - 1) % 6}",
+    }
+    let copy = GuestInfo { id: info.id.clone(), name: info.name.clone(), tint: info.tint.clone() }
+    st.guests.insert(key.clone(), move info)
+    move copy
+}
+
+priv fn build_plan_model(st: RoomMut, key: str, me_name: str) -> PlanModel {
+    let tables: Vec<TableModel> = []
+    let free: u64 = 0
+    for t in 0..6u64 {
+        let seats: Vec<SeatModel> = []
+        for p in 0..8u64 {
+            let n = t * 8 + p
+            let (held, who_name) = match st.seats[n] {
+                .Some(owner) => {
+                    let h = if owner == key { "mine" } else { "taken" }
+                    let nm = if st.guests.get_view(owner) is .Some(g) { g.name.clone() } else { "Guest" }
+                    (h, nm)
+                }
+                .None => {
+                    free += 1
+                    ("free", "Open")
+                }
+            }
+            seats.push(SeatModel {
+                id: "$n",
+                place: "Seat ${p + 1}",
+                label: "Table ${t + 1}, seat ${p + 1}",
+                who: who_name,
+                held,
+            })
+        }
+        tables.push(TableModel { id: "$t", name: "Table ${t + 1}", seats: move seats })
+    }
+    PlanModel { me: me_name.clone(), free, tables: move tables }
+}
+
+priv fn render_supper_page(ro: RoomRo, move model: PlanModel) -> surface.http.Reply {
+    let body = surface.view.render_plan_owned(ro.plan_view, PlanModel.to_val(model), surface.view.Reader.utc(1_760_000_000))
+    let doc = surface.Document { title: "Supper at the boathouse", build_id: ro.build_id.clone(), body_html: move body }
+    surface.render_document(doc)
+}
+
+layer Seating.Exchange(
+    ro: std.sync.Shared<RoomRo>,
+    state: std.sync.Shared<std.sync.Mutex<RoomMut>>,
+    drain: surface.http.DrainState,
+): http.Exchange needs { surface.brotli.Compressor, http.SseHub, std.sys.Random } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/healthz/alive", 1)?
+        b.add(.Get, "/healthz/ready", 2)?
+        b.add(.Get, "/", 3)?
+        b.add(.Get, "/supper", 4)?
+        b.add_stream(.Get, "/supper/live", 5)?
+        b.add(.Post, "/supper/at", 6)?
+        b.add(.Post, "/supper/seats/{n}", 7)?
+        b.add(.Get, "/assets/app.css", 8)?
+        b.add(.Get, "/favicon.ico", 9)?
+    }
+
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        let ae = surface.req_accept_encoding(req)
+        let host = surface.req_host(req)
+        let method = req.method()
+        let rid = req.route_id()
+        if rid == 9 {
+            return .Reply(http.Response.bytes(204, []))
+        }
+        if rid == 8 {
+            let rep = surface.http.Reply.bytes(200, "text/css; charset=utf-8", std.bytes.of_str(SEATING_CSS))
+            return .Reply(surface.http.finalize_response(move rep, ae, host, surface.http.ProxyConfig.default(), false, true, true))
+        }
+        let draining = drain.is_draining()
+        if rid == 1 || rid == 2 {
+            let path = if rid == 1 { "/healthz/alive" } else { "/healthz/ready" }
+            if surface.http.health_reply(path, draining, "0.0.0-blood") is .Some(rep) {
+                return .Reply(surface.http.finalize_response(move rep, "", host, surface.http.ProxyConfig.default(), draining, false, false))
+            }
+        }
+        if rid == 5 {
+            let _ = http.SseHub.subscribe(meta.conn_id, "supper")
+            return .Sse { head: http.ResponseHead.sse() }
+        }
+        if !surface.http.csrf_allowed(method, req.header("sec-fetch-site")) {
+            let rep = surface.http.Reply.text(403, "forbidden")
+            return .Reply(surface.http.finalize_response(move rep, "", host, surface.http.ProxyConfig.default(), false, false, false))
+        }
+        let (key_now, made) = match surface.req_cookie(req, "guest") {
+            .Some(k) if k.len() == 32 => (k.clone(), false)
+            _ => (new_guest_key(), true)
+        }
+        let (reply, proxy, sse_payload) = std.sync.Shared.with(ro, { r =>
+            let pr = r.proxy.clone()
+            let bcast: Option<str> = .None
+            let rep: surface.http.Reply = match rid {
+                3 => surface.http.Reply.redirect(302, "/supper")
+                4 => {
+                    let model = std.sync.Shared.with_mutex(state, { mut s =>
+                        let g = ensure_guest(mut s, key_now)
+                        build_plan_model(s, key_now, g.name)
+                    })
+                    let page = render_supper_page(r, move model)
+                    if made {
+                        page.headers.push(("set-cookie", "guest=$key_now; Path=/; HttpOnly; SameSite=Lax"))
+                    }
+                    move page
+                }
+                6 => {
+                    let raw = std.text.from_utf8_lossy(req.body_bytes())
+                    let pairs = surface.view.decode_form_pairs(raw)
+                    let table = std.num.parse_u64(surface.view.form_get(pairs, "table") ?? "0") ?? 0
+                    let x = std.num.parse_u64(surface.view.form_get(pairs, "x") ?? "50") ?? 50
+                    let y = std.num.parse_u64(surface.view.form_get(pairs, "y") ?? "50") ?? 50
+                    let clamped_t = if table >= 6 { 5 } else { table }
+                    let clamped_x = if x > 100 { 100 } else { x }
+                    let clamped_y = if y > 100 { 100 } else { y }
+                    let g = std.sync.Shared.with_mutex(state, { mut s => ensure_guest(mut s, key_now) })
+                    let pm = PointerModel {
+                        id: g.id,
+                        name: g.name,
+                        tint: g.tint,
+                        x: clamped_x,
+                        y: clamped_y,
+                    }
+                    let drawn = surface.view.render_plan_owned(r.pointer_view, PointerModel.to_val(pm), surface.view.Reader.utc(1_760_000_000))
+                    let patch = surface.Patch.new(r.build_id)
+                    patch.insert("over-$clamped_t", "end", drawn)
+                    bcast = .Some(patch.body.to_str() ?? "")
+                    surface.http.Reply.empty(204)
+                }
+                7 => {
+                    let seat_idx = std.num.parse_u64(req.param(0) ?? "99") ?? 99
+                    if seat_idx >= 48 {
+                        surface.http.Reply.text(404, "not found")
+                    } else {
+                        let guest_name = std.sync.Shared.with_mutex(state, { mut s =>
+                            let g = ensure_guest(mut s, key_now)
+                            match s.seats[seat_idx] {
+                                .Some(owner) if owner == key_now => s.seats[seat_idx] = .None
+                                .None => s.seats[seat_idx] = .Some(key_now.clone())
+                                _ => ()
+                            }
+                            g.name
+                        })
+                        bcast = .Some("<template data-to=\"seat-$seat_idx\"><span>$guest_name</span></template>")
+                        surface.http.Reply.redirect(303, "/supper")
+                    }
+                }
+                _ => surface.http.Reply.text(404, "not found")
+            }
+            (move rep, pr, bcast)
+        })
+        if sse_payload is .Some(payload) {
+            let _ = http.SseHub.publish("supper", http.SseFrame.data(payload))
+        }
+        .Reply(surface.http.finalize_response(move reply, ae, host, proxy, draining, true, true))
+    }
+
+    fn on_close(meta: http.RequestMeta, _reason: http.StreamCloseReason) {
+        http.SseHub.unsubscribe_all(meta.conn_id)
+    }
+}
+
+layer Seating.Runner(
+    ro: std.sync.Shared<RoomRo>,
+    state: std.sync.Shared<std.sync.Mutex<RoomMut>>,
+    drain: surface.http.DrainState,
+    bus: surface.http.SseBus,
+): surface.http.WorkerRunner needs { surface.brotli.Compressor, std.sys.Random, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    fn run_shard(shard_id: u64, move server: http.BoundServer) fails { std.sys.IoError, http.RouteConflict } {
+        provide {
+            surface.http.SseBus.Shard(bus, shard_id),
+            Seating.Exchange(ro, state, drain),
+            http.Ticker.None,
+            http.WorkerLane.None,
+            http.PipeLane.None,
+        } {
+            server.run()?
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, surface.brotli.BrotliEnc, surface.brotli.Live } {
+        let rt = surface.read_runtime_env(4413)
+        if rt.command == "build" {
+            let res = try {
+                let scoped = surface.view.check_and_scope_css("seating", "seating.css", SEATING_CSS, true)?
+                let _ = surface.view.compile_view("plan", "plan.view.html", PLAN_VIEW, scoped.classes, false)?
+                let _ = surface.view.compile_view("pointer", "pointer.view.html", POINTER_VIEW, scoped.classes, false)?
+                let _ = surface.write_build_artifacts(rt.build_dir, "seating", scoped.css, 2)?
+                0u8
+            } catch {
+                surface.view.Fault { text, .. } => { std.sys.Stdio.eprintln("build fault: $text"); 1u8 }
+                std.sys.IoError { .. } => { std.sys.Stdio.eprintln("build io error"); 1u8 }
+                surface.brotli.Error { message } => { std.sys.Stdio.eprintln("brotli: $message"); 1u8 }
+            }
+            return res
+        }
+        let sig_guard = std.sys.Signals.open([.Int, .Term]) catch {
+            _ => { std.sys.Stdio.eprintln("seating signals init error"); return 1 }
+        }
+        defer {
+            let _ = try std.sys.Signals.close(move sig_guard)
+        }
+        provide { std.tasks.PoolTasks } {
+            let drain = surface.http.DrainState.new(rt.close_ms, rt.drain_ms, "0.0.0-blood")
+            defer surface.http.DrainState.release(move drain)
+            let proxy = surface.http.ProxyConfig { public_hosts: rt.public_hosts }
+            let ro_st = make_room_ro("blood-se", proxy.clone()) catch {
+                surface.view.Fault { text, .. } => { std.sys.Stdio.eprintln("seating init fault: $text"); return 1 }
+            }
+            let ro = std.sync.Shared.new<RoomRo>(move ro_st)
+            defer std.sync.Shared.release(move ro)
+            let shared_mut = std.sync.Shared.new_mutex<RoomMut>(make_room_mut())
+            defer std.sync.Shared.release_mutex(move shared_mut)
+            let bus = surface.http.SseBus.new(rt.workers, 64)
+            defer surface.http.SseBus.release(move bus)
+            let sopts = surface.http.ServerOpts {
+                host: rt.host,
+                port: rt.port,
+                close_ms: rt.close_ms,
+                drain_ms: rt.drain_ms,
+                proxy,
+                workers: rt.workers,
+            }
+            provide { Seating.Runner(ro, shared_mut, drain, bus) } {
+                surface.http.serve_k8s_sharded(sopts, drain) catch {
+                    std.sys.IoError { .. } => { std.sys.Stdio.eprintln("seating serve io error"); return 1 }
+                    _ => { std.sys.Stdio.eprintln("seating route conflict"); return 1 }
+                }
+                0u8
+            }
+        }
+    }
+}

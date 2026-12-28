@@ -1,0 +1,292 @@
+namespace surface.http
+
+@derive(Copy, Eq, Show)
+pub enum UploadError {
+    TooLarge
+    Broken
+    Slow
+    UnsupportedMediaType
+    BadBoundary
+}
+
+pub fn UploadError.status_code(e: UploadError) -> u16 {
+    match e {
+        .TooLarge => 413
+        .Broken | .BadBoundary => 400
+        .Slow => 408
+        .UnsupportedMediaType => 415
+    }
+}
+
+pub struct MultipartPart {
+    pub name: str
+    pub filename: Option<str>
+    pub content_type: str
+    pub data: Vec<u8>
+}
+
+pub const DEFAULT_MAX_UPLOAD: u64 = 10 * 1024 * 1024
+pub const MAX_PART_HEADER: u64 = 8 * 1024
+pub const MAX_TEXT_FIELD: u64 = 256 * 1024
+
+pub fn parse_boundary(content_type: str) -> str fails { UploadError } {
+    let lower = to_lower(content_type)
+    if !lower.starts_with("multipart/form-data") {
+        fail UploadError.UnsupportedMediaType
+    }
+    let parts = content_type.split(";")
+    for p in parts {
+        let t = p.trim()
+        let eq = t.find("=") catch { _ => continue }
+        let k: view str = t[0..eq]
+        if eq_ascii_ci(k.to_owned().trim(), "boundary") {
+            let v: view str = t[(eq + 1)..]
+            let clean = trim_quotes(v.to_owned().trim())
+            if clean.is_empty() || clean.len() > 70 {
+                fail UploadError.BadBoundary
+            }
+            return clean
+        }
+    }
+    fail UploadError.BadBoundary
+}
+
+pub fn clean_filename(raw: str) -> Option<str> {
+    let clean = std.bytes.Bytes.with_capacity(raw.len())
+    let bytes: [u8] = raw
+    for b in bytes {
+        if b >= 0x20 && b != 0x7f {
+            clean.push_byte(b)
+        }
+    }
+    let s = clean.to_str() ?? ""
+    let b2: [u8] = s
+    let last_sep: u64 = 0
+    let has_sep = false
+    for i in 0..b2.len() {
+        if b2[i] == '/' || b2[i] == '\\' {
+            last_sep = i
+            has_sep = true
+        }
+    }
+    let base = if has_sep {
+        let slice: view str = s[(last_sep + 1)..]
+        slice.to_owned()
+    } else {
+        s
+    }
+    if base.is_empty() || base == "." || base == ".." {
+        .None
+    } else {
+        .Some(base)
+    }
+}
+
+pub fn detect_mime(head: [u8]) -> str {
+    if head.len() >= 5 && head[0] == '%' && head[1] == 'P' && head[2] == 'D' && head[3] == 'F' && head[4] == '-' {
+        return "application/pdf"
+    }
+    if head.len() >= 8 && head[0] == 0x89 && head[1] == 'P' && head[2] == 'N' && head[3] == 'G' {
+        return "image/png"
+    }
+    if head.len() >= 3 && head[0] == 0xff && head[1] == 0xd8 && head[2] == 0xff {
+        return "image/jpeg"
+    }
+    if head.len() >= 6 && head[0] == 'G' && head[1] == 'I' && head[2] == 'F' && head[3] == '8' {
+        return "image/gif"
+    }
+    if head.len() >= 4 && head[0] == 'P' && head[1] == 'K' && head[2] == 0x03 && head[3] == 0x04 {
+        return "application/zip"
+    }
+    if head.len() >= 12 && head[0] == 'R' && head[1] == 'I' && head[2] == 'F' && head[3] == 'F'
+        && head[8] == 'W' && head[9] == 'E' && head[10] == 'B' && head[11] == 'P' {
+        return "image/webp"
+    }
+    "application/octet-stream"
+}
+
+// Incremental chunk-fed multipart parser enforcing hard byte caps without buffering oversized uploads.
+pub struct MultipartStream {
+    mark: Vec<u8>
+    buf: std.bytes.Bytes
+    remaining: u64
+    done: bool
+    started: bool
+    pub parts: Vec<MultipartPart>
+}
+
+pub fn MultipartStream.new(boundary: str, max_bytes: u64) -> MultipartStream {
+    let mark = std.bytes.of_str("\r\n--$boundary")
+    let buf = std.bytes.Bytes.with_capacity(8192)
+    buf.push_str("\r\n")
+    MultipartStream {
+        mark: move mark,
+        buf: move buf,
+        remaining: max_bytes,
+        done: false,
+        started: false,
+        parts: [],
+    }
+}
+
+pub fn MultipartStream.feed(mut m: MultipartStream, chunk: [u8]) fails { UploadError } {
+    if m.done { return }
+    if chunk.len() > m.remaining {
+        fail UploadError.TooLarge
+    }
+    m.remaining -= chunk.len()
+    m.buf.push_bytes(chunk)
+    m.drain_complete_parts()?
+}
+
+pub fn MultipartStream.finish(mut m: MultipartStream) -> Vec<MultipartPart> fails { UploadError } {
+    m.drain_complete_parts()?
+    if !m.done {
+        fail UploadError.Broken
+    }
+    std.mem.take(mut m.parts)
+}
+
+priv fn MultipartStream.drain_complete_parts(mut m: MultipartStream) fails { UploadError } {
+    loop () {
+        if m.done { break }
+        let view = m.buf.view_of()
+        if !m.started {
+            let first = find_bytes(view, m.mark.view_of(), 0)
+            let .Some(at) = first else {
+                if view.len() > MAX_PART_HEADER { fail UploadError.Broken }
+                break
+            }
+            let after = at + m.mark.len()
+            if view.len() < after + 2 { break }
+            if view[after] == '-' && view[after + 1] == '-' {
+                m.done = true
+                m.buf.clear()
+                break
+            }
+            if !(view[after] == '\r' && view[after + 1] == '\n') {
+                fail UploadError.Broken
+            }
+            consume_prefix(mut m.buf, after + 2)
+            m.started = true
+            continue()
+        }
+        // Look for next boundary
+        let next = find_bytes(view, m.mark.view_of(), 0)
+        let .Some(at) = next else { break }
+        let after = at + m.mark.len()
+        if view.len() < after + 2 { break }
+        let is_end = view[after] == '-' && view[after + 1] == '-'
+        let is_next = view[after] == '\r' && view[after + 1] == '\n'
+        if !is_end && !is_next {
+            fail UploadError.Broken
+        }
+        let part_bytes = view[0..at]
+        let part = parse_one_part(part_bytes)?
+        m.parts.push(move part)
+        consume_prefix(mut m.buf, after + 2)
+        if is_end {
+            m.done = true
+            m.buf.clear()
+            break
+        }
+        continue()
+    }
+}
+
+priv fn parse_one_part(raw: [u8]) -> MultipartPart fails { UploadError } {
+    let sep = find_bytes(raw, b"\r\n\r\n", 0)
+    let .Some(idx) = sep else { fail UploadError.Broken }
+    if idx > MAX_PART_HEADER { fail UploadError.Broken }
+    let head = std.text.from_utf8_lossy(raw[0..idx])
+    let body_slice = raw[(idx + 4)..]
+    let name = ""
+    let filename: Option<str> = .None
+    let ct = "application/octet-stream"
+    for line in head.lines() {
+        let colon = line.find(":") catch { _ => continue }
+        let k: view str = line[0..colon]
+        let v: view str = line[(colon + 1)..]
+        let key = k.to_owned().trim()
+        let val = v.to_owned().trim()
+        if eq_ascii_ci(key, "content-disposition") {
+            name = extract_disp_param(val, "name") ?? ""
+            if extract_disp_param(val, "filename") is .Some(fn_raw) {
+                filename = clean_filename(fn_raw)
+            }
+        } else if eq_ascii_ci(key, "content-type") {
+            ct = val
+        }
+    }
+    if name.is_empty() {
+        fail UploadError.Broken
+    }
+    if filename is .None && body_slice.len() > MAX_TEXT_FIELD {
+        fail UploadError.TooLarge
+    }
+    let data = body_slice.to_vec()
+    MultipartPart { name, filename, content_type: ct, data: move data }
+}
+
+priv fn extract_disp_param(val: str, target: str) -> Option<str> {
+    let parts = val.split(";")
+    for p in parts {
+        let t = p.trim()
+        let eq = t.find("=") catch { _ => continue }
+        let k: view str = t[0..eq]
+        if eq_ascii_ci(k.to_owned().trim(), target) {
+            let v: view str = t[(eq + 1)..]
+            return .Some(trim_quotes(v.to_owned().trim()))
+        }
+    }
+    .None
+}
+
+priv fn trim_quotes(s: str) -> str {
+    if s.len() >= 2 && s.starts_with("\"") && s.ends_with("\"") {
+        let inner: view str = s[1..(s.len() - 1)]
+        inner.to_owned()
+    } else {
+        s.clone()
+    }
+}
+
+priv fn find_bytes(haystack: [u8], needle: [u8], start: u64) -> Option<u64> {
+    if needle.is_empty() || start + needle.len() > haystack.len() {
+        return .None
+    }
+    let limit = haystack.len() - needle.len()
+    let first = needle[0]
+    for i in start..=limit {
+        if haystack[i] != first { continue }
+        let ok = true
+        for j in 1..needle.len() {
+            if haystack[i + j] != needle[j] {
+                ok = false
+                break
+            }
+        }
+        if ok { return .Some(i) }
+    }
+    .None
+}
+
+priv fn consume_prefix(mut buf: std.bytes.Bytes, count: u64) {
+    if count >= buf.len() {
+        buf.clear()
+        return
+    }
+    let rem = buf.len() - count
+    let next = std.bytes.Bytes.with_capacity(rem + 1024)
+    next.push_bytes(buf.view_range(count, buf.len()))
+    buf = move next
+}
+
+priv fn to_lower(s: str) -> str {
+    let bytes: [u8] = s
+    let out = std.bytes.Bytes.with_capacity(bytes.len())
+    for b in bytes {
+        out.push_byte(if b >= 'A' && b <= 'Z' { b + 32 } else { b })
+    }
+    out.to_str() ?? s.clone()
+}

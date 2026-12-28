@@ -1,0 +1,142 @@
+namespace surface.view
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum BinOp {
+    Or
+    And
+    Eq
+    Ne
+    Le
+    Ge
+    Lt
+    Gt
+    Add
+    Sub
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Form {
+    Number
+    Money
+    Moment(Look)
+    Link
+    Srcset
+    Encoded
+}
+
+@derive(Eq, Show)
+pub enum Expr {
+    Str(str)
+    Int(i64)
+    Bool(bool)
+    Path(Vec<str>)
+    Not(Box<Expr>)
+    Bin { op: BinOp, left: Box<Expr>, right: Box<Expr> }
+    Cond { cond: Box<Expr>, then_e: Box<Expr>, else_e: Box<Expr> }
+    Call { target: Box<Expr>, name: str, args: Vec<Expr> }
+    Concat(Vec<Expr>)
+    As { expr: Box<Expr>, form: Form }
+    Show(Box<Expr>)
+}
+
+@derive(Eq, Show)
+pub enum Act {
+    Set { path: Vec<str>, value: Expr }
+    Push { path: Vec<str>, value: Expr }
+    Remove { path: Vec<str>, item: Expr }
+    Move { path: Vec<str>, item: Expr, delta: Expr }
+    Own { name: str, args: Vec<Expr> }
+}
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum BindKind {
+    Text
+    Int
+    Check
+    Member
+    Pick
+    Choice
+}
+
+@derive(Eq, Show)
+pub struct AttrExpr {
+    pub name: str
+    pub expr: Expr
+}
+
+@derive(Eq, Show)
+pub struct BindSpec {
+    pub kind: BindKind
+    pub expr: Expr
+    pub value: Option<Expr> = .None
+}
+
+@derive(Eq, Show)
+pub struct Tag {
+    pub tag: str
+    pub plain: Vec<(str, str)>
+    pub attrs: Vec<AttrExpr>
+    pub bind: Option<BindSpec> = .None
+    pub when_e: Option<Expr> = .None
+    pub each_var: str = ""
+    pub each_expr: Option<Expr> = .None
+    pub live_text: Option<Expr> = .None
+    pub kids: Vec<Ir>
+    pub root: bool = false
+    pub islands: Vec<str> = []
+    pub idle: Vec<str> = []
+}
+
+@derive(Eq, Show)
+pub enum Ir {
+    Raw(str)
+    Attr { name: str, expr: Expr }
+    Text(str)
+    Print(Expr)
+    Drawn(Expr)
+    El(Box<Tag>)
+    Group {
+        when_e: Option<Expr> = .None
+        each_var: str = ""
+        each_expr: Option<Expr> = .None
+        kids: Vec<Ir>
+    }
+}
+
+@derive(Eq, Show, std.Json)
+pub struct SendsField {
+    pub name: str
+    pub required: bool
+}
+
+@derive(Eq, Show, std.Json)
+pub struct Sends {
+    pub action: str
+    pub fields: Vec<SendsField>
+}
+
+@derive(Eq, Show)
+pub struct Plan {
+    pub name: str
+    pub ir: Vec<Ir>
+    pub markdown: bool = false
+    pub islands: Vec<str> = []
+    pub idle: Vec<str> = []
+    pub classes: Vec<str> = []
+    pub utils: Vec<str> = []
+    pub symbols: Vec<str> = []
+    pub sends: Vec<Sends> = []
+    pub uses_live: bool = false
+    pub uses_stream: bool = false
+    pub uses_guess: bool = false
+    pub uses_upload: bool = false
+    pub uses_draft: bool = false
+    pub uses_unsaved: bool = false
+    pub uses_filter: bool = false
+}
+
+pub fn is_void_tag(tag: str) -> bool {
+    tag == "area" || tag == "base" || tag == "br" || tag == "col" || tag == "embed"
+        || tag == "hr" || tag == "img" || tag == "input" || tag == "link"
+        || tag == "meta" || tag == "source" || tag == "track" || tag == "wbr"
+}

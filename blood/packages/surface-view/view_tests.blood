@@ -1,0 +1,75 @@
+namespace surface.view
+
+test "parse and evaluate view expressions and safe URLs" {
+    let root = Val.Map([
+        FieldVal { name: "title", value: Val.Str("Canal <Lamp>") },
+        FieldVal { name: "qty", value: Val.Int(3) },
+        FieldVal { name: "price", value: Val.Money { minor: 18500, currency: "AUD" } },
+    ])
+    let env = EvalEnv.new(root, Reader.utc(1_700_000_000))
+    let e1 = parse_expr("qty == 3 ? price : 0")?
+    assert eval_expr(e1, env) == Val.Money { minor: 18500, currency: "AUD" }
+    let e2 = parse_expr("qty.count('lamp', 'lamps')")?
+    assert eval_expr(e2, env) == Val.Str("3 lamps")
+    assert safe_url("/shop/canal") == "/shop/canal"
+    assert safe_url("javascript:alert(1)") == ""
+    assert safe_url("//evil.test/x") == ""
+}
+
+test "compile HTML view with if, each, escaping, and scoped CSS classes" {
+    let scoped = check_and_scope_css("card", "card.css", ".root { padding: 8px; } .title { color: var(--ink); }", true)?
+    assert scoped.classes.lookup("root") == .Some("card_root")
+    assert scoped.css.contains(".card_root{padding:8px;}")
+
+    let tmpl = "<section class=\"root\"><h1>{title}</h1><ul><li each=\"item in items\" if=\"item.ok\">{item.name}</li></ul></section>"
+    let plan = compile_view("cards", "cards.view.html", tmpl, scoped.classes, false)?
+
+    let data = Val.Map([
+        FieldVal { name: "title", value: Val.Str("A & <B>") },
+        FieldVal {
+            name: "items",
+            value: Val.List([
+                Val.Map([FieldVal { name: "name", value: Val.Str("First") }, FieldVal { name: "ok", value: Val.Bool(true) }]),
+                Val.Map([FieldVal { name: "name", value: Val.Str("Hidden") }, FieldVal { name: "ok", value: Val.Bool(false) }]),
+                Val.Map([FieldVal { name: "name", value: Val.Str("Third") }, FieldVal { name: "ok", value: Val.Bool(true) }]),
+            ]),
+        },
+    ])
+    let rendered = render_plan(plan, data, Reader.utc(1_700_000_000))
+    assert rendered == "<section class=\"card_root\"><h1>A &amp; &lt;B&gt;</h1><ul><li>First</li><li>Third</li></ul></section>"
+}
+
+test "pure-Blood CSS rejects #id, !important, and external theme URLs" {
+    let bad_id = try check_and_scope_css("x", "x.css", "#main { color: red; }", true)
+    assert bad_id.is_err()
+    let bad_imp = try check_and_scope_css("x", "x.css", ".a { color: red !important; }", true)
+    assert bad_imp.is_err()
+    let bad_url = try check_and_scope_css("x", "x.css", ".a { background: url(https://evil.test/a.png); }", false)
+    assert bad_url.is_err()
+    let tokens = Map.new<str, str>()
+    tokens.insert("--ink", "light-dark(#111, #eee)")
+    assert resolve_letter_css("p { color: var(--ink); }", tokens) == "p{color:#111;}"
+}
+
+test "Reader formats money and UTC moments" {
+    let r = Reader.utc(1_700_000_000)
+    assert format_money(r, Money { minor: 18500, currency: "AUD" }) == "$185.00"
+    assert format_money(r, Money { minor: 1200, currency: "JPY" }) == "¥1,200"
+    assert format_int(1234567) == "1,234,567"
+    assert format_moment(r, Moment { seconds: 1_700_000_000 }, .Iso) == "2023-11-14T22:13:20Z"
+}
+
+test "Kept staged rendering freezes Later values and finishes per request" {
+    let tmpl = "<div><h1>{title}</h1><span>{price}</span></div>"
+    let plan = compile_view("item", "item.view.html", tmpl, Map.new<str, str>(), false)?
+    let shared_data = Val.Map([
+        FieldVal { name: "title", value: Val.Str("Sample Item") },
+        FieldVal { name: "price", value: Val.Later("price") },
+    ])
+    let kept = keep_plan(plan, shared_data, Reader.utc(1_700_000_000))
+    assert kept.names.len() == 1 && kept.names[0] == "price"
+    let known = Map.new<str, Val>()
+    known.insert("price", Val.Money { minor: 18500, currency: "AUD" })
+    let html_out = finish_kept(kept, known, Reader.utc(1_700_000_000))
+    assert html_out == "<div><h1>Sample Item</h1><span>$185.00</span></div>"
+}

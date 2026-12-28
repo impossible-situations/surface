@@ -1,0 +1,145 @@
+namespace surface.changes
+
+pub const VALKEY_PUBLISH_LUA: str = """
+if redis.call('EXISTS', KEYS[1]) == 0 then
+  redis.call('SET', KEYS[1], ARGV[1])
+  redis.call('SET', KEYS[2], '0')
+  redis.call('SET', KEYS[3], '1')
+  redis.call('DEL', KEYS[4])
+end
+local seq = redis.call('INCR', KEYS[2])
+local args = {KEYS[4], 'MAXLEN', ARGV[2], tostring(seq) .. '-0'}
+for i = 3, #ARGV do
+  args[#args + 1] = tostring(i - 2)
+  args[#args + 1] = ARGV[i]
+end
+redis.call('XADD', unpack(args))
+return {redis.call('GET', KEYS[1]), seq}
+"""
+
+pub const VALKEY_READ_LUA: str = """
+local epoch = redis.call('GET', KEYS[1])
+if not epoch then
+  redis.call('SET', KEYS[1], ARGV[3])
+  redis.call('SET', KEYS[2], '0')
+  redis.call('SET', KEYS[3], '1')
+  redis.call('DEL', KEYS[4])
+  return {ARGV[3], 1, 1, {}}
+end
+local seq = tonumber(redis.call('GET', KEYS[2]) or '0')
+local floor = tonumber(redis.call('GET', KEYS[3]) or '1')
+local upto = seq + 1
+local want_at = tonumber(ARGV[2])
+if epoch ~= ARGV[1] or want_at > upto then
+  return {epoch, upto, floor, {}}
+end
+local rows = redis.call('XRANGE', KEYS[4], tostring(math.max(want_at, floor)) .. '-0', '+')
+return {epoch, upto, floor, rows}
+"""
+
+pub struct ValkeyBackend {
+    pub cfg: ValkeyConfig
+}
+
+pub fn ValkeyBackend.new(move cfg: ValkeyConfig) -> ValkeyBackend {
+    ValkeyBackend { cfg: move cfg }
+}
+
+pub fn ValkeyBackend.publish(
+    b: ValkeyBackend,
+    mut client: redis.Client,
+    epoch: u64,
+    topics: Vec<str>,
+) -> (u64, u64) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { surface.ChangeError } {
+    if topics.is_empty() { return (epoch, 0) }
+    let keys: Vec<str> = [
+        b.cfg.epoch_key(),
+        b.cfg.seq_key(),
+        b.cfg.floor_key(),
+        b.cfg.stream_key(),
+    ]
+    let args: Vec<str> = ["$epoch", "${b.cfg.max_entries}"]
+    for t in topics {
+        args.push(t.clone())
+    }
+    let val = client.eval(VALKEY_PUBLISH_LUA, keys.view_of(), args.view_of()) catch {
+        e => fail surface.ChangeError { message: "valkey publish failed: $e" }
+    }
+    match val {
+        .Array(items) if items.len() >= 2 => {
+            let ep = val_as_u64(items[0]) ?? epoch
+            let sq = val_as_u64(items[1]) ?? 0
+            (ep, sq)
+        }
+        _ => (epoch, 0)
+    }
+}
+
+pub fn ValkeyBackend.fetch_batch(
+    b: ValkeyBackend,
+    mut client: redis.Client,
+    order: u64,
+    at: u64,
+    fallback_epoch: u64,
+) -> surface.ChangeBatch needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { surface.ChangeError } {
+    let keys: Vec<str> = [
+        b.cfg.epoch_key(),
+        b.cfg.seq_key(),
+        b.cfg.floor_key(),
+        b.cfg.stream_key(),
+    ]
+    let args: Vec<str> = ["$order", "$at", "$fallback_epoch"]
+    let val = client.eval(VALKEY_READ_LUA, keys.view_of(), args.view_of()) catch {
+        e => fail surface.ChangeError { message: "valkey read failed: $e" }
+    }
+    match val {
+        .Array(items) if items.len() >= 4 => {
+            let ep = val_as_u64(items[0]) ?? order
+            let upto = val_as_u64(items[1]) ?? at
+            let floor = val_as_u64(items[2]) ?? 1
+            let topics: Vec<(str, u64)> = []
+            if items[3] is .Array(rows) {
+                for row in rows {
+                    if row is .Array(pair) && pair.len() >= 2 {
+                        let id_str = val_as_str(pair[0]) ?? "0-0"
+                        let seq = parse_stream_seq(id_str)
+                        if pair[1] is .Array(kvs) {
+                            let k: u64 = 1
+                            while k < kvs.len() {
+                                if val_as_str(kvs[k]) is .Some(t) {
+                                    topics.push((t, seq))
+                                }
+                                k += 2
+                            }
+                        }
+                    }
+                }
+            }
+            surface.ChangeBatch { order: ep, upto, head: upto, from: floor, topics: move topics }
+        }
+        _ => surface.ChangeBatch { order, upto: at, head: at, from: at, topics: [] }
+    }
+}
+
+priv fn val_as_str(v: redis.Value) -> Option<str> {
+    match v {
+        .SimpleString(s) => .Some(s.clone())
+        .Bulk(b) => .Some(std.text.from_utf8_lossy(b.view_of()))
+        _ => .None
+    }
+}
+
+priv fn val_as_u64(v: redis.Value) -> Option<u64> {
+    match v {
+        .Int(n) => if n >= 0 { .Some(n.to_u64()) } else { .None }
+        .SimpleString(s) => (try std.num.parse_u64(s)).ok()
+        .Bulk(b) => (try std.num.parse_u64(std.text.from_utf8_lossy(b.view_of()))).ok()
+        _ => .None
+    }
+}
+
+priv fn parse_stream_seq(id: str) -> u64 {
+    let dash = id.find("-") catch { _ => return std.num.parse_u64(id) ?? 0 }
+    let head: view str = id[0..dash]
+    std.num.parse_u64(head) ?? 0
+}

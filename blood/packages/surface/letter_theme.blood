@@ -1,0 +1,158 @@
+namespace surface
+
+pub const THEME_MAX_BYTES: u64 = 256 * 1024
+pub const VIEW_LANGUAGE_VERSION: u64 = 1
+
+@derive(Eq, Show)
+pub struct Letter {
+    pub html: str
+    pub text: Option<str>
+}
+
+pub fn qualify_urls(src: str, site: str) -> str {
+    let clean_site = if site.ends_with("/") {
+        let trimmed: view str = site[0..(site.len() - 1)]
+        trimmed.to_owned()
+    } else {
+        site.clone()
+    }
+    let out = std.bytes.Bytes.with_capacity(src.len() + 64)
+    let bytes: [u8] = src
+    let i: u64 = 0
+    while i < bytes.len() {
+        if i + 8 <= bytes.len() && bytes[i..(i + 8)] == b" href=\"/" {
+            if !(i + 9 <= bytes.len() && bytes[i + 8] == '/') {
+                out.push_str(" href=\"")
+                html.escape_attr_into(clean_site, mut out)
+                out.push_byte('/')
+                i += 8
+                continue
+            }
+        }
+        if i + 7 <= bytes.len() && bytes[i..(i + 7)] == b" src=\"/" {
+            if !(i + 8 <= bytes.len() && bytes[i + 7] == '/') {
+                out.push_str(" src=\"")
+                html.escape_attr_into(clean_site, mut out)
+                out.push_byte('/')
+                i += 7
+                continue
+            }
+        }
+        out.push_byte(bytes[i])
+        i += 1
+    }
+    out.to_str() ?? src.clone()
+}
+
+pub fn render_letter(
+    title: str,
+    body_html: str,
+    css_raw: str,
+    lang: str,
+    site: str,
+    text: Option<str>,
+) -> Letter {
+    let out = std.bytes.Bytes.with_capacity(body_html.len() + css_raw.len() + 256)
+    out.push_str("<!doctype html><html lang=\"")
+    html.escape_attr_into(lang, mut out)
+    out.push_str("\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><meta name=\"color-scheme\" content=\"light\"><title>")
+    html.escape_text_into(title, mut out)
+    out.push_str("</title><style>")
+    out.push_str(css_raw)
+    out.push_str("</style></head><body>")
+    out.push_str(qualify_urls(body_html, site))
+    out.push_str("</body></html>")
+    Letter { html: out.to_str() ?? "", text: text.clone() }
+}
+
+@derive(Eq, Show)
+pub struct CompiledTheme {
+    pub id: str
+    pub css: str
+    pub plan: surface.view.Plan
+}
+
+priv fn ascii_lower_str(s: str) -> str {
+    let b: [u8] = s
+    let out = std.bytes.Bytes.with_capacity(b.len())
+    for c in b {
+        if c >= 'A' && c <= 'Z' {
+            out.push_byte(c + 32)
+        } else {
+            out.push_byte(c)
+        }
+    }
+    out.to_str() ?? s.clone()
+}
+
+priv fn ends_with_any(s: str, exts: [str]) -> bool {
+    let low = ascii_lower_str(s)
+    for ext in exts {
+        if low.ends_with(ext) { return true }
+    }
+    false
+}
+
+priv fn theme_fault(file: str, text: str, help: str) -> surface.view.Fault {
+    surface.view.Fault { file: file.clone(), pos: surface.view.Pos {}, text: text.clone(), help: help.clone(), code: "theme" }
+}
+
+pub fn compile_theme(
+    files: Vec<(str, str)>,
+    view_name: str,
+) -> CompiledTheme fails { surface.view.Fault } {
+    let total: u64 = 0
+    for f in files {
+        total += f.0.len() + f.1.len()
+    }
+    if total > THEME_MAX_BYTES {
+        fail theme_fault("theme.json", "a theme exceeds the 256 KiB size limit", "keep the theme's files under 256 KiB")
+    }
+    let css_buf = ""
+    let view_src: Option<str> = .None
+    let has_theme_json = false
+    let id_src = std.bytes.Bytes.with_capacity(total + 32)
+    for f in files {
+        let name = f.0
+        let content = f.1
+        id_src.push_str(name)
+        id_src.push_byte('\n')
+        id_src.push_str(content)
+        id_src.push_byte('\n')
+        if ends_with_any(name, [".ts", ".js", ".mjs", ".cjs", ".mts", ".cts"]) {
+            fail theme_fault(name, "a theme cannot bring a script", "use the parts it is given for behaviour")
+        }
+        let low_name = ascii_lower_str(name)
+        if low_name == "reset.css" || low_name == "tokens.css" || low_name == "base.css" || low_name == "faces.css" {
+            fail theme_fault(name, "a theme cannot bring layered styles", "set tokens in tokens.json and style your views")
+        }
+        if low_name.ends_with(".css") {
+            let low_css = ascii_lower_str(content)
+            if low_css.contains("@import") || low_css.contains("@font-face") || low_css.contains("url(") || low_css.contains("image-set(") || low_css.contains("src(") {
+                fail theme_fault(name, "a theme's styles cannot fetch external resources", "use plain CSS values and tokens")
+            }
+            css_buf.push(content)
+            css_buf.push("\n")
+        }
+        if name == "theme.json" {
+            has_theme_json = true
+        }
+        if name == "$view_name.view.html" {
+            view_src = .Some(content.clone())
+        }
+    }
+    if !has_theme_json {
+        fail theme_fault(
+            "theme.json",
+            "it does not say which version of the view language this theme is written in",
+            "add theme.json with {\"language\": $VIEW_LANGUAGE_VERSION}",
+        )
+    }
+    let .Some(html_src) = view_src else {
+        fail theme_fault("$view_name.view.html", "missing theme view file $view_name.view.html", "")
+    }
+    let scoped = surface.view.check_and_scope_css("theme", "theme.css", css_buf, true)?
+    let plan = surface.view.compile_view(view_name, "$view_name.view.html", html_src, scoped.classes, false)?
+    let id = surface.view.digest_hex12(id_src.view_of())
+    CompiledTheme { id, css: scoped.css, plan: move plan }
+}

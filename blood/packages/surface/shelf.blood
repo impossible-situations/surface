@@ -1,0 +1,68 @@
+namespace surface
+
+// Two-generation weight-bounded cache matching crates/surface/src/shelf.rs,
+// backed by HashDoS-safe std.SecureMap.
+pub struct ShelfEntry<V> {
+    pub value: V
+    pub weight: u64
+}
+
+pub struct Shelf<V> {
+    newest: std.SecureMap<str, ShelfEntry<V>>
+    older: std.SecureMap<str, ShelfEntry<V>>
+    new_weight: u64
+    max_weight: u64
+    key: std.crypto.SipKey
+}
+
+pub fn Shelf.new<V>(key: std.crypto.SipKey, max_weight: u64) -> Shelf<V> {
+    let cap = if max_weight < 1024 { 1024 } else { max_weight }
+    Shelf {
+        newest: std.SecureMap.with_key<str, ShelfEntry<V>>(key),
+        older: std.SecureMap.with_key<str, ShelfEntry<V>>(key),
+        new_weight: 0,
+        max_weight: cap,
+        key,
+    }
+}
+
+pub fn Shelf.contains<V>(s: Shelf<V>, k: str) -> bool {
+    s.newest.get_view(k) is .Some(_) || s.older.get_view(k) is .Some(_)
+}
+
+pub fn Shelf.get_cloned<V: std.Clone>(s: Shelf<V>, k: str) -> Option<V> {
+    if (try s.newest.get(k)).ok() is .Some(e) {
+        return .Some(e.value)
+    }
+    if (try s.older.get(k)).ok() is .Some(e) {
+        return .Some(e.value)
+    }
+    .None
+}
+
+pub fn Shelf.insert<V: std.Storable>(mut s: Shelf<V>, k: str, move value: V, weight: u64) {
+    let w = if weight == 0 { 64 } else { weight }
+    let half = s.max_weight / 2
+    if s.new_weight + w > half && s.newest.len() > 0 {
+        let fresh = std.SecureMap.with_key<str, ShelfEntry<V>>(s.key)
+        s.older = std.mem.replace(mut s.newest, move fresh)
+        s.new_weight = 0
+    }
+    if s.newest.get_view(k) is .Some(old) {
+        if s.new_weight >= old.weight {
+            s.new_weight -= old.weight
+        }
+    }
+    s.newest.insert(k.clone(), ShelfEntry { value: move value, weight: w })
+    s.new_weight += w
+}
+
+pub fn Shelf.clear<V>(mut s: Shelf<V>) {
+    s.newest = std.SecureMap.with_key<str, ShelfEntry<V>>(s.key)
+    s.older = std.SecureMap.with_key<str, ShelfEntry<V>>(s.key)
+    s.new_weight = 0
+}
+
+pub fn Shelf.len<V>(s: Shelf<V>) -> u64 {
+    s.newest.len() + s.older.len()
+}

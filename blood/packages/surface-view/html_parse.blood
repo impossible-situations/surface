@@ -1,0 +1,407 @@
+namespace surface.view
+
+pub struct HtmlAttr {
+    pub name: str
+    pub value: str
+    pub has_value: bool
+    pub pos: Pos
+}
+
+pub struct HtmlEl {
+    pub tag: str
+    pub attrs: Vec<HtmlAttr>
+    pub kids: Vec<HtmlNode>
+    pub pos: Pos
+}
+
+pub enum HtmlNode {
+    Text { text: str, pos: Pos }
+    El(HtmlEl)
+}
+
+priv struct HtmlParser {
+    file: str
+    src: str
+    pos: u64
+    line: u64
+    col: u64
+}
+
+priv fn HtmlParser.cur_pos(p: HtmlParser) -> Pos {
+    Pos { line: p.line, col: p.col }
+}
+
+priv fn HtmlParser.eof(p: HtmlParser) -> bool {
+    p.pos >= p.src.len()
+}
+
+priv fn HtmlParser.peek(p: HtmlParser) -> u8 {
+    let bytes: [u8] = p.src
+    if p.pos < bytes.len() { bytes[p.pos] } else { 0 }
+}
+
+priv fn HtmlParser.advance(mut p: HtmlParser) -> u8 {
+    let bytes: [u8] = p.src
+    if p.pos >= bytes.len() { return 0 }
+    let b = bytes[p.pos]
+    p.pos += 1
+    if b == '\n' {
+        p.line += 1
+        p.col = 1
+    } else {
+        p.col += 1
+    }
+    b
+}
+
+priv fn HtmlParser.starts_with(p: HtmlParser, lit: str) -> bool {
+    let sb: [u8] = p.src
+    let lb: [u8] = lit
+    if p.pos + lb.len() > sb.len() { return false }
+    sb[p.pos..(p.pos + lb.len())] == lb
+}
+
+priv fn HtmlParser.skip_ws(mut p: HtmlParser) {
+    while !p.eof() {
+        let b = p.peek()
+        if b == ' ' || b == '\t' || b == '\n' || b == '\r' {
+            let _ = p.advance()
+        } else {
+            break
+        }
+    }
+}
+
+pub fn parse_html(file: str, src: str) -> Vec<HtmlNode> fails { Fault } {
+    let p = HtmlParser { file: file.clone(), src: src.clone(), pos: 0, line: 1, col: 1 }
+    parse_nodes(mut p, "", 0)?
+}
+
+priv fn parse_nodes(mut p: HtmlParser, closing: str, depth: u64) -> Vec<HtmlNode> fails { Fault } {
+    if depth > 60 {
+        fail Fault { file: p.file.clone(), pos: p.cur_pos(), text: "HTML nesting exceeds limit (60)" }
+    }
+    let out: Vec<HtmlNode> = []
+    while !p.eof() {
+        if p.starts_with("<!--") {
+            let _ = p.advance(); let _ = p.advance(); let _ = p.advance(); let _ = p.advance()
+            while !p.eof() && !p.starts_with("-->") {
+                let _ = p.advance()
+            }
+            if !p.starts_with("-->") {
+                fail Fault { file: p.file.clone(), pos: p.cur_pos(), text: "unterminated HTML comment" }
+            }
+            let _ = p.advance(); let _ = p.advance(); let _ = p.advance()
+            continue
+        }
+        if p.starts_with("</") {
+            if !closing.is_empty() {
+                break
+            }
+            fail Fault { file: p.file.clone(), pos: p.cur_pos(), text: "unexpected closing tag" }
+        }
+        if p.peek() == '<' {
+            out.push(.El(parse_element(mut p, depth)?))
+        } else {
+            let start_pos = p.cur_pos()
+            let start = p.pos
+            while !p.eof() && p.peek() != '<' {
+                let _ = p.advance()
+            }
+            let raw: view str = p.src[start..p.pos]
+            out.push(.Text { text: raw.to_owned(), pos: start_pos })
+        }
+    }
+    move out
+}
+
+priv fn parse_element(mut p: HtmlParser, depth: u64) -> HtmlEl fails { Fault } {
+    let start_pos = p.cur_pos()
+    let _ = p.advance() // '<'
+    let tag = parse_name(mut p)?
+    let attrs: Vec<HtmlAttr> = []
+    let self_closing = false
+    loop () {
+        p.skip_ws()
+        if p.eof() {
+            fail Fault { file: p.file.clone(), pos: start_pos, text: "unterminated `<$tag>` tag" }
+        }
+        if p.starts_with("/>") {
+            let _ = p.advance(); let _ = p.advance()
+            self_closing = true
+            break
+        }
+        if p.peek() == '>' {
+            let _ = p.advance()
+            break
+        }
+        let apos = p.cur_pos()
+        let aname = parse_name(mut p)?
+        p.skip_ws()
+        let has_val = false
+        let aval = ""
+        if p.peek() == '=' {
+            let _ = p.advance()
+            p.skip_ws()
+            if p.peek() != '"' {
+                fail Fault { file: p.file.clone(), pos: p.cur_pos(), text: "attribute `$aname` must use double quotes" }
+            }
+            let _ = p.advance()
+            let vstart = p.pos
+            while !p.eof() && p.peek() != '"' {
+                let _ = p.advance()
+            }
+            if p.eof() {
+                fail Fault { file: p.file.clone(), pos: apos, text: "unterminated attribute `$aname`" }
+            }
+            let vslice: view str = p.src[vstart..p.pos]
+            aval = vslice.to_owned()
+            has_val = true
+            let _ = p.advance()
+        }
+        attrs.push(HtmlAttr { name: aname, value: aval, has_value: has_val, pos: apos })
+        continue()
+    }
+    if self_closing || is_void_tag(tag) {
+        return HtmlEl { tag, attrs: move attrs, kids: [], pos: start_pos }
+    }
+    let kids = parse_nodes(mut p, tag, depth + 1)?
+    if !p.starts_with("</") {
+        fail Fault { file: p.file.clone(), pos: start_pos, text: "missing closing `</$tag>` tag" }
+    }
+    let _ = p.advance(); let _ = p.advance()
+    let close_name = parse_name(mut p)?
+    p.skip_ws()
+    if p.peek() != '>' {
+        fail Fault { file: p.file.clone(), pos: p.cur_pos(), text: "expected `>` after `</$close_name`" }
+    }
+    let _ = p.advance()
+    if close_name != tag {
+        fail Fault { file: p.file.clone(), pos: p.cur_pos(), text: "mismatched closing tag `</$close_name>` for `<$tag>`" }
+    }
+    HtmlEl { tag, attrs: move attrs, kids: move kids, pos: start_pos }
+}
+
+priv fn parse_name(mut p: HtmlParser) -> str fails { Fault } {
+    let start = p.pos
+    while !p.eof() {
+        let b = p.peek()
+        let ok = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+            || b == '-' || b == '_' || b == '.' || b == ':'
+        if ok { let _ = p.advance() } else { break }
+    }
+    if p.pos == start {
+        fail Fault { file: p.file.clone(), pos: p.cur_pos(), text: "expected tag or attribute name" }
+    }
+    let s: view str = p.src[start..p.pos]
+    s.to_owned()
+}
+
+// --- Compile parsed HTML nodes into optimized Plan IR ---
+
+pub fn compile_view(
+    name: str,
+    file: str,
+    src: str,
+    class_map: Map<str, str>,
+    markdown: bool,
+) -> Plan fails { Fault } {
+    let nodes = parse_html(file, src)?
+    let raw_ir: Vec<Ir> = []
+    for n in nodes {
+        compile_node(file, n, class_map, mut raw_ir)?
+    }
+    let joined = join_adjacent_raw(move raw_ir)
+    Plan { name: name.clone(), ir: move joined, markdown }
+}
+
+priv fn compile_node(file: str, node: HtmlNode, class_map: Map<str, str>, mut out: Vec<Ir>) fails { Fault } {
+    match node {
+        .Text { text, pos } => compile_text_interp(file, text, pos, mut out)?
+        .El(el) => {
+            let when_e: Option<Expr> = .None
+            let each_var = ""
+            let each_expr: Option<Expr> = .None
+            let plain: Vec<(str, str)> = []
+            let attrs: Vec<AttrExpr> = []
+            for a in el.attrs {
+                if a.name == "if" {
+                    let e = parse_expr(a.value) catch {
+                        ExprParseError { message } => fail Fault { file: file.clone(), pos: a.pos, text: message }
+                    }
+                    when_e = .Some(e)
+                } else if a.name == "each" {
+                    let (v, ex) = parse_each_attr(file, a.value, a.pos)?
+                    each_var = v
+                    each_expr = .Some(ex)
+                } else if a.name == "class" && !a.value.contains("{") {
+                    plain.push(("class", scope_class_list(a.value, class_map)))
+                } else if a.has_value && a.value.contains("{") {
+                    let ex = parse_attr_interp(file, a.value, a.pos)?
+                    attrs.push(AttrExpr { name: a.name.clone(), expr: ex })
+                } else {
+                    plain.push((a.name.clone(), a.value.clone()))
+                }
+            }
+            let kids: Vec<Ir> = []
+            for k in el.kids {
+                compile_node(file, k, class_map, mut kids)?
+            }
+            let joined_kids = join_adjacent_raw(move kids)
+            // Fast path: static element with no dynamic control flow collapses to Ir.Raw
+            if when_e is .None && each_expr is .None && attrs.is_empty() && all_raw(joined_kids) {
+                let raw = std.bytes.Bytes.with_capacity(64)
+                raw.push_byte('<')
+                raw.push_str(el.tag)
+                for kv in plain {
+                    raw.push_byte(' ')
+                    raw.push_str(kv.0)
+                    if !kv.1.is_empty() {
+                        raw.push_str("=\"")
+                        html.escape_attr_into(kv.1, mut raw)
+                        raw.push_byte('"')
+                    }
+                }
+                raw.push_byte('>')
+                if !is_void_tag(el.tag) {
+                    for k in joined_kids {
+                        match k {
+                            .Raw(s) => raw.push_str(s)
+                            _ => ()
+                        }
+                    }
+                    raw.push_str("</")
+                    raw.push_str(el.tag)
+                    raw.push_byte('>')
+                }
+                out.push(.Raw(raw.to_str() ?? ""))
+            } else {
+                out.push(.El(Box.new(Tag {
+                    tag: el.tag.clone(),
+                    plain: move plain,
+                    attrs: move attrs,
+                    when_e,
+                    each_var,
+                    each_expr,
+                    kids: move joined_kids,
+                })))
+            }
+        }
+    }
+}
+
+priv fn parse_each_attr(file: str, val: str, pos: Pos) -> (str, Expr) fails { Fault } {
+    let idx = val.find(" in ") catch {
+        _ => fail Fault { file: file.clone(), pos, text: "each attribute must be `<var> in <expr>`" }
+    }
+    let v_view: view str = val[0..idx]
+    let e_view: view str = val[(idx + 4)..]
+    let var_name = v_view.to_owned().trim()
+    let ex = parse_expr(e_view.to_owned().trim()) catch {
+        ExprParseError { message } => fail Fault { file: file.clone(), pos, text: message }
+    }
+    (var_name, ex)
+}
+
+priv fn compile_text_interp(file: str, text: str, pos: Pos, mut out: Vec<Ir>) fails { Fault } {
+    let i: u64 = 0
+    while i < text.len() {
+        let open = text.find_from("{", i) catch {
+            _ => {
+                let tail: view str = text[i..]
+                push_escaped_raw(tail.to_owned(), mut out)
+                break
+            }
+        }
+        if open > i {
+            let chunk: view str = text[i..open]
+            push_escaped_raw(chunk.to_owned(), mut out)
+        }
+        let close = text.find_from("}", open + 1) catch {
+            _ => fail Fault { file: file.clone(), pos, text: "unterminated `{` interpolation" }
+        }
+        let inner: view str = text[(open + 1)..close]
+        let ex = parse_expr(inner.to_owned().trim()) catch {
+            ExprParseError { message } => fail Fault { file: file.clone(), pos, text: message }
+        }
+        out.push(.Print(ex))
+        i = close + 1
+    }
+}
+
+priv fn parse_attr_interp(file: str, val: str, pos: Pos) -> Expr fails { Fault } {
+    let parts: Vec<Expr> = []
+    let i: u64 = 0
+    while i < val.len() {
+        let open = val.find_from("{", i) catch {
+            _ => {
+                let tail: view str = val[i..]
+                parts.push(.Str(tail.to_owned()))
+                break
+            }
+        }
+        if open > i {
+            let chunk: view str = val[i..open]
+            parts.push(.Str(chunk.to_owned()))
+        }
+        let close = val.find_from("}", open + 1) catch {
+            _ => fail Fault { file: file.clone(), pos, text: "unterminated `{` in attribute" }
+        }
+        let inner: view str = val[(open + 1)..close]
+        let ex = parse_expr(inner.to_owned().trim()) catch {
+            ExprParseError { message } => fail Fault { file: file.clone(), pos, text: message }
+        }
+        parts.push(ex)
+        i = close + 1
+    }
+    if parts.len() == 1 { parts[0].clone() } else { Expr.Concat(move parts) }
+}
+
+priv fn push_escaped_raw(s: str, mut out: Vec<Ir>) {
+    if s.is_empty() { return }
+    let escaped = html.escape_text(s)
+    out.push(.Raw(escaped))
+}
+
+priv fn scope_class_list(raw: str, class_map: Map<str, str>) -> str {
+    let parts = raw.split(" ")
+    let out: Vec<str> = []
+    for p in parts {
+        let t = p.trim()
+        if t.is_empty() { continue }
+        if class_map.lookup(t) is .Some(scoped) {
+            out.push(scoped)
+        } else {
+            out.push(t)
+        }
+    }
+    std.text.join(out, " ")
+}
+
+priv fn all_raw(nodes: Vec<Ir>) -> bool {
+    for n in nodes {
+        if !(n is .Raw(_)) { return false }
+    }
+    true
+}
+
+priv fn join_adjacent_raw(move nodes: Vec<Ir>) -> Vec<Ir> {
+    let out: Vec<Ir> = []
+    let acc = std.bytes.Bytes.new()
+    for n in move nodes {
+        match n {
+            .Raw(s) => acc.push_str(s)
+            other => {
+                if !acc.is_empty() {
+                    out.push(.Raw(acc.to_str() ?? ""))
+                    acc.clear()
+                }
+                out.push(other)
+            }
+        }
+    }
+    if !acc.is_empty() {
+        out.push(.Raw(acc.to_str() ?? ""))
+    }
+    move out
+}

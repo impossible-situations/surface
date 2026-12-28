@@ -1,0 +1,310 @@
+namespace surface.view
+
+@derive(Eq, Show)
+pub struct ModelAttrs {
+    pub rename: str = ""
+    pub rename_all: str = ""
+    pub skip: bool = false
+}
+
+@derive(Copy, Eq, Ord, Show, std.Json)
+pub struct Moment {
+    pub seconds: i64 = 0
+}
+
+@derive(Eq, Ord, Show, std.Json)
+pub struct Money {
+    pub minor: i64 = 0
+    pub currency: str = "USD"
+}
+
+@derive(Eq, Show)
+pub struct Wrong {
+    pub fields: Map<str, str>
+}
+
+pub fn Wrong.empty() -> Wrong {
+    Wrong { fields: Map.new<str, str>() }
+}
+
+pub fn Wrong.is_empty(w: Wrong) -> bool {
+    w.fields.is_empty()
+}
+
+pub fn Wrong.set(mut w: Wrong, field: str, message: str) {
+    w.fields.insert(field.clone(), message.clone())
+}
+
+pub fn Wrong.get(w: Wrong, field: str) -> Option<str> {
+    w.fields.lookup(field)
+}
+
+@derive(Eq, Show, std.Json)
+pub struct ViewHtml {
+    pub html: str = ""
+}
+
+pub enum Later<T> {
+    Now(T)
+    Named(str)
+}
+
+@derive(Eq, Show)
+pub struct FieldSpec {
+    pub name: str
+    pub ty: Ty
+}
+
+@derive(Eq, Show)
+pub struct Shape {
+    pub name: str
+    pub fields: Vec<FieldSpec>
+}
+
+@derive(Eq, Show)
+pub enum Ty {
+    Str
+    Int
+    Bool
+    Moment
+    Money
+    View
+    Wrong
+    Enum { name: str, values: Vec<str> }
+    List { elem: Box<Ty> }
+    Struct { shape: Shape }
+}
+
+@derive(Eq, Show)
+pub struct FieldVal {
+    pub name: str
+    pub value: Val
+}
+
+@derive(Eq, Show)
+pub enum Val {
+    Null
+    Bool(bool)
+    Int(i64)
+    Uint(u64)
+    Float(f64)
+    Str(str)
+    Moment(i64)
+    Money { minor: i64, currency: str }
+    View(str)
+    Later(str)
+    List(Vec<Val>)
+    Map(Vec<FieldVal>)
+}
+
+pub fn Val.field_view(v: Val, name: str) -> Option<view Val> {
+    match v {
+        .Map(entries) => {
+            for i in 0..entries.len() {
+                if entries[i].name == name {
+                    if entries.get_view(i) is .Some(entry) {
+                        return .Some(entry.value)
+                    }
+                }
+            }
+            .None
+        }
+        _ => .None
+    }
+}
+
+pub fn Val.field_cloned(v: Val, name: str) -> Option<Val> {
+    match v {
+        .Map(entries) => {
+            for e in entries {
+                if e.name == name {
+                    return .Some(e.value.clone())
+                }
+            }
+            .None
+        }
+        _ => .None
+    }
+}
+
+pub fn Val.to_json_str(v: Val) -> str {
+    let out = std.bytes.Bytes.with_capacity(128)
+    push_val_json(mut out, v)
+    out.to_str() ?? "null"
+}
+
+pub fn push_val_json(mut out: std.bytes.Bytes, v: Val) {
+    match v {
+        .Null => out.push_str("null")
+        .Bool(b) => out.push_str(if b { "true" } else { "false" })
+        .Int(n) => out.push_i64(n)
+        .Uint(n) => out.push_u64(n)
+        .Float(f) => out.push_str("$f")
+        .Str(s) => std.json.push_str(mut out, s)
+        .Moment(secs) => out.push_i64(secs)
+        .Money { minor, currency } => {
+            out.push_str("{\"minor\":")
+            out.push_i64(minor)
+            out.push_str(",\"currency\":")
+            std.json.push_str(mut out, currency)
+            out.push_byte('}')
+        }
+        .View(h) => std.json.push_str(mut out, h)
+        .Later(name) => {
+            out.push_str("{\"$$later\":")
+            std.json.push_str(mut out, name)
+            out.push_byte('}')
+        }
+        .List(xs) => {
+            out.push_byte('[')
+            for i in 0..xs.len() {
+                if i > 0 { out.push_byte(',') }
+                push_val_json(mut out, xs[i])
+            }
+            out.push_byte(']')
+        }
+        .Map(entries) => {
+            out.push_byte('{')
+            for i in 0..entries.len() {
+                if i > 0 { out.push_byte(',') }
+                std.json.push_str(mut out, entries[i].name)
+                out.push_byte(':')
+                push_val_json(mut out, entries[i].value)
+            }
+            out.push_byte('}')
+        }
+    }
+}
+
+pub fn Ty.digest(t: Ty) -> str {
+    let text = "$t"
+    digest_hex12(text)
+}
+
+@deriver(
+    surface.view.derive_model,
+    attrs: surface.view.ModelAttrs,
+    uses: [
+        surface.view.internal.field_ty,
+        surface.view.internal.field_val,
+        surface.view.internal.struct_ty,
+        surface.view.internal.obj_val,
+        surface.view.internal.enum_ty,
+        surface.view.internal.str_val,
+    ],
+)
+pub trait Model {
+    fn ty() -> Ty
+    fn to_val(v: Self) -> Val
+}
+
+pub fn surface.view.internal.field_ty<T: Model>(name: str) -> FieldSpec {
+    FieldSpec { name: name.clone(), ty: Model.ty<T>() }
+}
+
+pub fn surface.view.internal.field_val<T: Model>(name: str, v: T) -> FieldVal {
+    FieldVal { name: name.clone(), value: Model.to_val<T>(v) }
+}
+
+pub fn surface.view.internal.struct_ty(name: str, move fields: Vec<FieldSpec>) -> Ty {
+    Ty.Struct { shape: Shape { name: name.clone(), fields: move fields } }
+}
+
+pub fn surface.view.internal.obj_val(move fields: Vec<FieldVal>) -> Val {
+    Val.Map(move fields)
+}
+
+pub fn surface.view.internal.enum_ty(name: str, move values: Vec<str>) -> Ty {
+    Ty.Enum { name: name.clone(), values: move values }
+}
+
+pub fn surface.view.internal.str_val(s: str) -> Val {
+    Val.Str(s.clone())
+}
+
+impl Model for str {
+    fn ty() -> Ty { Ty.Str }
+    fn to_val(v: str) -> Val { Val.Str(v.clone()) }
+}
+
+impl Model for bool {
+    fn ty() -> Ty { Ty.Bool }
+    fn to_val(v: bool) -> Val { Val.Bool(v) }
+}
+
+impl Model for i64 {
+    fn ty() -> Ty { Ty.Int }
+    fn to_val(v: i64) -> Val { Val.Int(v) }
+}
+
+impl Model for i32 {
+    fn ty() -> Ty { Ty.Int }
+    fn to_val(v: i32) -> Val { Val.Int(v.to_i64()) }
+}
+
+impl Model for u64 {
+    fn ty() -> Ty { Ty.Int }
+    fn to_val(v: u64) -> Val { Val.Uint(v) }
+}
+
+impl Model for u32 {
+    fn ty() -> Ty { Ty.Int }
+    fn to_val(v: u32) -> Val { Val.Uint(v.to_u64()) }
+}
+
+impl Model for Moment {
+    fn ty() -> Ty { Ty.Moment }
+    fn to_val(v: Moment) -> Val { Val.Moment(v.seconds) }
+}
+
+impl Model for Money {
+    fn ty() -> Ty { Ty.Money }
+    fn to_val(v: Money) -> Val { Val.Money { minor: v.minor, currency: v.currency.clone() } }
+}
+
+impl Model for ViewHtml {
+    fn ty() -> Ty { Ty.View }
+    fn to_val(v: ViewHtml) -> Val { Val.View(v.html.clone()) }
+}
+
+impl Model for Wrong {
+    fn ty() -> Ty { Ty.Wrong }
+    fn to_val(v: Wrong) -> Val {
+        let out: Vec<FieldVal> = []
+        v.fields.for_each { k, msg =>
+            out.push(FieldVal { name: k.clone(), value: Val.Str(msg.clone()) })
+        }
+        Val.Map(move out)
+    }
+}
+
+impl<T: Model> Model for Option<T> {
+    fn ty() -> Ty { Model.ty<T>() }
+    fn to_val(v: Option<T>) -> Val {
+        match v {
+            .Some(inner) => Model.to_val<T>(inner)
+            .None => Val.Null
+        }
+    }
+}
+
+impl<T: Model> Model for Vec<T> {
+    fn ty() -> Ty { Ty.List { elem: Box.new(Model.ty<T>()) } }
+    fn to_val(v: Vec<T>) -> Val {
+        let out = Vec.with_capacity<Val>(v.len())
+        for item in v {
+            out.push(Model.to_val<T>(item))
+        }
+        Val.List(move out)
+    }
+}
+
+impl<T: Model> Model for Later<T> {
+    fn ty() -> Ty { Model.ty<T>() }
+    fn to_val(v: Later<T>) -> Val {
+        match v {
+            .Now(inner) => Model.to_val<T>(inner)
+            .Named(n) => Val.Later(n.clone())
+        }
+    }
+}

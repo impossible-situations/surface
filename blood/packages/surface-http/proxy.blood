@@ -1,0 +1,204 @@
+namespace surface.http
+
+@derive(Eq, Show)
+pub struct ProxyConfig {
+    pub public_hosts: Vec<str> = []
+    pub dev_mode: bool = false
+    pub trust_cloudflare: bool = true
+    pub trust_forwarded_for: bool = true
+    pub trusted_hops: u64 = 1
+}
+
+pub fn ProxyConfig.default() -> ProxyConfig {
+    ProxyConfig {}
+}
+
+pub fn is_public_host(cfg: ProxyConfig, host_hdr: str) -> bool {
+    let bare = strip_port_443(host_hdr)
+    for h in cfg.public_hosts {
+        if eq_ascii_ci(h, host_hdr) || eq_ascii_ci(h, bare) {
+            return true
+        }
+    }
+    false
+}
+
+pub fn origin_for_host(cfg: ProxyConfig, host_hdr: str) -> str {
+    if is_public_host(cfg, host_hdr) {
+        let bare = to_ascii_lower(strip_port_443(host_hdr))
+        return "https://$bare"
+    }
+    let (name, port) = split_host_port(host_hdr)
+    if (eq_ascii_ci(name, "localhost") || name == "127.0.0.1" || name == "[::1]") && valid_port(port) {
+        let lower = to_ascii_lower(host_hdr)
+        return "http://$lower"
+    }
+    "http://127.0.0.1"
+}
+
+pub fn allowed_dev_host(cfg: ProxyConfig, host_hdr: str) -> bool {
+    if host_hdr.is_empty() { return true }
+    let (name, port) = split_host_port(host_hdr)
+    if !valid_port(port) { return false }
+    if eq_ascii_ci(name, "localhost") || name == "127.0.0.1" || name == "[::1]" {
+        return true
+    }
+    for h in cfg.public_hosts {
+        if eq_ascii_ci(h, host_hdr) || eq_ascii_ci(h, name) {
+            return true
+        }
+    }
+    false
+}
+
+pub fn resolve_client_ip(cfg: ProxyConfig, cf_ip: Option<str>, xff: Option<str>, peer: str) -> str {
+    if cfg.trust_cloudflare {
+        if cf_ip is .Some(ip) {
+            let t = ip.trim()
+            if !t.is_empty() { return t }
+        }
+    }
+    if cfg.trust_forwarded_for {
+        if xff is .Some(raw) {
+            let parts = raw.split(",")
+            let cleaned: Vec<str> = []
+            for p in parts {
+                let t = p.trim()
+                if !t.is_empty() { cleaned.push(t) }
+            }
+            if !cleaned.is_empty() {
+                let hops = if cfg.trusted_hops == 0 { 1 } else { cfg.trusted_hops }
+                let idx = if cleaned.len() > hops { cleaned.len() - hops } else { 0 }
+                return cleaned[idx].clone()
+            }
+        }
+    }
+    peer.clone()
+}
+
+pub fn local_path(path: str) -> bool {
+    if !path.starts_with("/") || path.starts_with("//") || path.starts_with("/\\") {
+        return false
+    }
+    let bytes: [u8] = path
+    for b in bytes {
+        if b < 0x20 || b == 0x7f { return false }
+    }
+    true
+}
+
+pub fn is_safe_method(m: http.Method) -> bool {
+    match m {
+        .Get | .Head => true
+        _ => false
+    }
+}
+
+pub fn csrf_allowed(method: http.Method, sec_fetch_site: Option<str>) -> bool {
+    if is_safe_method(method) { return true }
+    match sec_fetch_site {
+        .Some(v) => v == "same-origin"
+        .None => false
+    }
+}
+
+pub fn is_document_navigation(sec_fetch_dest: Option<str>) -> bool {
+    match sec_fetch_dest {
+        .Some(d) => d == "document" || d == "iframe" || d == "frame" || d == "embed" || d == "object" || d == "fencedframe"
+        .None => false
+    }
+}
+
+pub fn apply_security_headers(
+    mut headers: Vec<(str, str)>,
+    strict_https: bool,
+    allow_embedding: bool,
+    custom_csp: Option<str>,
+) {
+    set_if_missing(mut headers, "x-content-type-options", "nosniff")
+    set_if_missing(mut headers, "referrer-policy", "strict-origin-when-cross-origin")
+    set_if_missing(mut headers, "cross-origin-opener-policy", "same-origin")
+    set_if_missing(mut headers, "cross-origin-resource-policy", "same-origin")
+    set_if_missing(mut headers, "permissions-policy", "camera=(), microphone=(), geolocation=(), payment=()")
+    let xfo = if allow_embedding { "SAMEORIGIN" } else { "DENY" }
+    set_if_missing(mut headers, "x-frame-options", xfo)
+    let csp = match custom_csp {
+        .Some(c) => c
+        .None => if allow_embedding { "default-src 'none'; frame-ancestors 'self'" } else { "default-src 'none'; frame-ancestors 'none'" }
+    }
+    set_if_missing(mut headers, "content-security-policy", csp)
+    if strict_https {
+        set_if_missing(mut headers, "strict-transport-security", "max-age=63072000; includeSubDomains; preload")
+    }
+}
+
+pub fn set_if_missing(mut headers: Vec<(str, str)>, name: str, value: str) {
+    for h in headers {
+        if eq_ascii_ci(h.0, name) { return }
+    }
+    headers.push((name.clone(), value.clone()))
+}
+
+priv fn strip_port_443(h: str) -> str {
+    if h.ends_with(":443") {
+        let s: view str = h[0..(h.len() - 4)]
+        s.to_owned()
+    } else {
+        h.clone()
+    }
+}
+
+priv fn split_host_port(at: str) -> (str, Option<str>) {
+    if at.starts_with("[") {
+        let end = at.find("]") catch { _ => return (at.clone(), .None) }
+        let name: view str = at[0..(end + 1)]
+        let rest: view str = at[(end + 1)..]
+        if rest.is_empty() {
+            return (name.to_owned(), .None)
+        }
+        if rest.starts_with(":") {
+            let p: view str = at[(end + 2)..]
+            return (name.to_owned(), .Some(p.to_owned()))
+        }
+        return (at.clone(), .None)
+    }
+    let colon = at.find(":") catch { _ => return (at.clone(), .None) }
+    let n: view str = at[0..colon]
+    let p: view str = at[(colon + 1)..]
+    (n.to_owned(), .Some(p.to_owned()))
+}
+
+priv fn valid_port(port: Option<str>) -> bool {
+    match port {
+        .None => true
+        .Some(p) => {
+            if p.is_empty() { return false }
+            let bytes: [u8] = p
+            for b in bytes {
+                if b < '0' || b > '9' { return false }
+            }
+            true
+        }
+    }
+}
+
+pub fn eq_ascii_ci(a: str, b: str) -> bool {
+    let ab: [u8] = a
+    let bb: [u8] = b
+    if ab.len() != bb.len() { return false }
+    for i in 0..ab.len() {
+        let ca = if ab[i] >= 'A' && ab[i] <= 'Z' { ab[i] + 32 } else { ab[i] }
+        let cb = if bb[i] >= 'A' && bb[i] <= 'Z' { bb[i] + 32 } else { bb[i] }
+        if ca != cb { return false }
+    }
+    true
+}
+
+priv fn to_ascii_lower(s: str) -> str {
+    let bytes: [u8] = s
+    let out = std.bytes.Bytes.with_capacity(bytes.len())
+    for b in bytes {
+        out.push_byte(if b >= 'A' && b <= 'Z' { b + 32 } else { b })
+    }
+    out.to_str() ?? s.clone()
+}

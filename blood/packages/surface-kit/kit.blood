@@ -1,0 +1,15 @@
+namespace surface.kit
+
+@derive(Eq, Show)
+pub struct Library {
+    pub name: str
+    pub path: str
+}
+
+pub fn kit_library(repo_root: str) -> Library {
+    Library { name: "kit", path: std.path.join(repo_root, "crates/surface-kit/kit") }
+}
+
+pub fn blocks_library(repo_root: str) -> Library {
+    Library { name: "blocks", path: std.path.join(repo_root, "crates/surface-kit/blocks") }
+}

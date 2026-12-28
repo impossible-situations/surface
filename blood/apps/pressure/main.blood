@@ -1,0 +1,729 @@
+namespace pressure
+
+@derive(surface.view.Model)
+pub struct SaleModel {
+    pub slug: str
+    pub name: str
+    pub summary: str
+    pub price: surface.view.Money
+    pub left: u64
+    pub specs: Vec<str>
+}
+
+@derive(surface.view.Model)
+pub struct CardModel {
+    pub id: str
+    pub title: str
+    pub who: str
+    pub cost: surface.view.Money
+    pub version: u64
+    pub col: str
+}
+
+@derive(surface.view.Model)
+pub struct ColumnModel {
+    pub id: str
+    pub name: str
+    pub cards: Vec<CardModel>
+}
+
+@derive(surface.view.Model)
+pub struct BoardModel {
+    pub me: str
+    pub here: str
+    pub columns: Vec<ColumnModel>
+}
+
+@derive(surface.view.Model)
+pub struct LedgerEntry {
+    pub id: str
+    pub at: surface.view.Moment
+    pub kind: str
+    pub words: str
+    pub sum: surface.view.Money
+}
+
+@derive(surface.view.Model)
+pub struct LedgerModel {
+    pub me: str
+    pub shown: u64
+    pub entries: Vec<LedgerEntry>
+}
+
+@derive(surface.view.Model)
+pub struct GoodRow {
+    pub id: str
+    pub name: str
+    pub left: u64
+}
+
+@derive(surface.view.Model)
+pub struct GoodsModel {
+    pub rows: Vec<GoodRow>
+}
+
+@derive(surface.view.Model)
+pub struct MoveRow {
+    pub id: str
+    pub who: str
+    pub words: str
+}
+
+@derive(surface.view.Model)
+pub struct MovesModel {
+    pub rows: Vec<MoveRow>
+}
+
+priv const SALE_VIEW: str = """
+<div class="shell">
+  <aside id="sidebar" class="side">
+    <nav aria-label="Pages">
+      <a href="/board">Board</a>
+      <a href="/thread">Thread</a>
+      <a href="/desk">Desk</a>
+      <a href="/table">Table</a>
+      <a href="/stock">Stock</a>
+      <a href="/ledger">Ledger</a>
+      <a href="/sheet">Sheet</a>
+      <a href="/sale/mug" aria-current="page">Sale</a>
+    </nav>
+    <p class="note">Shared public page cached behind CDN and proxy.</p>
+  </aside>
+  <main id="main" class="sale">
+    <article class="card">
+      <h1>{name}</h1>
+      <p class="lead">{summary}</p>
+      <p class="price"><strong>{price}</strong> · {left} in stock</p>
+      <ul class="specs">
+        <li each="s in specs">{s}</li>
+      </ul>
+      <form method="post" action="/sale/{slug}/add">
+        <button type="submit">Add to bag</button>
+      </form>
+    </article>
+  </main>
+</div>
+"""
+
+priv const BOARD_VIEW: str = """
+<div class="shell">
+  <aside id="sidebar" class="side">
+    <nav aria-label="Pages">
+      <a href="/board" aria-current="page">Board</a>
+      <a href="/stock">Stock</a>
+      <a href="/ledger">Ledger</a>
+      <a href="/sale/mug">Sale</a>
+    </nav>
+  </aside>
+  <main id="main" class="board">
+    <header>
+      <h1>Board</h1>
+      <p id="here">{here}</p>
+    </header>
+    <div class="columns">
+      <section each="col in columns" id="{col.id}" class="column">
+        <h2>{col.name}</h2>
+        <article each="c in col.cards" id="card-{c.id}" data-key="{c.id}" data-version="{c.version}" class="card">
+          <h3>{c.title}</h3>
+          <p class="meta">Owner: {c.who} · Estimate: {c.cost} · Revision {c.version}</p>
+          <div class="actions">
+            <form method="post" action="/board/cards/{c.id}/star"><button type="submit">Star</button></form>
+            <form method="post" action="/board/cards/{c.id}/move"><button type="submit">Advance</button></form>
+          </div>
+        </article>
+      </section>
+    </div>
+  </main>
+</div>
+"""
+
+priv const LEDGER_VIEW: str = """
+<div class="shell">
+  <aside id="sidebar" class="side">
+    <nav aria-label="Pages">
+      <a href="/board">Board</a>
+      <a href="/stock">Stock</a>
+      <a href="/ledger" aria-current="page">Ledger</a>
+      <a href="/sale/mug">Sale</a>
+    </nav>
+  </aside>
+  <main id="main" class="ledger">
+    <header>
+      <h1>Ledger</h1>
+      <p>Showing {shown} entries for {me}</p>
+    </header>
+    <table>
+      <thead><tr><th>ID</th><th>When</th><th>Kind</th><th>Channel</th><th>Amount</th></tr></thead>
+      <tbody id="entries">
+        <tr each="e in entries" id="entry-{e.id}" data-key="{e.id}">
+          <td>{e.id}</td>
+          <td>{e.at}</td>
+          <td>{e.kind}</td>
+          <td>{e.words}</td>
+          <td>{e.sum}</td>
+        </tr>
+      </tbody>
+    </table>
+  </main>
+</div>
+"""
+
+priv const GOODS_VIEW: str = """
+<section id="goods" class="goods">
+  <h2>Goods</h2>
+  <ul>
+    <li each="g in rows" id="good-{g.id}" data-key="{g.id}">
+      <span>{g.name}</span>
+      <strong>{g.left}</strong>
+      <form method="post" action="/stock/{g.id}/take"><button type="submit">Take</button></form>
+    </li>
+  </ul>
+</section>
+"""
+
+priv const PICKED_VIEW: str = """
+<section id="picked" class="picked">
+  <h2>Picked</h2>
+  <ul>
+    <li each="g in rows" id="picked-{g.id}" data-key="{g.id}">
+      <span>{g.name}</span>
+      <strong>{g.left}</strong>
+      <form method="post" action="/stock/{g.id}/return"><button type="submit">Return</button></form>
+    </li>
+  </ul>
+</section>
+"""
+
+priv const MOVES_VIEW: str = """
+<section id="moves" class="moves">
+  <h2>Recent moves</h2>
+  <ul>
+    <li each="m in rows" id="move-{m.id}" data-key="{m.id}">{m.who} {m.words}</li>
+  </ul>
+</section>
+"""
+
+priv const PRESSURE_CSS: str = """
+.shell { display: grid; grid-template-columns: 14rem 1fr; gap: var(--space-4); }
+.side { padding: var(--space-3); border-right: 1px solid var(--line); }
+.card { border: 1px solid var(--line); padding: var(--space-2); margin-bottom: var(--space-2); }
+.columns { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-3); }
+.column { padding: var(--space-2); }
+.meta { color: var(--muted); font-size: 0.875rem; }
+.actions { display: flex; gap: var(--space-2); }
+"""
+
+priv const GOOD_NAMES: [str; 12] = [
+    "Tide mug",
+    "Harbour mug",
+    "Linen towel",
+    "Beeswax candle",
+    "Oak board",
+    "Salt cellar",
+    "Tea strainer",
+    "Enamel bowl",
+    "Wool throw",
+    "Brass hook",
+    "Clay vase",
+    "Cork mat",
+]
+
+priv struct MoveRec {
+    id: u64
+    who: str
+    good: u64
+    back: bool
+}
+
+priv struct PressureRo {
+    build_id: str
+    sale_plan: surface.view.Plan
+    board_plan: surface.view.Plan
+    ledger_plan: surface.view.Plan
+    goods_plan: surface.view.Plan
+    picked_plan: surface.view.Plan
+    moves_plan: surface.view.Plan
+    proxy: surface.http.ProxyConfig
+    base_ts: i64
+}
+
+priv struct PressureMut {
+    goods: Vec<u64>
+    taken: Vec<(str, u64)>
+    moves: Vec<MoveRec>
+    changes: surface.KnownChanges
+}
+
+priv fn make_pressure_ro(
+    build_id: str,
+    proxy: surface.http.ProxyConfig,
+) -> PressureRo fails { surface.view.Fault } {
+    let scoped = surface.view.check_and_scope_css("pressure", "pressure.css", PRESSURE_CSS, true)?
+    let sale_plan = surface.view.compile_view("sale", "sale.view.html", SALE_VIEW, scoped.classes, false)?
+    let board_plan = surface.view.compile_view("board", "board.view.html", BOARD_VIEW, scoped.classes, false)?
+    let ledger_plan = surface.view.compile_view("ledger", "ledger.view.html", LEDGER_VIEW, scoped.classes, false)?
+    let goods_plan = surface.view.compile_view("goods", "goods.view.html", GOODS_VIEW, scoped.classes, false)?
+    let picked_plan = surface.view.compile_view("picked", "picked.view.html", PICKED_VIEW, scoped.classes, false)?
+    let moves_plan = surface.view.compile_view("moves", "moves.view.html", MOVES_VIEW, scoped.classes, false)?
+    PressureRo {
+        build_id: build_id.clone(),
+        sale_plan: move sale_plan,
+        board_plan: move board_plan,
+        ledger_plan: move ledger_plan,
+        goods_plan: move goods_plan,
+        picked_plan: move picked_plan,
+        moves_plan: move moves_plan,
+        proxy: proxy.clone(),
+        base_ts: 1_760_000_000,
+    }
+}
+
+priv fn make_pressure_mut() -> PressureMut {
+    let goods: Vec<u64> = []
+    for _i in 0..12u64 {
+        goods.push(40)
+    }
+    let changes = surface.KnownChanges.new(1001)
+    let _ = changes.announce(["goods", "moves"])
+    PressureMut {
+        goods: move goods,
+        taken: [],
+        moves: [],
+        changes: move changes,
+    }
+}
+
+priv fn render_sale_page(ro: PressureRo, slug: str, left_count: u64) -> surface.http.Reply {
+    let is_mug = slug != "bowl"
+    let model = SaleModel {
+        slug: if is_mug { "mug" } else { "bowl" },
+        name: if is_mug { "Tide mug" } else { "Low bowl" },
+        summary: if is_mug { "Holds 350 ml, stoneware glazed in slate ash, keeps filter coffee warm." } else { "Hand-thrown stoneware low bowl for soup, pasta, or benchtop keys." },
+        price: surface.view.Money { minor: if is_mug { 4200 } else { 5600 }, currency: "AUD" },
+        left: left_count,
+        specs: [
+            "Kiln-fired stoneware at 1260 C with iron-speckled clay body",
+            "Dishwasher and microwave safe for daily workshop and kitchen use",
+            "Foot ring hand-sanded smooth to protect timber and stone tables",
+            "Packed in recycled corrugated board from our harbour kiln",
+            "Stackable rim geometry tuned for café service and home shelves",
+            "Glaze batch recorded on the base stamp for colour matching",
+        ],
+    }
+    let body = surface.view.render_plan_owned(ro.sale_plan, SaleModel.to_val(model), surface.view.Reader.utc(ro.base_ts))
+    let doc = surface.Document { title: "Sale — Tide mug", build_id: ro.build_id.clone(), body_html: move body, shared: true }
+    surface.render_document(doc)
+}
+
+priv fn render_board_page(ro: PressureRo, who: str) -> surface.http.Reply {
+    let titles: [str; 8] = [
+        "Check the fridge log",
+        "Reply to the landlord",
+        "Order labels",
+        "Fix the slow till",
+        "Book the electrician",
+        "Count the safe",
+        "Train the new starter",
+        "Update the roster",
+    ]
+    let people: [str; 3] = ["Ada", "Bo", "Cy"]
+    let col_ids: [str; 3] = ["todo", "doing", "done"]
+    let col_names: [str; 3] = ["To do", "Doing", "Done"]
+    let cols: Vec<ColumnModel> = []
+    for c in 0..3u64 {
+        let cards: Vec<CardModel> = []
+        for k in 0..20u64 {
+            let idx = k * 3 + c
+            let id_num = 1001 + idx
+            cards.push(CardModel {
+                id: "$id_num",
+                title: "${titles[idx % 8]} ${idx + 1}",
+                who: people[idx % 3].clone(),
+                cost: surface.view.Money { minor: (5000 + 1700 * idx).to_i64(), currency: "AUD" },
+                version: 1,
+                col: col_ids[c].clone(),
+            })
+        }
+        cols.push(ColumnModel { id: col_ids[c].clone(), name: col_names[c].clone(), cards: move cards })
+    }
+    let model = BoardModel {
+        me: who.clone(),
+        here: "Here now: $who (you)",
+        columns: move cols,
+    }
+    let body = surface.view.render_plan_cap(ro.board_plan, BoardModel.to_val(model), surface.view.Reader.utc(ro.base_ts), 36_000)
+    let doc = surface.Document { title: "Board", build_id: ro.build_id.clone(), body_html: move body }
+    surface.render_document(doc)
+}
+
+priv fn render_ledger_page(ro: PressureRo, who: str, shown: u64) -> surface.http.Reply {
+    let clamped = if shown < 100 { 100 } else if shown > 2000 { 2000 } else { shown }
+    let kinds: [str; 4] = ["Sale", "Refund", "Fee", "Payout"]
+    let chans: [str; 3] = ["Till", "Online", "Phone"]
+    let kind_pick: [u64; 10] = [0, 0, 0, 0, 0, 0, 1, 2, 2, 3]
+    let entries = Vec.with_capacity<LedgerEntry>(clamped)
+    for step in 0..clamped {
+        let id_num: u64 = 1_000_000 - step
+        let mix_mul: u64 = (id_num.wrapping_mul(2_654_435_761)) & 0xffff_ffff
+        let mix: u64 = ((mix_mul << 13) | (mix_mul >> 19)) & 0xffff_ffff
+        let kind_i = kind_pick[mix % 10]
+        let raw_sum: i64 = ((mix >> 8) % 20_000 + 100).to_i64()
+        let sum_minor: i64 = if kind_i == 0 { raw_sum } else { 0 - raw_sum / 3 }
+        let ts: i64 = ro.base_ts - (step * 60).to_i64()
+        entries.push(LedgerEntry {
+            id: "$id_num",
+            at: surface.view.Moment { seconds: ts },
+            kind: kinds[kind_i].clone(),
+            words: "${chans[id_num % 3]} ${id_num % 99_991}",
+            sum: surface.view.Money { minor: sum_minor, currency: "AUD" },
+        })
+    }
+    let model = LedgerModel {
+        me: who.clone(),
+        shown: clamped,
+        entries: move entries,
+    }
+    let cap = clamped * 230 + 2048
+    let body = surface.view.render_plan_cap(ro.ledger_plan, LedgerModel.to_val(model), surface.view.Reader.utc(ro.base_ts), cap)
+    let doc = surface.Document { title: "Ledger", build_id: ro.build_id.clone(), body_html: move body }
+    surface.render_document(doc)
+}
+
+priv fn make_goods_receipt(st: PressureMut, now_ms: u64) -> surface.Receipt {
+    let at = st.changes.at
+    surface.Receipt {
+        drawing: "g${at}",
+        inputs_hash: 1,
+        order: st.changes.order,
+        at,
+        until_ms: now_ms + 300_000,
+        heard: true,
+        topics: [surface.topic_hash("goods")],
+    }
+}
+
+priv fn make_picked_receipt(st: PressureMut, who: str, now_ms: u64) -> surface.Receipt {
+    let at = st.changes.at
+    surface.Receipt {
+        drawing: "p${at}",
+        inputs_hash: surface.topic_hash(who),
+        order: st.changes.order,
+        at,
+        until_ms: now_ms + 300_000,
+        heard: true,
+        topics: [surface.topic_hash("picked/$who")],
+    }
+}
+
+priv fn make_moves_receipt(st: PressureMut, now_ms: u64) -> surface.Receipt {
+    let at = st.changes.at
+    surface.Receipt {
+        drawing: "m${at}",
+        inputs_hash: 2,
+        order: st.changes.order,
+        at,
+        until_ms: now_ms + 300_000,
+        heard: true,
+        topics: [surface.topic_hash("moves")],
+    }
+}
+
+priv fn render_goods_html(ro: PressureRo, st: PressureMut) -> str {
+    let rows: Vec<GoodRow> = []
+    for i in 0..12u64 {
+        rows.push(GoodRow { id: "$i", name: GOOD_NAMES[i], left: st.goods[i] })
+    }
+    surface.view.render_plan_owned(ro.goods_plan, GoodsModel.to_val(GoodsModel { rows: move rows }), surface.view.Reader.utc(ro.base_ts))
+}
+
+priv fn render_picked_html(ro: PressureRo, st: PressureMut, who: str) -> str {
+    let rows: Vec<GoodRow> = []
+    for i in 0..12u64 {
+        let cnt: u64 = 0
+        for t in st.taken {
+            if t.0 == who && t.1 == i { cnt += 1 }
+        }
+        if cnt > 0 {
+            rows.push(GoodRow { id: "$i", name: GOOD_NAMES[i], left: cnt })
+        }
+    }
+    surface.view.render_plan_owned(ro.picked_plan, GoodsModel.to_val(GoodsModel { rows: move rows }), surface.view.Reader.utc(ro.base_ts))
+}
+
+priv fn render_moves_html(ro: PressureRo, st: PressureMut) -> str {
+    let rows: Vec<MoveRow> = []
+    let n = st.moves.len()
+    let take = if n > 8 { 8 } else { n }
+    for k in 0..take {
+        let m = st.moves[n - 1 - k]
+        let act = if m.back { "put back" } else { "took" }
+        rows.push(MoveRow { id: "${m.id}", who: m.who.clone(), words: "$act ${GOOD_NAMES[m.good]}" })
+    }
+    surface.view.render_plan_owned(ro.moves_plan, MovesModel.to_val(MovesModel { rows: move rows }), surface.view.Reader.utc(ro.base_ts))
+}
+
+priv fn parse_holds_map(raw: str) -> Map<str, str> {
+    let out = Map.new<str, str>()
+    for item in raw.split(",") {
+        let t = item.trim()
+        let eq = t.find("=") catch { _ => continue }
+        let ks = {
+            let k: view str = t[0..eq]
+            k.to_owned().trim()
+        }
+        let vs = {
+            let v: view str = t[(eq + 1)..]
+            v.to_owned().trim()
+        }
+        out.insert(ks, vs)
+    }
+    move out
+}
+
+priv fn render_stock_reply(ro: PressureRo, st: PressureMut, who: str, patch_req: bool, holds_hdr: Option<str>, now_ms: u64) -> surface.http.Reply {
+    let rg = make_goods_receipt(st, now_ms)
+    let rp = make_picked_receipt(st, who, now_ms)
+    let rm = make_moves_receipt(st, now_ms)
+    let sg = rg.encode()
+    let sp = rp.encode()
+    let sm = rm.encode()
+    let holds_val = "goods=$sg,picked=$sp,moves=$sm"
+    if !patch_req {
+        let g_html = render_goods_html(ro, st)
+        let p_html = render_picked_html(ro, st, who)
+        let m_html = render_moves_html(ro, st)
+        let body = "<div id=\"stock\" data-live=\"/surface/live?of=%2Fstock\">$g_html$p_html$m_html</div>"
+        let doc = surface.Document {
+            title: "Stock",
+            build_id: ro.build_id.clone(),
+            holds: holds_val.clone(),
+            body_html: move body,
+        }
+        let rep = surface.render_document(doc)
+        rep.headers.push(("surface-holds", holds_val))
+        return move rep
+    }
+    let held = match holds_hdr {
+        .Some(raw) => parse_holds_map(raw)
+        .None => Map.new<str, str>()
+    }
+    let g_ok = match held.lookup("goods") {
+        .Some(tok) => match surface.Receipt.decode(tok) {
+            .Some(rc) => rc.stands(1, st.changes, .None, now_ms)
+            .None => false
+        }
+        .None => false
+    }
+    let p_ok = match held.lookup("picked") {
+        .Some(tok) => match surface.Receipt.decode(tok) {
+            .Some(rc) => rc.stands(surface.topic_hash(who), st.changes, .None, now_ms)
+            .None => false
+        }
+        .None => false
+    }
+    let m_ok = match held.lookup("moves") {
+        .Some(tok) => match surface.Receipt.decode(tok) {
+            .Some(rc) => rc.stands(2, st.changes, .None, now_ms)
+            .None => false
+        }
+        .None => false
+    }
+    let patch = surface.Patch.new(ro.build_id)
+    if !g_ok {
+        patch.region("goods", render_goods_html(ro, st), .None, .None)
+    }
+    if !p_ok {
+        patch.region("picked", render_picked_html(ro, st, who), .None, .None)
+    }
+    if !m_ok {
+        patch.region("moves", render_moves_html(ro, st), .None, .None)
+    }
+    let rep = patch.to_reply(.None, false)
+    rep.headers.push(("surface-holds", holds_val))
+    move rep
+}
+
+layer Pressure.Exchange(
+    ro: std.sync.Shared<PressureRo>,
+    state: std.sync.Shared<std.sync.Mutex<PressureMut>>,
+    mug_left: std.sync.Shared<std.sync.Atomic<u64>>,
+    drain: surface.http.DrainState,
+): http.Exchange needs { surface.brotli.Compressor, http.SseHub } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/healthz/alive", 1)?
+        b.add(.Get, "/healthz/ready", 2)?
+        b.add(.Get, "/", 3)?
+        b.add(.Get, "/sale/{slug}", 4)?
+        b.add(.Get, "/board", 5)?
+        b.add(.Get, "/ledger", 6)?
+        b.add(.Get, "/stock", 7)?
+        b.add(.Post, "/stock/{id}/{act}", 8)?
+        b.add_stream(.Get, "/surface/live", 9)?
+    }
+
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        let ae = surface.req_accept_encoding(req)
+        let host = surface.req_host(req)
+        let method = req.method()
+        let rid = req.route_id()
+        let draining = drain.is_draining()
+        if rid == 1 || rid == 2 {
+            let path = if rid == 1 { "/healthz/alive" } else { "/healthz/ready" }
+            if surface.http.health_reply(path, draining, "0.0.0-blood") is .Some(rep) {
+                return .Reply(surface.http.finalize_response(move rep, "", host, surface.http.ProxyConfig.default(), draining, false, false))
+            }
+        }
+        if rid == 9 {
+            let _ = http.SseHub.subscribe(meta.conn_id, "stock")
+            return .Sse { head: http.ResponseHead.sse() }
+        }
+        if !surface.http.csrf_allowed(method, req.header("sec-fetch-site")) {
+            let rep = surface.http.Reply.text(403, "forbidden")
+            return .Reply(surface.http.finalize_response(move rep, "", host, surface.http.ProxyConfig.default(), false, false, false))
+        }
+        let who = surface.req_cookie(req, "name") ?? "ada"
+        let now_ms = std.perf.now_ns() / 1_000_000
+        let (reply, proxy, broadcast_goods) = std.sync.Shared.with(ro, { r =>
+            let pr = r.proxy.clone()
+            let bcast: Option<str> = .None
+            let rep: surface.http.Reply = match rid {
+                3 => surface.http.Reply.redirect(302, "/board")
+                4 => {
+                    let left = std.sync.Shared.with(mug_left, { a => a.load(.Acquire) })
+                    render_sale_page(r, req.param(0) ?? "mug", left)
+                }
+                5 => render_board_page(r, who)
+                6 => {
+                    let shown = std.num.parse_u64(surface.query_param(req, "shown") ?? "100") ?? 100
+                    render_ledger_page(r, who, shown)
+                }
+                7 => std.sync.Shared.with_mutex(state, { s =>
+                    render_stock_reply(r, s, who, surface.is_patch_request(req), req.header("surface-holds"), now_ms)
+                })
+                8 => {
+                    let idx = std.num.parse_u64(req.param(0) ?? "0") ?? 0
+                    let act = req.param(1) ?? "take"
+                    let (out_rep, bc) = std.sync.Shared.with_mutex(state, { mut s =>
+                        let b: Option<str> = .None
+                        if idx < 12 {
+                            let back = act == "return"
+                            if back {
+                                s.goods[idx] += 1
+                            } else if s.goods[idx] > 0 {
+                                s.goods[idx] -= 1
+                                s.taken.push((who.clone(), idx))
+                            }
+                            if idx == 0 {
+                                let g0 = s.goods[0]
+                                std.sync.Shared.with(mug_left, { a => a.store(g0, .Release) })
+                            }
+                            let mid = s.moves.len() + 1
+                            s.moves.push(MoveRec { id: mid, who: who.clone(), good: idx, back })
+                            let _ = s.changes.announce(["goods", "moves", "picked/$who"])
+                            b = .Some("goods")
+                        }
+                        let rr = if surface.is_patch_request(req) {
+                            render_stock_reply(r, s, who, true, .None, now_ms)
+                        } else {
+                            surface.http.Reply.redirect(303, "/stock")
+                        }
+                        (move rr, b)
+                    })
+                    bcast = bc
+                    move out_rep
+                }
+                _ => surface.http.Reply.text(404, "not found")
+            }
+            (move rep, pr, bcast)
+        })
+        if broadcast_goods is .Some(topic) {
+            let _ = http.SseHub.publish("stock", http.SseFrame { event: "change", id: "", data: topic })
+        }
+        .Reply(surface.http.finalize_response(move reply, ae, host, proxy, draining, true, true))
+    }
+
+    fn on_close(meta: http.RequestMeta, _reason: http.StreamCloseReason) {
+        http.SseHub.unsubscribe_all(meta.conn_id)
+    }
+}
+
+layer Pressure.Runner(
+    ro: std.sync.Shared<PressureRo>,
+    state: std.sync.Shared<std.sync.Mutex<PressureMut>>,
+    mug_left: std.sync.Shared<std.sync.Atomic<u64>>,
+    drain: surface.http.DrainState,
+    bus: surface.http.SseBus,
+): surface.http.WorkerRunner needs { surface.brotli.Compressor, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    fn run_shard(shard_id: u64, move server: http.BoundServer) fails { std.sys.IoError, http.RouteConflict } {
+        provide {
+            surface.http.SseBus.Shard(bus, shard_id),
+            Pressure.Exchange(ro, state, mug_left, drain),
+            http.Ticker.None,
+            http.WorkerLane.None,
+            http.PipeLane.None,
+        } {
+            server.run()?
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, surface.brotli.BrotliEnc, surface.brotli.Live } {
+        let rt = surface.read_runtime_env(4404)
+        if rt.command == "build" {
+            let res = try {
+                let scoped = surface.view.check_and_scope_css("pressure", "pressure.css", PRESSURE_CSS, true)?
+                let _ = surface.view.compile_view("sale", "sale.view.html", SALE_VIEW, scoped.classes, false)?
+                let _ = surface.view.compile_view("board", "board.view.html", BOARD_VIEW, scoped.classes, false)?
+                let _ = surface.view.compile_view("ledger", "ledger.view.html", LEDGER_VIEW, scoped.classes, false)?
+                let _ = surface.view.compile_view("goods", "goods.view.html", GOODS_VIEW, scoped.classes, false)?
+                let _ = surface.view.compile_view("picked", "picked.view.html", PICKED_VIEW, scoped.classes, false)?
+                let _ = surface.view.compile_view("moves", "moves.view.html", MOVES_VIEW, scoped.classes, false)?
+                let _ = surface.write_build_artifacts(rt.build_dir, "pressure", scoped.css, 6)?
+                0u8
+            } catch {
+                surface.view.Fault { text, .. } => { std.sys.Stdio.eprintln("build fault: $text"); 1u8 }
+                std.sys.IoError { .. } => { std.sys.Stdio.eprintln("build io error"); 1u8 }
+                surface.brotli.Error { message } => { std.sys.Stdio.eprintln("brotli: $message"); 1u8 }
+            }
+            return res
+        }
+        let sig_guard = std.sys.Signals.open([.Int, .Term]) catch {
+            _ => { std.sys.Stdio.eprintln("pressure signals init error"); return 1 }
+        }
+        defer {
+            let _ = try std.sys.Signals.close(move sig_guard)
+        }
+        provide { std.tasks.PoolTasks } {
+            let drain = surface.http.DrainState.new(rt.close_ms, rt.drain_ms, "0.0.0-blood")
+            defer surface.http.DrainState.release(move drain)
+            let proxy = surface.http.ProxyConfig { public_hosts: rt.public_hosts }
+            let ro_st = make_pressure_ro("blood-pr", proxy.clone()) catch {
+                surface.view.Fault { text, .. } => { std.sys.Stdio.eprintln("pressure init fault: $text"); return 1 }
+            }
+            let ro = std.sync.Shared.new<PressureRo>(move ro_st)
+            defer std.sync.Shared.release(move ro)
+            let shared_mut = std.sync.Shared.new_mutex<PressureMut>(make_pressure_mut())
+            defer std.sync.Shared.release_mutex(move shared_mut)
+            let mug_left = std.sync.Shared.new_atomic<u64>(40)
+            defer std.sync.Shared.release_atomic(move mug_left)
+            let bus = surface.http.SseBus.new(rt.workers, 64)
+            defer surface.http.SseBus.release(move bus)
+            let sopts = surface.http.ServerOpts {
+                host: rt.host,
+                port: rt.port,
+                close_ms: rt.close_ms,
+                drain_ms: rt.drain_ms,
+                proxy,
+                workers: rt.workers,
+            }
+            provide { Pressure.Runner(ro, shared_mut, mug_left, drain, bus) } {
+                surface.http.serve_k8s_sharded(sopts, drain) catch {
+                    std.sys.IoError { .. } => { std.sys.Stdio.eprintln("pressure serve io error"); return 1 }
+                    _ => { std.sys.Stdio.eprintln("pressure route conflict"); return 1 }
+                }
+                0u8
+            }
+        }
+    }
+}

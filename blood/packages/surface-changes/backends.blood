@@ -1,0 +1,105 @@
+namespace surface.changes
+
+pub const DEFAULT_LOG_CAP: u64 = 10_000
+
+// In-process bounded change log matching crates/surface/src/changes.rs Log
+pub struct MemoryLog {
+    pub order: u64
+    pub head: u64
+    pub floor: u64
+    pub cap: u64
+    pub entries: Vec<(str, u64)>
+}
+
+pub fn MemoryLog.new(order: u64, cap: u64) -> MemoryLog {
+    let limit = if cap == 0 { DEFAULT_LOG_CAP } else { cap }
+    MemoryLog {
+        order,
+        head: 0,
+        floor: 0,
+        cap: limit,
+        entries: Vec.with_capacity<(str, u64)>(limit),
+    }
+}
+
+pub fn MemoryLog.publish(mut log: MemoryLog, topics: Vec<str>) -> u64 {
+    if topics.is_empty() { return log.head }
+    log.head += 1
+    let seq = log.head
+    for t in topics {
+        if log.entries.len() >= log.cap {
+            if (try log.entries.remove(0)).ok() is .Some(dropped) {
+                if dropped.1 > log.floor {
+                    log.floor = dropped.1
+                }
+            }
+        }
+        log.entries.push((t.clone(), seq))
+    }
+    seq
+}
+
+pub fn MemoryLog.after(log: MemoryLog, order: u64, at: u64) -> surface.ChangeBatch {
+    if order != log.order {
+        return surface.ChangeBatch {
+            order: log.order,
+            upto: log.head,
+            head: log.head,
+            from: log.head,
+            topics: [],
+        }
+    }
+    let out: Vec<(str, u64)> = []
+    if at >= log.floor {
+        for e in log.entries {
+            if e.1 > at {
+                out.push((e.0.clone(), e.1))
+            }
+        }
+    }
+    surface.ChangeBatch {
+        order: log.order,
+        upto: log.head,
+        head: log.head,
+        from: log.floor,
+        topics: move out,
+    }
+}
+
+// Postgres UNLOGGED schema & SQL queries matching crates/surface-changes/src/schema.sql
+pub const POSTGRES_SCHEMA: str = """
+create unlogged table if not exists surface_epoch (
+  singleton boolean primary key default true check (singleton),
+  epoch bigint not null default (floor(extract(epoch from clock_timestamp()) * 1000000)::bigint),
+  floor_xid xid8 not null default pg_current_xact_id()
+);
+create unlogged table if not exists surface_changes (
+  xid xid8 not null default pg_current_xact_id(),
+  topic text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists surface_changes_xid on surface_changes (xid);
+create or replace function surface_changed(variadic topics text[]) returns void language plpgsql as $$
+begin
+  insert into surface_epoch default values on conflict do nothing;
+  insert into surface_changes (topic) select distinct unnest(topics);
+  perform pg_notify('surface_changes', '');
+end;
+$$;
+"""
+
+pub const POSTGRES_NEXT_SQL: str = "with now as materialized (select pg_current_snapshot() s), recent as (select distinct on (c.topic) c.topic, c.xid::text as xid from now cross join surface_epoch e join surface_changes c on e.epoch = $1 and c.xid >= $2::text::xid8 and c.xid < pg_snapshot_xmin(s) order by c.topic, c.xid desc), pending as (select exists (select from now, surface_changes w where w.xid >= pg_snapshot_xmin(s)) as held) select e.epoch, pg_snapshot_xmin(s)::text, pg_snapshot_xmax(s)::text, e.floor_xid::text, r.xid, r.topic, p.held from now cross join surface_epoch e cross join pending p left join recent r on true"
+
+// Valkey Streams configuration & key derivation matching crates/surface-changes/src/valkey.rs
+@derive(Eq, Show)
+pub struct ValkeyConfig {
+    pub host: str = "127.0.0.1"
+    pub port: u16 = 6379
+    pub prefix: str = "surface"
+    pub max_entries: u64 = 50_000
+}
+
+pub fn ValkeyConfig.stream_key(cfg: ValkeyConfig) -> str { "{${cfg.prefix}}:changes" }
+pub fn ValkeyConfig.epoch_key(cfg: ValkeyConfig) -> str { "{${cfg.prefix}}:epoch" }
+pub fn ValkeyConfig.seq_key(cfg: ValkeyConfig) -> str { "{${cfg.prefix}}:seq" }
+pub fn ValkeyConfig.floor_key(cfg: ValkeyConfig) -> str { "{${cfg.prefix}}:floor" }

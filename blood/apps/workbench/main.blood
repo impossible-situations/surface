@@ -1,0 +1,744 @@
+namespace workbench
+
+@derive(surface.view.Model)
+pub struct ServiceRow {
+    pub id: str
+    pub name: str
+    pub team: str
+    pub stage: str
+    pub about: str
+}
+
+@derive(surface.view.Model)
+pub struct ServicesPage {
+    pub query: str
+    pub count: u64
+    pub services: Vec<ServiceRow>
+}
+
+@derive(surface.view.Model)
+pub struct FindingRow {
+    pub id: str
+    pub title: str
+    pub severity: str
+    pub owner: str
+}
+
+@derive(surface.view.Model)
+pub struct FindingsPage {
+    pub count: u64
+    pub findings: Vec<FindingRow>
+}
+
+@derive(surface.view.Model)
+pub struct ClientPage {
+    pub name: str
+    pub redirect: str
+    pub error: str
+    pub saved: bool
+}
+
+@derive(surface.view.Model)
+pub struct ShipPage {
+    pub release: str
+    pub zone: str
+    pub at: str
+    pub status: str
+    pub error: str
+}
+
+@derive(surface.view.Model)
+pub struct WaveRow {
+    pub name: str
+    pub about: str
+    pub state: str
+}
+
+@derive(surface.view.Model)
+pub struct RolloutPage {
+    pub tick: u64
+    pub wave: u64
+    pub waves: Vec<WaveRow>
+}
+
+@derive(surface.view.Model)
+pub struct ThemePreviewPage {
+    pub theme_id: str
+    pub rendered: str
+    pub error: str
+}
+
+priv const SERVICES_VIEW: str = """
+<div class="shell">
+  <nav class="rail" aria-label="Workbench">
+    <a href="/services">Services</a>
+    <a href="/findings">Findings</a>
+    <a href="/parts">Parts</a>
+    <a href="/client">App access</a>
+    <a href="/ship">New ship</a>
+    <a href="/rollout">Rollout</a>
+    <a href="/theme">Theme</a>
+  </nav>
+  <main id="main" class="page">
+    <header class="head">
+      <h1>Services</h1>
+      <p class="meta">{count} tracked services</p>
+    </header>
+    <form method="get" action="/services" class="search">
+      <input name="q" value="{query}" placeholder="Filter services">
+      <button type="submit">Filter</button>
+    </form>
+    <ul class="list">
+      <li each="s in services" id="svc-{s.id}" data-key="{s.id}" class="card">
+        <div class="row">
+          <strong>{s.name}</strong>
+          <span class="badge">{s.stage}</span>
+        </div>
+        <p class="meta">{s.team} — {s.about}</p>
+      </li>
+    </ul>
+  </main>
+</div>
+"""
+
+priv const FINDINGS_VIEW: str = """
+<div class="shell">
+  <nav class="rail" aria-label="Workbench">
+    <a href="/services">Services</a>
+    <a href="/findings">Findings</a>
+    <a href="/parts">Parts</a>
+    <a href="/client">App access</a>
+    <a href="/ship">New ship</a>
+    <a href="/rollout">Rollout</a>
+    <a href="/theme">Theme</a>
+  </nav>
+  <main id="main" class="page">
+    <header class="head">
+      <h1>Findings</h1>
+      <p class="meta">{count} open checks</p>
+    </header>
+    <ul class="list">
+      <li each="f in findings" id="find-{f.id}" data-key="{f.id}" class="card">
+        <div class="row">
+          <strong>{f.title}</strong>
+          <span class="badge">{f.severity}</span>
+        </div>
+        <p class="meta">Owner: {f.owner}</p>
+      </li>
+    </ul>
+  </main>
+</div>
+"""
+
+priv const PARTS_VIEW: str = """
+<div class="shell">
+  <nav class="rail" aria-label="Workbench">
+    <a href="/services">Services</a>
+    <a href="/findings">Findings</a>
+    <a href="/parts">Parts</a>
+    <a href="/client">App access</a>
+    <a href="/ship">New ship</a>
+    <a href="/rollout">Rollout</a>
+    <a href="/theme">Theme</a>
+  </nav>
+  <main id="main" class="page">
+    <header class="head">
+      <h1>Kit parts</h1>
+      <p class="meta">Server-rendered controls checked at build time</p>
+    </header>
+    <section class="grid">
+      <article class="card"><h2>Badges</h2><p><span class="badge">Live</span> <span class="badge">Canary</span> <span class="badge">Test</span></p></article>
+      <article class="card"><h2>Disclosure</h2><details><summary>Release checklist</summary><p>Verify readiness probe, headers, and CSP before rollout.</p></details></article>
+      <article class="card"><h2>Status</h2><p class="meta">Zero client framework bundle required.</p></article>
+    </section>
+  </main>
+</div>
+"""
+
+priv const CLIENT_VIEW: str = """
+<div class="shell">
+  <nav class="rail" aria-label="Workbench">
+    <a href="/services">Services</a>
+    <a href="/findings">Findings</a>
+    <a href="/parts">Parts</a>
+    <a href="/client">App access</a>
+    <a href="/ship">New ship</a>
+    <a href="/rollout">Rollout</a>
+    <a href="/theme">Theme</a>
+  </nav>
+  <main id="main" class="page">
+    <header class="head">
+      <h1>App access</h1>
+      <p class="meta">Configure OAuth client credentials</p>
+    </header>
+    <p if="error" class="alert">{error}</p>
+    <p if="saved" class="ok">Saved client configuration.</p>
+    <form method="post" action="/client" class="stack">
+      <label for="c-name">Client name</label>
+      <input id="c-name" name="name" value="{name}">
+      <label for="c-redir">Redirect URI</label>
+      <input id="c-redir" name="redirect" value="{redirect}">
+      <button type="submit">Save client</button>
+    </form>
+  </main>
+</div>
+"""
+
+priv const SHIP_VIEW: str = """
+<div class="shell">
+  <nav class="rail" aria-label="Workbench">
+    <a href="/services">Services</a>
+    <a href="/findings">Findings</a>
+    <a href="/parts">Parts</a>
+    <a href="/client">App access</a>
+    <a href="/ship">New ship</a>
+    <a href="/rollout">Rollout</a>
+    <a href="/theme">Theme</a>
+  </nav>
+  <main id="main" class="page">
+    <header class="head">
+      <h1>New ship</h1>
+      <p class="meta">{status}</p>
+    </header>
+    <p if="error" class="alert">{error}</p>
+    <form method="post" action="/ship" class="stack">
+      <label for="s-rel">Release tag</label>
+      <input id="s-rel" name="release" value="{release}">
+      <label for="s-zone">Time zone</label>
+      <input id="s-zone" name="zone" value="{zone}">
+      <label for="s-at">Scheduled time (YYYY-MM-DDTHH:MM)</label>
+      <input id="s-at" name="at" value="{at}">
+      <button type="submit">Schedule ship</button>
+    </form>
+  </main>
+</div>
+"""
+
+priv const ROLLOUT_VIEW: str = """
+<div class="shell">
+  <nav class="rail" aria-label="Workbench">
+    <a href="/services">Services</a>
+    <a href="/findings">Findings</a>
+    <a href="/parts">Parts</a>
+    <a href="/client">App access</a>
+    <a href="/ship">New ship</a>
+    <a href="/rollout">Rollout</a>
+    <a href="/theme">Theme</a>
+  </nav>
+  <main id="main" class="page" data-live="/surface/live?of=%2Frollout">
+    <header class="head">
+      <h1>Rollout</h1>
+      <p class="meta">Wave {wave} of 3 · Tick {tick}</p>
+    </header>
+    <ul class="list">
+      <li each="w in waves" data-key="{w.name}" class="card">
+        <div class="row">
+          <strong>{w.name}</strong>
+          <span class="badge">{w.state}</span>
+        </div>
+        <p class="meta">{w.about}</p>
+      </li>
+    </ul>
+    <form method="post" action="/rollout/tick">
+      <button type="submit">Advance rollout</button>
+    </form>
+  </main>
+</div>
+"""
+
+priv const THEME_VIEW: str = """
+<div class="shell">
+  <nav class="rail" aria-label="Workbench">
+    <a href="/services">Services</a>
+    <a href="/findings">Findings</a>
+    <a href="/parts">Parts</a>
+    <a href="/client">App access</a>
+    <a href="/ship">New ship</a>
+    <a href="/rollout">Rollout</a>
+    <a href="/theme">Theme</a>
+  </nav>
+  <main id="main" class="page">
+    <header class="head">
+      <h1>Theme sandbox</h1>
+      <p class="meta">Compiled theme id: {theme_id}</p>
+    </header>
+    <p if="error" class="alert">{error}</p>
+    <section class="card">
+      <h2>Compiled output</h2>
+      <p>{rendered}</p>
+    </section>
+  </main>
+</div>
+"""
+
+priv const WORKBENCH_CSS: str = """
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, sans-serif; line-height: 1.5; color: #16181d; background: #fafaf9; }
+.shell { display: grid; grid-template-columns: 14rem minmax(0, 1fr); min-height: 100vh; }
+.rail { display: flex; flex-direction: column; gap: 0.5rem; padding: 1rem; border-right: 1px solid #e4e4e7; background: #fff; }
+.rail a { color: #16181d; text-decoration: none; padding: 0.4rem 0.6rem; border-radius: 0.35rem; }
+.page { padding: 1.5rem; max-width: 60rem; width: 100%; min-width: 0; }
+.head { margin-bottom: 1rem; }
+.meta { color: #52525b; font-size: 0.9rem; }
+.list { list-style: none; padding: 0; margin: 1rem 0; display: grid; gap: 0.75rem; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.75rem; }
+.card { border: 1px solid #e4e4e7; background: #fff; border-radius: 0.5rem; padding: 0.9rem; }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.badge { font-size: 0.8rem; padding: 0.15rem 0.5rem; border-radius: 999px; background: #e4e4e7; }
+.search { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.stack { display: grid; gap: 0.6rem; max-width: 28rem; }
+.alert { padding: 0.7rem; background: #fee2e2; color: #991b1b; border-radius: 0.4rem; }
+.ok { padding: 0.7rem; background: #dcfce7; color: #166534; border-radius: 0.4rem; }
+input, button { font: inherit; padding: 0.45rem 0.7rem; border: 1px solid #d4d4d8; border-radius: 0.35rem; max-width: 100%; }
+@media (max-width: 720px) {
+  .shell { grid-template-columns: minmax(0, 1fr); }
+  .rail { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid #e4e4e7; }
+}
+"""
+
+priv struct WorkbenchRo {
+    build_id: str
+    css: str
+    services_plan: surface.view.Plan
+    findings_plan: surface.view.Plan
+    parts_plan: surface.view.Plan
+    client_plan: surface.view.Plan
+    ship_plan: surface.view.Plan
+    rollout_plan: surface.view.Plan
+    theme_plan: surface.view.Plan
+    services: Vec<ServiceRow>
+    findings: Vec<FindingRow>
+    proxy: surface.http.ProxyConfig
+}
+
+priv struct WorkbenchMut {
+    client_name: str
+    client_redirect: str
+    ship_release: str
+    ship_zone: str
+    ship_at: str
+    ship_status: str
+    tick: u64
+}
+
+priv fn default_services() -> Vec<ServiceRow> {
+    [
+        ServiceRow { id: "identity", name: "Identity", team: "Platform", stage: "Live", about: "Issues signed session tokens and verifies keys" },
+        ServiceRow { id: "gateway", name: "Edge gateway", team: "Traffic", stage: "Canary", about: "Routes requests and checks rate budgets" },
+        ServiceRow { id: "ledger", name: "Billing ledger", team: "Commerce", stage: "Test", about: "Records invoices and settlement lines" },
+        ServiceRow { id: "mailer", name: "Transactional mail", team: "Delivery", stage: "Live", about: "Renders inline-CSS letters and queues delivery" },
+    ]
+}
+
+priv fn default_findings() -> Vec<FindingRow> {
+    [
+        FindingRow { id: "f1", title: "Rotate staging signing key before Q3", severity: "Medium", owner: "Platform" },
+        FindingRow { id: "f2", title: "Tighten multipart limit on legacy import route", severity: "High", owner: "Traffic" },
+        FindingRow { id: "f3", title: "Verify readiness drain window in eu-west cluster", severity: "Low", owner: "Commerce" },
+    ]
+}
+
+priv fn make_workbench_ro(
+    build_id: str,
+    proxy: surface.http.ProxyConfig,
+) -> WorkbenchRo fails { surface.view.Fault } {
+    let scoped = surface.view.check_and_scope_css("workbench", "workbench.css", WORKBENCH_CSS, false)?
+    let services_plan = surface.view.compile_view("services", "services.view.html", SERVICES_VIEW, scoped.classes, false)?
+    let findings_plan = surface.view.compile_view("findings", "findings.view.html", FINDINGS_VIEW, scoped.classes, false)?
+    let parts_plan = surface.view.compile_view("parts", "parts.view.html", PARTS_VIEW, scoped.classes, false)?
+    let client_plan = surface.view.compile_view("client", "client.view.html", CLIENT_VIEW, scoped.classes, false)?
+    let ship_plan = surface.view.compile_view("ship", "ship.view.html", SHIP_VIEW, scoped.classes, false)?
+    let rollout_plan = surface.view.compile_view("rollout", "rollout.view.html", ROLLOUT_VIEW, scoped.classes, false)?
+    let theme_plan = surface.view.compile_view("theme", "theme.view.html", THEME_VIEW, scoped.classes, false)?
+    WorkbenchRo {
+        build_id: build_id.clone(),
+        css: scoped.css,
+        services_plan: move services_plan,
+        findings_plan: move findings_plan,
+        parts_plan: move parts_plan,
+        client_plan: move client_plan,
+        ship_plan: move ship_plan,
+        rollout_plan: move rollout_plan,
+        theme_plan: move theme_plan,
+        services: default_services(),
+        findings: default_findings(),
+        proxy: proxy.clone(),
+    }
+}
+
+priv fn make_workbench_mut() -> WorkbenchMut {
+    WorkbenchMut {
+        client_name: "desk-portal",
+        client_redirect: "https://desk.example/callback",
+        ship_release: "2026.52.1",
+        ship_zone: "UTC",
+        ship_at: "2026-12-28T09:00",
+        ship_status: "Ready to schedule",
+        tick: 1,
+    }
+}
+
+priv fn ascii_lower(s: str) -> str {
+    let b: [u8] = s
+    let out = std.bytes.Bytes.with_capacity(b.len())
+    for c in b {
+        if c >= 'A' && c <= 'Z' { out.push_byte(c + 32) } else { out.push_byte(c) }
+    }
+    out.to_str() ?? s.clone()
+}
+
+priv fn render_rollout_page(ro: WorkbenchRo, t: u64) -> str {
+    let w1 = if t / 2 > 0 { "Done" } else { "Now" }
+    let w2 = if t / 2 > 1 { "Done" } else if t / 2 == 1 { "Now" } else { "Next" }
+    let w3 = if t / 2 >= 2 { "Now" } else { "Next" }
+    let wave = if t / 2 + 1 > 3 { 3 } else { t / 2 + 1 }
+    let model = RolloutPage {
+        tick: t,
+        wave,
+        waves: [
+            WaveRow { name: "Test", about: "Internal traffic", state: w1 },
+            WaveRow { name: "Canary", about: "Single region slice", state: w2 },
+            WaveRow { name: "Live", about: "All regions", state: w3 },
+        ],
+    }
+    surface.view.render_plan_owned(ro.rollout_plan, model.to_val(), surface.view.Reader.utc(1_700_000_000))
+}
+
+layer Workbench.Exchange(
+    ro: std.sync.Shared<WorkbenchRo>,
+    state: std.sync.Shared<std.sync.Mutex<WorkbenchMut>>,
+    drain: surface.http.DrainState,
+): http.Exchange needs { surface.brotli.Compressor, http.SseHub } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/healthz/alive", 1)?
+        b.add(.Get, "/healthz/ready", 2)?
+        b.add(.Get, "/", 3)?
+        b.add(.Get, "/services", 4)?
+        b.add(.Get, "/findings", 5)?
+        b.add(.Get, "/parts", 6)?
+        b.add(.Get, "/client", 7)?
+        b.add(.Post, "/client", 8)?
+        b.add(.Get, "/ship", 9)?
+        b.add(.Post, "/ship", 10)?
+        b.add(.Get, "/rollout", 11)?
+        b.add(.Post, "/rollout/tick", 12)?
+        b.add(.Get, "/theme", 13)?
+        b.add(.Post, "/theme", 14)?
+        b.add_stream(.Get, "/surface/live", 15)?
+        b.add(.Get, "/assets/app.css", 16)?
+        b.add(.Get, "/favicon.ico", 17)?
+    }
+
+    fn handle(meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        let ae = surface.req_accept_encoding(req)
+        let host = surface.req_host(req)
+        let method = req.method()
+        let rid = req.route_id()
+        if rid == 17 {
+            return .Reply(http.Response.bytes(204, []))
+        }
+        let draining = drain.is_draining()
+        if rid == 1 || rid == 2 {
+            let path = if rid == 1 { "/healthz/alive" } else { "/healthz/ready" }
+            if surface.http.health_reply(path, draining, "0.0.0-blood") is .Some(rep) {
+                return .Reply(surface.http.finalize_response(move rep, "", host, surface.http.ProxyConfig.default(), draining, false, false))
+            }
+        }
+        if rid == 15 {
+            let _ = http.SseHub.subscribe(meta.conn_id, "workbench:rollout")
+            return .Sse { head: http.ResponseHead.sse() }
+        }
+        if !surface.http.csrf_allowed(method, req.header("sec-fetch-site")) {
+            let rep = surface.http.Reply.text(403, "forbidden")
+            return .Reply(surface.http.finalize_response(move rep, "", host, surface.http.ProxyConfig.default(), false, false, false))
+        }
+        let publish_tick = false
+        let (reply, proxy) = std.sync.Shared.with(ro, { r =>
+            let pr = r.proxy.clone()
+            let reader = surface.view.Reader.utc(1_700_000_000)
+            let rep: surface.http.Reply = match rid {
+                16 => {
+                    let css_rep = surface.http.Reply.bytes(200, "text/css; charset=utf-8", std.bytes.of_str(r.css))
+                    css_rep.headers.push(("cache-control", "public, max-age=31536000, immutable"))
+                    move css_rep
+                }
+                3 | 4 => {
+                    let q = surface.query_param(req, "q") ?? ""
+                    let ql = ascii_lower(q.trim())
+                    let filtered: Vec<ServiceRow> = []
+                    for svc in r.services {
+                        if ql.is_empty() || ascii_lower(svc.name).contains(ql) || ascii_lower(svc.team).contains(ql) || ascii_lower(svc.about).contains(ql) {
+                            filtered.push(svc.clone())
+                        }
+                    }
+                    let model = ServicesPage { query: q, count: filtered.len(), services: move filtered }
+                    let body = surface.view.render_plan_owned(r.services_plan, model.to_val(), reader)
+                    surface.render_document(surface.Document {
+                        title: "Services — Workbench",
+                        build_id: r.build_id.clone(),
+                        css_href: "/assets/app.css",
+                        body_html: move body,
+                    })
+                }
+                5 => {
+                    let model = FindingsPage { count: r.findings.len(), findings: r.findings.clone() }
+                    let body = surface.view.render_plan_owned(r.findings_plan, model.to_val(), reader)
+                    surface.render_document(surface.Document {
+                        title: "Findings — Workbench",
+                        build_id: r.build_id.clone(),
+                        css_href: "/assets/app.css",
+                        body_html: move body,
+                    })
+                }
+                6 => {
+                    let body = surface.view.render_plan_owned(r.parts_plan, surface.view.Val.Map([]), reader)
+                    surface.render_document(surface.Document {
+                        title: "Parts — Workbench",
+                        build_id: r.build_id.clone(),
+                        css_href: "/assets/app.css",
+                        body_html: move body,
+                    })
+                }
+                7 => {
+                    let (cn, cr) = std.sync.Shared.with_mutex(state, { s => (s.client_name.clone(), s.client_redirect.clone()) })
+                    let model = ClientPage { name: cn, redirect: cr, error: "", saved: false }
+                    let body = surface.view.render_plan_owned(r.client_plan, model.to_val(), reader)
+                    surface.render_document(surface.Document {
+                        title: "App access — Workbench",
+                        build_id: r.build_id.clone(),
+                        css_href: "/assets/app.css",
+                        body_html: move body,
+                    })
+                }
+                8 => {
+                    let pairs = surface.view.decode_form_pairs(std.text.from_utf8_lossy(req.body_bytes()))
+                    let req_name = surface.view.form_get(pairs, "name")
+                    let req_redir = surface.view.form_get(pairs, "redirect")
+                    let (model, bad) = std.sync.Shared.with_mutex(state, { mut s =>
+                        let name = req_name ?? s.client_name.clone()
+                        let redirect = req_redir ?? s.client_redirect.clone()
+                        if name == "taken" {
+                            (ClientPage { name, redirect, error: "That name is already used by another app.", saved: false }, true)
+                        } else {
+                            s.client_name = name.clone()
+                            s.client_redirect = redirect.clone()
+                            (ClientPage { name, redirect, error: "", saved: true }, false)
+                        }
+                    })
+                    let body = surface.view.render_plan_owned(r.client_plan, model.to_val(), reader)
+                    let out = surface.render_document(surface.Document {
+                        title: "App access — Workbench",
+                        build_id: r.build_id.clone(),
+                        css_href: "/assets/app.css",
+                        body_html: move body,
+                    })
+                    if bad { out.status = 422 }
+                    move out
+                }
+                9 => {
+                    let model = std.sync.Shared.with_mutex(state, { s =>
+                        ShipPage { release: s.ship_release.clone(), zone: s.ship_zone.clone(), at: s.ship_at.clone(), status: s.ship_status.clone(), error: "" }
+                    })
+                    let body = surface.view.render_plan_owned(r.ship_plan, model.to_val(), reader)
+                    surface.render_document(surface.Document {
+                        title: "New ship — Workbench",
+                        build_id: r.build_id.clone(),
+                        css_href: "/assets/app.css",
+                        body_html: move body,
+                    })
+                }
+                10 => {
+                    let pairs = surface.view.decode_form_pairs(std.text.from_utf8_lossy(req.body_bytes()))
+                    let req_rel = surface.view.form_get(pairs, "release")
+                    let zone = surface.view.form_get(pairs, "zone") ?? "UTC"
+                    let at = surface.view.form_get(pairs, "at") ?? ""
+                    let (model, bad) = std.sync.Shared.with_mutex(state, { mut s =>
+                        let rel = req_rel ?? s.ship_release.clone()
+                        if at.is_empty() || !at.contains("T") {
+                            (ShipPage { release: rel, zone, at, status: s.ship_status.clone(), error: "Enter a valid date and time." }, true)
+                        } else {
+                            s.ship_release = rel.clone()
+                            s.ship_zone = zone.clone()
+                            s.ship_at = at.clone()
+                            s.ship_status = "Scheduled $rel at $at ($zone)"
+                            (ShipPage { release: rel, zone, at, status: s.ship_status.clone(), error: "" }, false)
+                        }
+                    })
+                    let body = surface.view.render_plan_owned(r.ship_plan, model.to_val(), reader)
+                    let out = surface.render_document(surface.Document {
+                        title: "New ship — Workbench",
+                        build_id: r.build_id.clone(),
+                        css_href: "/assets/app.css",
+                        body_html: move body,
+                    })
+                    if bad { out.status = 422 }
+                    move out
+                }
+                11 => {
+                    let t = std.sync.Shared.with_mutex(state, { s => s.tick })
+                    let body = render_rollout_page(r, t)
+                    surface.render_document(surface.Document {
+                        title: "Rollout — Workbench",
+                        build_id: r.build_id.clone(),
+                        css_href: "/assets/app.css",
+                        body_html: move body,
+                    })
+                }
+                12 => {
+                    let t = std.sync.Shared.with_mutex(state, { mut s =>
+                        s.tick += 1
+                        s.tick
+                    })
+                    publish_tick = true
+                    let body = render_rollout_page(r, t)
+                    if surface.is_patch_request(req) {
+                        let p = surface.Patch.new(r.build_id)
+                        p.region("main", body, .None, .None)
+                        p.to_reply(.None, false)
+                    } else {
+                        surface.render_document(surface.Document {
+                            title: "Rollout — Workbench",
+                            build_id: r.build_id.clone(),
+                            css_href: "/assets/app.css",
+                            body_html: move body,
+                        })
+                    }
+                }
+                13 | 14 => {
+                    let files: Vec<(str, str)> = if rid == 14 {
+                        let pairs = surface.view.decode_form_pairs(std.text.from_utf8_lossy(req.body_bytes()))
+                        let extra_name = surface.view.form_get(pairs, "file") ?? "theme.css"
+                        let extra_body = surface.view.form_get(pairs, "body") ?? ".box { padding: 1rem; }"
+                        [
+                            ("theme.json", "{\"language\": 1}"),
+                            (extra_name, extra_body),
+                            ("product.view.html", "<article class=\"box\"><h3>{title}</h3></article>"),
+                        ]
+                    } else {
+                        [
+                            ("theme.json", "{\"language\": 1}"),
+                            ("product.css", ".box { padding: 0.5rem; }"),
+                            ("product.view.html", "<article class=\"box\"><h3>{title}</h3></article>"),
+                        ]
+                    }
+                    let res = try {
+                        let compiled = surface.compile_theme(files, "product")?
+                        let m = surface.view.Val.Map([surface.view.FieldVal { name: "title", value: surface.view.Val.Str("Harbour Salt Jar") }])
+                        let out = surface.view.render_plan_owned(compiled.plan, move m, reader)
+                        let model = ThemePreviewPage { theme_id: compiled.id, rendered: out, error: "" }
+                        let body = surface.view.render_plan_owned(r.theme_plan, model.to_val(), reader)
+                        surface.render_document(surface.Document {
+                            title: "Theme — Workbench",
+                            build_id: r.build_id.clone(),
+                            css_href: "/assets/app.css",
+                            body_html: move body,
+                        })
+                    } catch {
+                        surface.view.Fault { text, .. } => {
+                            let model = ThemePreviewPage { theme_id: "rejected", rendered: "", error: text }
+                            let body = surface.view.render_plan_owned(r.theme_plan, model.to_val(), reader)
+                            let err_rep = surface.render_document(surface.Document {
+                                title: "Theme — Workbench",
+                                build_id: r.build_id.clone(),
+                                css_href: "/assets/app.css",
+                                body_html: move body,
+                            })
+                            err_rep.status = 422
+                            move err_rep
+                        }
+                    }
+                    move res
+                }
+                _ => surface.http.Reply.text(404, "not found")
+            }
+            (move rep, pr)
+        })
+        if publish_tick {
+            let _ = http.SseHub.publish("workbench:rollout", http.SseFrame { event: "tick", id: "", data: "advanced" })
+        }
+        .Reply(surface.http.finalize_response(move reply, ae, host, proxy, draining, true, true))
+    }
+
+    fn on_close(meta: http.RequestMeta, _reason: http.StreamCloseReason) {
+        http.SseHub.unsubscribe_all(meta.conn_id)
+    }
+}
+
+layer Workbench.Runner(
+    ro: std.sync.Shared<WorkbenchRo>,
+    state: std.sync.Shared<std.sync.Mutex<WorkbenchMut>>,
+    drain: surface.http.DrainState,
+    bus: surface.http.SseBus,
+): surface.http.WorkerRunner needs { surface.brotli.Compressor, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    fn run_shard(shard_id: u64, move server: http.BoundServer) fails { std.sys.IoError, http.RouteConflict } {
+        provide {
+            surface.http.SseBus.Shard(bus, shard_id),
+            Workbench.Exchange(ro, state, drain),
+            http.Ticker.None,
+            http.WorkerLane.None,
+            http.PipeLane.None,
+        } {
+            server.run()?
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, surface.brotli.BrotliEnc, surface.brotli.Live } {
+        let rt = surface.read_runtime_env(4405)
+        if rt.command == "build" {
+            let res = try {
+                let scoped = surface.view.check_and_scope_css("workbench", "workbench.css", WORKBENCH_CSS, false)?
+                let _ = surface.view.compile_view("services", "services.view.html", SERVICES_VIEW, scoped.classes, false)?
+                let _ = surface.view.compile_view("findings", "findings.view.html", FINDINGS_VIEW, scoped.classes, false)?
+                let _ = surface.view.compile_view("parts", "parts.view.html", PARTS_VIEW, scoped.classes, false)?
+                let _ = surface.view.compile_view("client", "client.view.html", CLIENT_VIEW, scoped.classes, false)?
+                let _ = surface.view.compile_view("ship", "ship.view.html", SHIP_VIEW, scoped.classes, false)?
+                let _ = surface.view.compile_view("rollout", "rollout.view.html", ROLLOUT_VIEW, scoped.classes, false)?
+                let _ = surface.view.compile_view("theme", "theme.view.html", THEME_VIEW, scoped.classes, false)?
+                let _ = surface.write_build_artifacts(rt.build_dir, "workbench", scoped.css, 7)?
+                0u8
+            } catch {
+                surface.view.Fault { text, .. } => { std.sys.Stdio.eprintln("build fault: $text"); 1u8 }
+                std.sys.IoError { .. } => { std.sys.Stdio.eprintln("build io error"); 1u8 }
+                surface.brotli.Error { message } => { std.sys.Stdio.eprintln("brotli: $message"); 1u8 }
+            }
+            return res
+        }
+        let sig_guard = std.sys.Signals.open([.Int, .Term]) catch {
+            _ => { std.sys.Stdio.eprintln("workbench signals init error"); return 1 }
+        }
+        defer {
+            let _ = try std.sys.Signals.close(move sig_guard)
+        }
+        provide { std.tasks.PoolTasks } {
+            let drain = surface.http.DrainState.new(rt.close_ms, rt.drain_ms, "0.0.0-blood")
+            defer surface.http.DrainState.release(move drain)
+            let proxy = surface.http.ProxyConfig { public_hosts: rt.public_hosts }
+            let ro_st = make_workbench_ro("blood-wb", proxy.clone()) catch {
+                surface.view.Fault { text, .. } => { std.sys.Stdio.eprintln("workbench init fault: $text"); return 1 }
+            }
+            let ro = std.sync.Shared.new<WorkbenchRo>(move ro_st)
+            defer std.sync.Shared.release(move ro)
+            let shared_mut = std.sync.Shared.new_mutex<WorkbenchMut>(make_workbench_mut())
+            defer std.sync.Shared.release_mutex(move shared_mut)
+            let bus = surface.http.SseBus.new(rt.workers, 64)
+            defer surface.http.SseBus.release(move bus)
+            let sopts = surface.http.ServerOpts {
+                host: rt.host,
+                port: rt.port,
+                close_ms: rt.close_ms,
+                drain_ms: rt.drain_ms,
+                proxy,
+                workers: rt.workers,
+            }
+            provide { Workbench.Runner(ro, shared_mut, drain, bus) } {
+                surface.http.serve_k8s_sharded(sopts, drain) catch {
+                    std.sys.IoError { .. } => { std.sys.Stdio.eprintln("workbench serve io error"); return 1 }
+                    _ => { std.sys.Stdio.eprintln("workbench route conflict"); return 1 }
+                }
+                0u8
+            }
+        }
+    }
+}

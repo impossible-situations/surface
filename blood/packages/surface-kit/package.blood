@@ -1,0 +1,5 @@
+Package {
+    name: "surface.kit"
+    src: "."
+    caps: []
+}

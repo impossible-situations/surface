@@ -1,0 +1,125 @@
+namespace surface.http
+
+@derive(Eq, Show)
+pub struct H2cRequest {
+    pub method: str
+    pub path: str
+    pub authority: str
+    pub scheme: str
+    pub headers: Vec<(str, str)>
+    pub body: Vec<u8>
+}
+
+pub fn H2cRequest.header(req: H2cRequest, name: str) -> Option<str> {
+    for kv in req.headers {
+        if kv.0.eq_ignore_ascii_case(name) {
+            return .Some(kv.1.clone())
+        }
+    }
+    .None
+}
+
+priv fn decode_h2_request(msg: http.H2Message) -> H2cRequest {
+    let method = "GET"
+    let path = "/"
+    let authority = ""
+    let scheme = "http"
+    let hdrs: Vec<(str, str)> = []
+    for f in msg.headers {
+        let k = std.text.from_utf8_lossy(f.name.view_of())
+        let v = std.text.from_utf8_lossy(f.value.view_of())
+        if k == ":method" {
+            method = v
+        } else if k == ":path" {
+            path = v
+        } else if k == ":authority" {
+            authority = v
+        } else if k == ":scheme" {
+            scheme = v
+        } else {
+            hdrs.push((k, v))
+        }
+    }
+    H2cRequest {
+        method,
+        path,
+        authority,
+        scheme,
+        headers: move hdrs,
+        body: msg.body.clone(),
+    }
+}
+
+pub fn reply_to_h2_message(
+    move reply: Reply,
+    accept_encoding: str,
+    host_hdr: str,
+    proxy: ProxyConfig,
+    allow_br: bool,
+    allow_zstd: bool,
+) -> http.H2Message needs { surface.brotli.Compressor } {
+    let strict = !proxy.dev_mode && is_public_host(proxy, host_hdr)
+    let hdrs = reply.headers
+    apply_security_headers(mut hdrs, strict, reply.allow_embedding, reply.custom_csp)
+    let body_out: Vec<u8> = if reply.precompressed {
+        move reply.body
+    } else {
+        let (compressed, enc) = compress_body(reply.body.view_of(), reply.content_type, accept_encoding, allow_br, allow_zstd)
+        if !(enc is .Identity) {
+            set_if_missing(mut hdrs, "content-encoding", enc.header_value())
+            set_if_missing(mut hdrs, "vary", "accept-encoding")
+        }
+        move compressed
+    }
+    let msg = http.H2Message.response(reply.status, body_out.view_of())
+    if !reply.content_type.is_empty() {
+        msg.headers.push(http.H2Field.new("content-type", reply.content_type))
+    }
+    for kv in hdrs {
+        // RFC 9113 forbids connection-specific headers on HTTP/2 responses
+        let low = kv.0
+        if !low.eq_ignore_ascii_case("connection") && !low.eq_ignore_ascii_case("keep-alive") && !low.eq_ignore_ascii_case("transfer-encoding") {
+            msg.headers.push(http.H2Field.new(low, kv.1))
+        }
+    }
+    move msg
+}
+
+pub fn serve_h2c_conn(
+    move fd: std.os.Fd,
+    proxy: ProxyConfig,
+    max_body: u64,
+    idle_timeout_ms: u64,
+    handler: fn(H2cRequest) -> Reply,
+) needs {
+    surface.brotli.Compressor,
+    std.sys.Net,
+    std.sys.Poll,
+    std.sys.Clock,
+} fails { http.FetchError, http.H2Error } {
+    let cfg = http.H2Config {
+        max_streams: 256,
+        max_body,
+        mode: .Buffered,
+    }
+    let sock = http.H2Socket.accept(move fd, cfg)?
+    defer http.H2Socket.close(move sock)
+    loop {
+        let deadline = http.read_deadline(std.sys.Clock.now(), idle_timeout_ms)
+        let ev_opt = sock.next(deadline)?
+        let .Some(ev) = ev_opt else { break }
+        match move ev {
+            .Message { stream, message } => {
+                let req = decode_h2_request(message)
+                let ae = req.header("accept-encoding") ?? ""
+                let host = if !req.authority.is_empty() { req.authority.clone() } else { req.header("host") ?? "" }
+                let reply = handler(req)
+                let resp = reply_to_h2_message(move reply, ae, host, proxy.clone(), true, true)
+                sock.respond(stream, move resp)?
+                sock.flush(deadline)?
+            }
+            .GoAway { .. } => break
+            .Reset { .. } | .Informational { .. } => ()
+        }
+    }
+}

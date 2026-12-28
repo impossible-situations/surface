@@ -1,0 +1,360 @@
+namespace surface.view
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Look {
+    Usual
+    Date
+    Time
+    Day
+    Short
+    Ago
+    Iso
+}
+
+@derive(Eq, Show)
+pub enum Unclear {
+    Unreadable
+    Skipped
+    Twice
+}
+
+pub struct Reader {
+    pub language: str
+    pub zone_name: str
+    pub tz: time.TimeZone
+    pub now: i64
+}
+
+pub fn Reader.utc(now: i64) -> Reader {
+    Reader {
+        language: "en-AU",
+        zone_name: "UTC",
+        tz: time.TimeZone.utc(),
+        now,
+    }
+}
+
+pub fn Reader.for_zone(language: str, zone_name: str, now: i64) -> Reader needs { std.sys.Fs } {
+    let tz = if zone_name.is_empty() || zone_name == "UTC" || zone_name == "Etc/UTC" {
+        time.TimeZone.utc()
+    } else {
+        time.load_system(zone_name) catch {
+            _ => time.TimeZone.utc()
+        }
+    }
+    Reader {
+        language: if language.is_empty() { "en-AU" } else { language.clone() },
+        zone_name: if zone_name.is_empty() { "UTC" } else { zone_name.clone() },
+        tz,
+        now,
+    }
+}
+
+priv fn month_short(m: u8) -> str {
+    match m {
+        1 => "Jan"
+        2 => "Feb"
+        3 => "Mar"
+        4 => "Apr"
+        5 => "May"
+        6 => "Jun"
+        7 => "Jul"
+        8 => "Aug"
+        9 => "Sep"
+        10 => "Oct"
+        11 => "Nov"
+        _ => "Dec"
+    }
+}
+
+priv fn weekday_short(w: u8) -> str {
+    match w {
+        0 => "Sun"
+        1 => "Mon"
+        2 => "Tue"
+        3 => "Wed"
+        4 => "Thu"
+        5 => "Fri"
+        _ => "Sat"
+    }
+}
+
+// Sakamoto's algorithm: 0=Sun..6=Sat
+priv fn weekday_of(year: i32, month: u8, day: u8) -> u8 {
+    let t: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4]
+    let y = if month < 3 { year - 1 } else { year }
+    let m = month.to_i32()
+    let d = day.to_i32()
+    let w = (y + y / 4 - y / 100 + y / 400 + t[(m - 1).to_u64()] + d) % 7
+    let norm = if w < 0 { w + 7 } else { w }
+    norm.to_u8()
+}
+
+pub fn push_grouped_u64(mut out: std.bytes.Bytes, n: u64) {
+    if n < 1000 {
+        out.push_u64(n)
+        return
+    }
+    let digits: [u8; 20] = [0u8; 20]
+    let len: u64 = 0
+    let cur = n
+    while cur > 0 {
+        digits[len] = (48u64 + (cur % 10)).to_u8()
+        cur /= 10
+        len += 1
+    }
+    let i = len
+    while i > 0 {
+        if i < len && i % 3 == 0 {
+            out.push_byte(',')
+        }
+        i -= 1
+        out.push_byte(digits[i])
+    }
+}
+
+pub fn push_grouped_i64(mut out: std.bytes.Bytes, n: i64) {
+    if n < 0 {
+        out.push_byte('-')
+        let abs: u64 = if n == std.i64.MIN {
+            9_223_372_036_854_775_808u64
+        } else {
+            (0 - n).to_u64()
+        }
+        push_grouped_u64(mut out, abs)
+    } else {
+        push_grouped_u64(mut out, n.to_u64())
+    }
+}
+
+pub fn format_int(n: i64) -> str {
+    let out = std.bytes.Bytes.with_capacity(24)
+    push_grouped_i64(mut out, n)
+    out.to_str() ?? "$n"
+}
+
+pub fn currency_decimals(code: str) -> u64 {
+    if code == "JPY" || code == "KRW" || code == "VND" || code == "CLP" || code == "ISK" || code == "PYG" || code == "UGX" || code == "RWF" {
+        0
+    } else if code == "BHD" || code == "IQD" || code == "JOD" || code == "KWD" || code == "LYD" || code == "OMR" || code == "TND" {
+        3
+    } else {
+        2
+    }
+}
+
+pub fn currency_symbol(code: str, language: str) -> str {
+    let us = language.starts_with("en-US")
+    let au = language.starts_with("en-AU")
+    let nz = language.starts_with("en-NZ")
+    if code == "USD" { if us { "$" } else { "US$" } }
+    else if code == "AUD" { if au { "$" } else { "A$" } }
+    else if code == "NZD" { if nz { "$" } else { "NZ$" } }
+    else if code == "GBP" { "£" }
+    else if code == "EUR" { "€" }
+    else if code == "JPY" { "¥" }
+    else { "$code " }
+}
+
+pub fn push_money(mut out: std.bytes.Bytes, minor: i64, currency: str, language: str) {
+    let neg = minor < 0
+    if neg {
+        out.push_byte('-')
+    }
+    let abs: u64 = if minor == std.i64.MIN {
+        9_223_372_036_854_775_808u64
+    } else if neg {
+        (0 - minor).to_u64()
+    } else {
+        minor.to_u64()
+    }
+    out.push_str(currency_symbol(currency, language))
+    let dec = currency_decimals(currency)
+    if dec == 0 {
+        push_grouped_u64(mut out, abs)
+        return
+    }
+    let scale: u64 = if dec == 3 { 1000 } else { 100 }
+    let whole = abs / scale
+    let frac = abs % scale
+    push_grouped_u64(mut out, whole)
+    out.push_byte('.')
+    if dec == 3 {
+        if frac < 10 { out.push_str("00") }
+        else if frac < 100 { out.push_byte('0') }
+    } else {
+        if frac < 10 { out.push_byte('0') }
+    }
+    out.push_u64(frac)
+}
+
+pub fn format_money(r: Reader, m: Money) -> str {
+    let out = std.bytes.Bytes.with_capacity(24)
+    push_money(mut out, m.minor, m.currency, r.language)
+    out.to_str() ?? ""
+}
+
+priv fn push_two_digits(mut out: std.bytes.Bytes, v: u8) {
+    if v < 10 { out.push_byte('0') }
+    out.push_u64(v.to_u64())
+}
+
+priv fn push_12h(mut out: std.bytes.Bytes, hour: u8, minute: u8) {
+    let h12: u8 = if hour == 0 { 12 } else if hour > 12 { hour - 12 } else { hour }
+    let suffix = if hour < 12 { " am" } else { " pm" }
+    out.push_u64(h12.to_u64())
+    out.push_byte(':')
+    push_two_digits(mut out, minute)
+    out.push_str(suffix)
+}
+
+pub fn push_moment(mut out: std.bytes.Bytes, r: Reader, secs: i64, look: Look) {
+    let ts = std.time.Timestamp { ns: secs * 1_000_000_000 }
+    let dt = r.tz.date_time_at(ts)
+    let y = dt.date.year
+    let mo = dt.date.month
+    let d = dt.date.day
+    let hr = dt.time.hour
+    let mn = dt.time.minute
+    let sc = dt.time.second
+    let us = r.language.starts_with("en-US")
+    match look {
+        .Iso => {
+            out.push_i64(y.to_i64())
+            out.push_byte('-')
+            push_two_digits(mut out, mo)
+            out.push_byte('-')
+            push_two_digits(mut out, d)
+            out.push_byte('T')
+            push_two_digits(mut out, hr)
+            out.push_byte(':')
+            push_two_digits(mut out, mn)
+            out.push_byte(':')
+            push_two_digits(mut out, sc)
+            let info = r.tz.offset_at(secs)
+            if info.offset_secs == 0 {
+                out.push_byte('Z')
+            } else {
+                let off = info.offset_secs
+                let sign: u8 = if off < 0 { '-' } else { '+' }
+                let abs_off = if off < 0 { 0 - off } else { off }
+                out.push_byte(sign)
+                push_two_digits(mut out, (abs_off / 3600).to_u8())
+                out.push_byte(':')
+                push_two_digits(mut out, ((abs_off % 3600) / 60).to_u8())
+            }
+        }
+        .Time => push_12h(mut out, hr, mn)
+        .Date => {
+            if us {
+                out.push_str(month_short(mo))
+                out.push_byte(' ')
+                out.push_u64(d.to_u64())
+                out.push_str(", ")
+                out.push_i64(y.to_i64())
+            } else {
+                out.push_u64(d.to_u64())
+                out.push_byte(' ')
+                out.push_str(month_short(mo))
+                out.push_byte(' ')
+                out.push_i64(y.to_i64())
+            }
+        }
+        .Short => {
+            if us {
+                out.push_str(month_short(mo))
+                out.push_byte(' ')
+                out.push_u64(d.to_u64())
+            } else {
+                out.push_u64(d.to_u64())
+                out.push_byte(' ')
+                out.push_str(month_short(mo))
+            }
+        }
+        .Day => {
+            out.push_str(weekday_short(weekday_of(y, mo, d)))
+            out.push_str(", ")
+            if us {
+                out.push_str(month_short(mo))
+                out.push_byte(' ')
+                out.push_u64(d.to_u64())
+            } else {
+                out.push_u64(d.to_u64())
+                out.push_byte(' ')
+                out.push_str(month_short(mo))
+            }
+        }
+        .Usual => {
+            if us {
+                out.push_str(month_short(mo))
+                out.push_byte(' ')
+                out.push_u64(d.to_u64())
+                out.push_str(", ")
+                out.push_i64(y.to_i64())
+            } else {
+                out.push_u64(d.to_u64())
+                out.push_byte(' ')
+                out.push_str(month_short(mo))
+                out.push_byte(' ')
+                out.push_i64(y.to_i64())
+            }
+            out.push_str(", ")
+            push_12h(mut out, hr, mn)
+        }
+        .Ago => {
+            let diff = r.now - secs
+            let future = diff < 0
+            let abs = if future { 0 - diff } else { diff }
+            if abs < 45 {
+                out.push_str("just now")
+            } else if abs < 3600 {
+                let mins = (abs + 30) / 60
+                if future { out.push_str("in ") }
+                out.push_i64(mins)
+                out.push_str(if mins == 1 { " minute" } else { " minutes" })
+                if !future { out.push_str(" ago") }
+            } else if abs < 86400 {
+                let hrs = (abs + 1800) / 3600
+                if future { out.push_str("in ") }
+                out.push_i64(hrs)
+                out.push_str(if hrs == 1 { " hour" } else { " hours" })
+                if !future { out.push_str(" ago") }
+            } else {
+                let days = (abs + 43200) / 86400
+                if future { out.push_str("in ") }
+                out.push_i64(days)
+                out.push_str(if days == 1 { " day" } else { " days" })
+                if !future { out.push_str(" ago") }
+            }
+        }
+    }
+}
+
+pub fn format_moment(r: Reader, m: Moment, look: Look) -> str {
+    let out = std.bytes.Bytes.with_capacity(32)
+    push_moment(mut out, r, m.seconds, look)
+    out.to_str() ?? ""
+}
+
+priv fn days_from_civil(year: i32, month: u8, day: u8) -> i64 {
+    let y = year.to_i64() - (if month <= 2 { 1 } else { 0 })
+    let era = if y >= 0 { y / 400 } else { (y - 399) / 400 }
+    let yoe = y - era * 400
+    let m = month.to_i64()
+    let d = day.to_i64()
+    let doy = (153 * (m + (if m > 2 { -3 } else { 9 })) + 2) / 5 + d - 1
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    era * 146097 + doe - 719468
+}
+
+pub fn Reader.resolve_civil(r: Reader, dt: std.time.DateTime) -> i64 fails { Unclear } {
+    match r.tz.resolve_civil(dt) {
+        .Unique(info) => {
+            let days = days_from_civil(dt.date.year, dt.date.month, dt.date.day)
+            let secs = days * 86400 + dt.time.hour.to_i64() * 3600 + dt.time.minute.to_i64() * 60 + dt.time.second.to_i64()
+            secs - info.offset_secs.to_i64()
+        }
+        .Gap { .. } => fail Unclear.Skipped
+        .Ambiguous { .. } => fail Unclear.Twice
+    }
+}

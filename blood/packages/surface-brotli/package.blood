@@ -1,0 +1,20 @@
+Package {
+    name: "surface.brotli"
+    src: "."
+    caps: []
+    ffi: Ffi {
+        symbols: [
+            "BrotliEncoderCompress"
+            "BrotliEncoderMaxCompressedSize"
+        ]
+        linux: Link {
+            libs: ["brotlienc"]
+        }
+        macos: Link {
+            libs: ["brotlienc"]
+        }
+    }
+    test_deps: [
+        Dep { name: "brotli", source: .Blood }
+    ]
+}

@@ -1,0 +1,202 @@
+namespace surface.view
+
+priv fn refuse(field: str, reason: str) -> std.meta.Refused {
+    std.meta.Refused { field: field.clone(), reason: reason.clone() }
+}
+
+priv fn to_snake(raw: str) -> str {
+    let bytes: [u8] = raw
+    let out = std.bytes.Bytes.with_capacity(bytes.len() + 4)
+    for i in 0..bytes.len() {
+        let b = bytes[i]
+        if b >= 'A' && b <= 'Z' {
+            if i > 0 { out.push_byte('_') }
+            out.push_byte(b + 32)
+        } else {
+            out.push_byte(b)
+        }
+    }
+    out.to_str() ?? raw.clone()
+}
+
+priv fn apply_case(raw: str, rule: str, is_variant: bool) -> str fails { std.meta.Refused } {
+    if rule.is_empty() { return raw.clone() }
+    let base = if is_variant { to_snake(raw) } else { raw.clone() }
+    if rule == "snake_case" {
+        return base
+    }
+    if rule == "lowercase" {
+        return to_ascii_lower(raw)
+    }
+    if rule == "UPPERCASE" {
+        return to_ascii_upper(raw)
+    }
+    if rule == "SCREAMING_SNAKE_CASE" {
+        return to_ascii_upper(base)
+    }
+    if rule == "kebab-case" {
+        return base.replace("_", "-")
+    }
+    if rule == "SCREAMING-KEBAB-CASE" {
+        return to_ascii_upper(base).replace("_", "-")
+    }
+    if rule == "PascalCase" {
+        return if is_variant { raw.clone() } else { to_pascal(base) }
+    }
+    if rule == "camelCase" {
+        let p = to_pascal(base)
+        let bytes: [u8] = p
+        if bytes.is_empty() { return p }
+        let out = std.bytes.Bytes.with_capacity(bytes.len())
+        let first = bytes[0]
+        out.push_byte(if first >= 'A' && first <= 'Z' { first + 32 } else { first })
+        if bytes.len() > 1 {
+            out.push_bytes(bytes[1..])
+        }
+        return out.to_str() ?? p
+    }
+    fail refuse("", "unknown rename_all rule `$rule`")
+}
+
+priv fn to_ascii_lower(s: str) -> str {
+    let bytes: [u8] = s
+    let out = std.bytes.Bytes.with_capacity(bytes.len())
+    for b in bytes {
+        out.push_byte(if b >= 'A' && b <= 'Z' { b + 32 } else { b })
+    }
+    out.to_str() ?? s.clone()
+}
+
+priv fn to_ascii_upper(s: str) -> str {
+    let bytes: [u8] = s
+    let out = std.bytes.Bytes.with_capacity(bytes.len())
+    for b in bytes {
+        out.push_byte(if b >= 'a' && b <= 'z' { b - 32 } else { b })
+    }
+    out.to_str() ?? s.clone()
+}
+
+priv fn to_pascal(snake: str) -> str {
+    let bytes: [u8] = snake
+    let out = std.bytes.Bytes.with_capacity(bytes.len())
+    let upper = true
+    for b in bytes {
+        if b == '_' {
+            upper = true
+        } else if upper && b >= 'a' && b <= 'z' {
+            out.push_byte(b - 32)
+            upper = false
+        } else {
+            out.push_byte(b)
+            upper = false
+        }
+    }
+    out.to_str() ?? snake.clone()
+}
+
+priv fn attr_str(attrs: Vec<std.meta.AttrArg>, key: str) -> str {
+    for a in attrs {
+        if a.key == key {
+            match a.value {
+                std.meta.AttrValue.Str(v) => return v.clone()
+                _ => ()
+            }
+        }
+    }
+    ""
+}
+
+priv fn attr_bool(attrs: Vec<std.meta.AttrArg>, key: str) -> bool {
+    for a in attrs {
+        if a.key == key {
+            match a.value {
+                std.meta.AttrValue.Bool(v) => return v
+                _ => ()
+            }
+        }
+    }
+    false
+}
+
+priv fn build_model_impl(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let info = std.meta.def_info(s, s.target)
+    let rename_all = attr_str(std.meta.def_attrs(s, s.target), "rename_all")
+    let type_name = info.name.clone()
+    let b = std.meta.builder(s)
+    match info.shape {
+        std.meta.DefShape.Struct { linear: false, fields } => {
+            if std.meta.is_positional(fields.view_of()) {
+                fail refuse("", "surface.view.Model requires named struct fields")
+            }
+            let field_ty_fn = std.meta.declared_use(s, "surface.view.internal.field_ty")?
+            let field_val_fn = std.meta.declared_use(s, "surface.view.internal.field_val")?
+            let struct_ty_fn = std.meta.declared_use(s, "surface.view.internal.struct_ty")?
+            let obj_val_fn = std.meta.declared_use(s, "surface.view.internal.obj_val")?
+            let self_p = std.meta.param(mut b, 0u32)
+            let ty_items: Vec<std.meta.Expr> = []
+            let val_items: Vec<std.meta.Expr> = []
+            for f in fields {
+                if attr_bool(f.attrs, "skip") {
+                    continue
+                }
+                let explicit = attr_str(f.attrs, "rename")
+                let wire_name = if !explicit.is_empty() {
+                    explicit
+                } else {
+                    apply_case(f.name, rename_all, false)?
+                }
+                let fname = f.name.clone()
+                let fty = f.ty
+                ty_items.push(quote { $field_ty_fn::<$(fty)>($wire_name) })
+                val_items.push(quote { $field_val_fn::<$(fty)>($wire_name, $self_p.$(fname)) })
+            }
+            let ty_body = quote { $struct_ty_fn($type_name, [..$ty_items]) }
+            let val_body = quote { $obj_val_fn([..$val_items]) }
+            std.meta.emit(b, [
+                std.meta.ImplFn { name: "ty", overflow: std.meta.OverflowMode.Default, body: ty_body },
+                std.meta.ImplFn { name: "to_val", overflow: std.meta.OverflowMode.Default, body: val_body },
+            ])
+        }
+        std.meta.DefShape.Enum { linear: false, variants } => {
+            if variants.is_empty() {
+                fail refuse("", "surface.view.Model enums need at least one variant")
+            }
+            let enum_ty_fn = std.meta.declared_use(s, "surface.view.internal.enum_ty")?
+            let str_val_fn = std.meta.declared_use(s, "surface.view.internal.str_val")?
+            let self_p = std.meta.param(mut b, 0u32)
+            let names: Vec<std.meta.Expr> = []
+            let arms: Vec<std.meta.MatchArm> = []
+            for v in variants {
+                if !v.fields.is_empty() {
+                    fail refuse(v.name, "surface.view.Model enums support unit variants only")
+                }
+                let explicit = attr_str(v.attrs, "rename")
+                let wire_name = if !explicit.is_empty() {
+                    explicit
+                } else {
+                    apply_case(v.name, rename_all, true)?
+                }
+                names.push(quote { $wire_name })
+                let pat = std.meta.variant_bind_pat(mut b, s.target, v.name, "", [])
+                let body = quote { $str_val_fn($wire_name) }
+                arms.push(std.meta.MatchArm { pat, has_guard: false, guard: body, body })
+            }
+            let ty_body = quote { $enum_ty_fn($type_name, [..$names]) }
+            let val_body = std.meta.match_expr(mut b, self_p, arms)
+            std.meta.emit(b, [
+                std.meta.ImplFn { name: "ty", overflow: std.meta.OverflowMode.Default, body: ty_body },
+                std.meta.ImplFn { name: "to_val", overflow: std.meta.OverflowMode.Default, body: val_body },
+            ])
+        }
+        _ => fail refuse("", "surface.view.Model supports non-linear structs and unit enums only")
+    }
+}
+
+@budget(max_steps: 500000)
+pub fn derive_model(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try {
+        build_model_impl(s)?
+    } catch {
+        std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason }
+    }
+}

@@ -1,0 +1,162 @@
+namespace surface
+
+// Part receipts & holds parser (docs/wire.md + docs/data.md)
+@derive(Eq, Show)
+pub struct Receipt {
+    pub drawing: str
+    pub inputs_hash: u64
+    pub order: u64
+    pub at: u64
+    pub until_ms: u64
+    pub heard: bool
+    pub topics: Vec<u64>
+}
+
+pub fn Receipt.encode(r: Receipt) -> str {
+    let out = std.bytes.Bytes.with_capacity(96)
+    out.push_str(r.drawing)
+    out.push_byte('~')
+    push_base36(mut out, r.inputs_hash)
+    out.push_byte('~')
+    push_base36(mut out, r.order)
+    out.push_byte('~')
+    push_base36(mut out, r.at)
+    out.push_byte('~')
+    push_base36(mut out, r.until_ms)
+    out.push_byte('~')
+    out.push_byte(if r.heard { '1' } else { '0' })
+    out.push_byte('~')
+    for i in 0..r.topics.len() {
+        if i > 0 { out.push_byte('.') }
+        push_base36(mut out, r.topics[i])
+    }
+    out.to_str() ?? ""
+}
+
+pub fn Receipt.decode(raw: str) -> Option<Receipt> {
+    let parts = raw.split("~")
+    if parts.len() != 7 { return .None }
+    let inputs_hash = parse_base36(parts[1])?
+    let order = parse_base36(parts[2])?
+    let at = parse_base36(parts[3])?
+    let until_ms = parse_base36(parts[4])?
+    let heard = parts[5] == "1"
+    let topics: Vec<u64> = []
+    if !parts[6].is_empty() {
+        for seg in parts[6].split(".") {
+            if seg.is_empty() { continue }
+            let th = parse_base36(seg)?
+            topics.push(th)
+        }
+    }
+    .Some(Receipt {
+        drawing: parts[0].clone(),
+        inputs_hash,
+        order,
+        at,
+        until_ms,
+        heard,
+        topics: move topics,
+    })
+}
+
+pub fn Receipt.stands(
+    r: Receipt,
+    expected_inputs_hash: u64,
+    known: KnownChanges,
+    mine: Option<Mine>,
+    now_ms: u64,
+) -> bool {
+    if r.inputs_hash != expected_inputs_hash { return false }
+    if r.until_ms > 0 && now_ms >= r.until_ms { return false }
+    if r.heard {
+        if !known.is_fresh(r.order, r.at, r.topics) {
+            return false
+        }
+        if mine is .Some(m) {
+            if m.invalidates(r.order, r.at, r.topics) {
+                return false
+            }
+        }
+    }
+    true
+}
+
+pub fn parse_holds(header: str) -> Map<str, str> {
+    let out = Map.new<str, str>()
+    if header.is_empty() { return out }
+    for pair in header.split(",") {
+        let t = pair.trim()
+        let eq = t.find("=") catch { _ => continue }
+        let k = t[0..eq].trim()
+        let v = t[(eq + 1)..].trim()
+        if !k.is_empty() {
+            out.insert(k, v)
+        }
+    }
+    move out
+}
+
+pub fn format_holds(entries: Vec<(str, str)>) -> str {
+    let parts: Vec<str> = []
+    for e in entries {
+        parts.push("${e.0}=${e.1}")
+    }
+    std.text.join(parts, ",")
+}
+
+// Ring-buffered Feed for high-frequency SSE streams (docs/data.md)
+pub struct FeedEvent<T> {
+    pub seq: u64
+    pub value: T
+}
+
+pub struct Feed<T> {
+    pub born: u64
+    pub seq: u64
+    pub cap: u64
+    pub ring: Vec<FeedEvent<T>>
+}
+
+pub fn Feed.new<T>(born: u64, cap: u64) -> Feed<T> {
+    let limit = if cap == 0 { 512 } else { cap }
+    Feed { born, seq: 0, cap: limit, ring: Vec.with_capacity<FeedEvent<T>>(limit) }
+}
+
+pub fn Feed.cursor<T>(f: Feed<T>) -> str {
+    "${f.born}-${f.seq}"
+}
+
+pub fn Feed.push<T>(mut f: Feed<T>, move value: T) -> u64 {
+    f.seq += 1
+    if f.ring.len() >= f.cap {
+        let _ = (try f.ring.remove(0)).ok()
+    }
+    f.ring.push(FeedEvent { seq: f.seq, value: move value })
+    f.seq
+}
+
+pub enum ReplayResult<T> {
+    Events(Vec<FeedEvent<T>>)
+    Lagged
+}
+
+pub fn Feed.replay_since<T: std.Clone>(f: Feed<T>, cursor: str) -> ReplayResult<T> {
+    let dash = cursor.find("-") catch { _ => return .Lagged }
+    let b_s = cursor[0..dash].clone()
+    let s_s = cursor[(dash + 1)..].clone()
+    let b = std.num.parse_u64(b_s) catch { _ => return .Lagged }
+    let since = std.num.parse_u64(s_s) catch { _ => return .Lagged }
+    if b != f.born { return .Lagged }
+    if since >= f.seq { return .Events([]) }
+    if f.ring.is_empty() || since + 1 < f.ring[0].seq {
+        return .Lagged
+    }
+    let out: Vec<FeedEvent<T>> = []
+    for ev in f.ring {
+        if ev.seq > since {
+            out.push(FeedEvent { seq: ev.seq, value: ev.value.clone() })
+        }
+    }
+    .Events(move out)
+}
