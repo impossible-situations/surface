@@ -1,7 +1,10 @@
 #[cfg(feature = "check")]
 use crate::expr::Act;
 use crate::{Fault, Ty, expr::Expr};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+  collections::{BTreeMap, BTreeSet},
+  sync::OnceLock,
+};
 
 pub const VOID: &[&str] = &["input", "br", "hr", "img", "link", "meta", "wbr", "source", "col"];
 
@@ -91,6 +94,8 @@ pub struct Plan {
   pub islands: BTreeSet<String>,
   #[serde(skip)]
   pub symbols: BTreeSet<(String, String)>,
+  #[serde(skip)]
+  pub(crate) cap: OnceLock<usize>,
 }
 const ISLAND: &str = "data-island=\"";
 impl Plan {

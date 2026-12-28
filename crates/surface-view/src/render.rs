@@ -9,8 +9,7 @@ use serde_json::Value;
 use std::{
   borrow::Cow,
   collections::{BTreeMap, HashMap},
-  fmt::{self, Write as _},
-  io,
+  fmt, io,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,7 +98,11 @@ fn put(n: &str, e: &Expr, v: &Vars<'_>, o: &mut String) {
     Some(true) => attr(n, "", o),
     None => match x.whole() {
       Some(i) => {
-        let _ = write!(o, " {n}=\"{i}\"");
+        o.push(' ');
+        o.push_str(n);
+        o.push_str("=\"");
+        crate::reader::push_i128(i, o);
+        o.push('"');
       }
       None => {
         let s = x.text();
@@ -216,6 +219,9 @@ impl serde::Serialize for Resolved<'_> {
 }
 
 pub fn render(p: &Plan, model: &(impl Data + ?Sized), reader: &Reader) -> String {
+  if let [Ir::Raw(s)] = p.ir.as_slice() {
+    return s.clone();
+  }
   within_dyn(p, &model, reader, u64::MAX).unwrap_or_default()
 }
 
@@ -223,14 +229,51 @@ pub fn draw(p: &Plan, model: &(impl Data + ?Sized), reader: &Reader) -> View {
   View(render(p, model, reader))
 }
 
+pub fn draw_many<T: Data>(p: &Plan, items: impl IntoIterator<Item = T>, reader: &Reader) -> View {
+  let mut it = items.into_iter();
+  let Some(first) = it.next() else { return View(String::new()) };
+  let (low, _) = it.size_hint();
+  let cap_each = *p.cap.get_or_init(|| cap(&p.ir));
+  let mut out = Out {
+    markdown: p.markdown,
+    name: &p.name,
+    o: String::with_capacity(cap_each.saturating_mul(low.saturating_add(1)).min(4 * 1024 * 1024)),
+    left: u64::MAX,
+    spent: 0,
+    kept: None,
+    in_row: false,
+  };
+  let mut v = Vars { root: &first, locals: Vec::new(), reader, known: None };
+  let _ = out.all(&p.ir, &mut v, false);
+  if low > 0 {
+    let row = out.o.len();
+    if row > 0 {
+      out.o.reserve(row.saturating_mul(low).min(4 * 1024 * 1024));
+    }
+  }
+  for item in it {
+    let mut v = Vars { root: &item, locals: Vec::new(), reader, known: None };
+    let _ = out.all(&p.ir, &mut v, false);
+  }
+  View(out.o)
+}
+
 pub fn within(p: &Plan, model: &(impl Data + ?Sized), reader: &Reader, work: u64) -> Result<String, Stopped> {
+  if let [Ir::Raw(s)] = p.ir.as_slice() {
+    let cost = 1 + (s.len() as u64 / 16);
+    if work != u64::MAX && cost > work {
+      return Err(Stopped);
+    }
+    return Ok(s.clone());
+  }
   within_dyn(p, &model, reader, work)
 }
 
 fn within_dyn(p: &Plan, model: &dyn Data, reader: &Reader, work: u64) -> Result<String, Stopped> {
   let mut v = Vars { root: model, locals: Vec::new(), reader, known: None };
+  let init = *p.cap.get_or_init(|| cap(&p.ir));
   let mut out =
-    Out { markdown: p.markdown, name: &p.name, o: String::with_capacity(cap(&p.ir)), left: work, spent: 0, kept: None, in_row: false };
+    Out { markdown: p.markdown, name: &p.name, o: String::with_capacity(init), left: work, spent: 0, kept: None, in_row: false };
   out.all(&p.ir, &mut v, false)?;
   Ok(out.o)
 }
@@ -274,12 +317,20 @@ impl Out<'_> {
         let at = v.locals.len();
         let list = eval(e, v).held();
         if matches!(list.datum(), Datum::List) {
-          for i in 0..list.len() {
+          let len = list.len();
+          for i in 0..len {
             let Some(x) = list.index(i) else { continue };
+            let start = self.o.len();
             v.locals.push((n.as_str(), v.resolve(x)));
             self.spend()?;
             self.all(kids, v, blank)?;
             v.locals.truncate(at);
+            if i == 0 && len > 8 {
+              let row = self.o.len().saturating_sub(start);
+              if row > 0 {
+                self.o.reserve(row.saturating_mul(len - 1).min(4 * 1024 * 1024));
+              }
+            }
           }
         }
       }
@@ -287,7 +338,9 @@ impl Out<'_> {
     Ok(())
   }
   fn mark<'a>(&mut self, t: &'a Tag, id: usize, v: &mut Vars<'a>, blank: bool) -> R {
-    let _ = write!(self.o, "<template data-l=\"{id}\">");
+    self.o.push_str("<template data-l=\"");
+    crate::reader::push_u64(id as u64, &mut self.o);
+    self.o.push_str("\">");
     if blank || !self.in_row {
       self.body(t, v, true)?
     }
@@ -320,14 +373,22 @@ impl Out<'_> {
     }
     let list = eval(e, v).held();
     if matches!(list.datum(), Datum::List) {
-      for i in 0..list.len() {
+      let len = list.len();
+      for i in 0..len {
         let Some(x) = list.index(i) else { continue };
+        let start = self.o.len();
         v.locals.push((n.as_str(), v.resolve(x)));
         let res = self.spend().and_then(|()| self.body(t, v, blank));
         v.locals.truncate(at);
         if res.is_err() {
           self.in_row = was_in_row;
           return res;
+        }
+        if i == 0 && len > 8 {
+          let row = self.o.len().saturating_sub(start);
+          if row > 0 {
+            self.o.reserve(row.saturating_mul(len - 1).min(4 * 1024 * 1024));
+          }
         }
       }
     }
@@ -353,7 +414,7 @@ impl Out<'_> {
         if i > 0 {
           o.push(' ');
         }
-        let _ = write!(o, "{id}");
+        crate::reader::push_u64(*id as u64, o);
       }
       o.push('"');
     }
@@ -387,7 +448,9 @@ impl Out<'_> {
         Kind::Text | Kind::Int if t.tag == "textarea" => area = Some(x.text()),
         Kind::Text | Kind::Int => match x.whole() {
           Some(i) => {
-            let _ = write!(o, " value=\"{i}\"");
+            o.push_str(" value=\"");
+            crate::reader::push_i128(i, o);
+            o.push('"');
           }
           None => attr("value", &x.text(), o),
         },

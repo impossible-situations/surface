@@ -26,11 +26,7 @@ use crate::{
   render::{Resolved, esc, esc_tail},
 };
 use serde_json::Value;
-use std::{
-  borrow::Cow,
-  collections::HashMap,
-  fmt::{self, Write as _},
-};
+use std::{borrow::Cow, collections::HashMap, fmt};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BinOp {
@@ -482,9 +478,7 @@ fn write_val(x: V<'_>, o: &mut String, html: bool) {
       }
     }
     V::Bool(b) => o.push_str(if b { "true" } else { "false" }),
-    V::Int(n) => {
-      let _ = write!(o, "{n}");
-    }
+    V::Int(n) => crate::reader::push_i64(n, o),
     V::Held(d) => match d.datum() {
       Datum::Str(s) => {
         if html {
@@ -494,12 +488,8 @@ fn write_val(x: V<'_>, o: &mut String, html: bool) {
         }
       }
       Datum::Null => {}
-      Datum::Int(n) => {
-        let _ = write!(o, "{n}");
-      }
-      Datum::Uint(n) => {
-        let _ = write!(o, "{n}");
-      }
+      Datum::Int(n) => crate::reader::push_i64(n, o),
+      Datum::Uint(n) => crate::reader::push_u64(n, o),
       Datum::Bool(b) => o.push_str(if b { "true" } else { "false" }),
       Datum::Float(_) | Datum::List | Datum::Map | Datum::Later(_) => {
         let s = serde_json::to_string(&Resolved(d, None)).unwrap_or_default();
@@ -522,9 +512,7 @@ pub(crate) fn write_expr(e: &Expr, v: &Vars<'_>, o: &mut String, html: bool) {
         o.push_str(s);
       }
     }
-    Expr::Int(n) => {
-      let _ = write!(o, "{n}");
-    }
+    Expr::Int(n) => crate::reader::push_i64(*n, o),
     Expr::Bool(b) => o.push_str(if *b { "true" } else { "false" }),
     Expr::Concat(p) => {
       for x in p {
@@ -560,19 +548,13 @@ pub(crate) fn write_expr(e: &Expr, v: &Vars<'_>, o: &mut String, html: bool) {
       }
       Form::Encoded => match eval(x, v) {
         V::Text(s) => write_encoded(&s, o),
-        V::Int(n) => {
-          let _ = write!(o, "{n}");
-        }
+        V::Int(n) => crate::reader::push_i64(n, o),
         V::Bool(b) => o.push_str(if b { "true" } else { "false" }),
         V::Held(d) => match d.datum() {
           Datum::Str(s) => write_encoded(s, o),
           Datum::Null => {}
-          Datum::Int(n) => {
-            let _ = write!(o, "{n}");
-          }
-          Datum::Uint(n) => {
-            let _ = write!(o, "{n}");
-          }
+          Datum::Int(n) => crate::reader::push_i64(n, o),
+          Datum::Uint(n) => crate::reader::push_u64(n, o),
           Datum::Bool(b) => o.push_str(if b { "true" } else { "false" }),
           Datum::Float(_) | Datum::List | Datum::Map | Datum::Later(_) => {
             write_encoded(&serde_json::to_string(&Resolved(d, None)).unwrap_or_default(), o);
