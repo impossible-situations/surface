@@ -2,15 +2,168 @@ use super::{
   Ask, Surface,
   ask::{REMEMBERED, settled},
   format::{FORMAT, Format},
-  said,
+  said, takes,
 };
 use axum::{
+  body::{Body, HttpBody},
   extract::{Request, State},
   http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header},
   middleware::Next,
   response::{IntoResponse, Redirect, Response},
 };
-use std::sync::{Arc, atomic::Ordering};
+use std::{
+  io::Write as _,
+  sync::{Arc, atomic::Ordering},
+};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Enc {
+  None,
+  Br,
+  Gzip,
+}
+
+fn pick_enc(h: &HeaderMap) -> Enc {
+  if !h.contains_key(header::ACCEPT_ENCODING) {
+    return Enc::None;
+  }
+  if takes(h, "br") {
+    Enc::Br
+  } else if takes(h, "gzip") {
+    Enc::Gzip
+  } else {
+    Enc::None
+  }
+}
+
+fn should_compress(h: &HeaderMap) -> bool {
+  if h.contains_key(header::CONTENT_ENCODING) {
+    return false;
+  }
+  let ct = said(h, header::CONTENT_TYPE);
+  !(ct.starts_with("image/") || ct.starts_with("font/") || ct.starts_with("text/event-stream"))
+}
+
+fn append_vary_accept_encoding(h: &mut HeaderMap) {
+  match h.get(header::VARY).and_then(|v| v.to_str().ok()) {
+    None => {
+      h.insert(header::VARY, HeaderValue::from_static("accept-encoding"));
+    }
+    Some(cur)
+      if cur.eq_ignore_ascii_case("accept-encoding") || cur.split(',').any(|p| p.trim().eq_ignore_ascii_case("accept-encoding")) => {}
+    Some("accept") => {
+      h.insert(header::VARY, HeaderValue::from_static("accept, accept-encoding"));
+    }
+    Some("cookie") => {
+      h.insert(header::VARY, HeaderValue::from_static("cookie, accept-encoding"));
+    }
+    Some(cur) => {
+      if let Ok(v) = HeaderValue::from_str(&format!("{cur}, accept-encoding")) {
+        h.insert(header::VARY, v);
+      }
+    }
+  }
+}
+
+fn compress_brotli(input: &[u8]) -> Option<Vec<u8>> {
+  use brotli::enc::{
+    BrotliEncoderParams, StandardAlloc,
+    encode::{BrotliEncoderDestroyInstance, BrotliEncoderOperation, BrotliEncoderStateStruct},
+  };
+  let lgwin = if input.len() <= 4_096 {
+    12
+  } else if input.len() <= 16_384 {
+    14
+  } else if input.len() <= 65_536 {
+    16
+  } else if input.len() <= 262_144 {
+    18
+  } else {
+    20
+  };
+  let mut state = BrotliEncoderStateStruct::new(StandardAlloc::default());
+  state.params = BrotliEncoderParams { quality: 4, lgwin, ..Default::default() };
+  let mut out = vec![0u8; (input.len() / 2 + 256).max(512)];
+  let mut in_off = 0usize;
+  let mut avail_in = input.len();
+  let mut out_off = 0usize;
+  let mut total_out = Some(0usize);
+  let mut ok = true;
+  loop {
+    let mut avail_out = out.len() - out_off;
+    if avail_out == 0 {
+      out.resize(out.len() * 2, 0);
+      avail_out = out.len() - out_off;
+    }
+    if !state.compress_stream(
+      BrotliEncoderOperation::BROTLI_OPERATION_FINISH,
+      &mut avail_in,
+      input,
+      &mut in_off,
+      &mut avail_out,
+      &mut out,
+      &mut out_off,
+      &mut total_out,
+      &mut |_, _, _, _| (),
+    ) || state.allocation_failed()
+    {
+      ok = false;
+      break;
+    }
+    if state.is_finished() {
+      break;
+    }
+  }
+  BrotliEncoderDestroyInstance(&mut state);
+  if !ok {
+    return None;
+  }
+  out.truncate(out_off);
+  Some(out)
+}
+
+async fn maybe_compress(mut a: Response, enc: Enc) -> Response {
+  if enc == Enc::None || !should_compress(a.headers()) {
+    return a;
+  }
+  let Some(len) = a.body().size_hint().exact() else {
+    return a;
+  };
+  if len <= 256 {
+    return a;
+  }
+  let body = std::mem::replace(a.body_mut(), Body::empty());
+  let Ok(bytes) = axum::body::to_bytes(body, usize::MAX).await else {
+    return a;
+  };
+  let encoded = match enc {
+    Enc::Br => compress_brotli(&bytes).map(|out| (out, HeaderValue::from_static("br"))),
+    Enc::Gzip => {
+      let mut z = flate2::write::GzEncoder::new(Vec::with_capacity(bytes.len() / 2 + 32), flate2::Compression::new(4));
+      if z.write_all(&bytes).is_ok()
+        && let Ok(out) = z.finish()
+      {
+        Some((out, HeaderValue::from_static("gzip")))
+      } else {
+        None
+      }
+    }
+    Enc::None => None,
+  };
+  match encoded {
+    Some((out, val)) => {
+      let headers = a.headers_mut();
+      headers.remove(header::CONTENT_LENGTH);
+      headers.insert(header::CONTENT_ENCODING, val);
+      append_vary_accept_encoding(headers);
+      *a.body_mut() = Body::from(out);
+    }
+    None => {
+      *a.body_mut() = Body::from(bytes);
+    }
+  }
+  a
+}
 
 pub(super) fn host(h: &HeaderMap) -> &str {
   said(h, header::HOST)
@@ -105,6 +258,7 @@ pub(crate) async fn headers(State(all): State<Arc<[Surface]>>, r: Request, next:
 
 pub(super) async fn guard(State(s): State<Surface>, mut r: Request, next: Next) -> Response {
   let strict = s.0.news.is_none() && s.public(r.headers());
+  let enc = pick_enc(r.headers());
   let path = r.uri().path();
   if path.starts_with("/assets/") || matches!(path, "/healthz/alive" | "/healthz/ready") {
     return finish(next.run(r).await, strict);
@@ -128,7 +282,7 @@ pub(super) async fn guard(State(s): State<Surface>, mut r: Request, next: Next) 
   let ask = Ask::new(s, &r, format);
   r.extensions_mut().insert(ask.clone());
   let mut a = settled(next.run(r).await, &ask);
-  if ask.wrote.load(Ordering::Relaxed)
+  if ask.state.wrote.load(Ordering::Relaxed)
     && let Some(m) = ask.mine()
     && let Ok(c) = HeaderValue::from_str(&format!(
       "{}={}; Path=/; Max-Age={}; HttpOnly; SameSite=Lax{}",
@@ -147,11 +301,12 @@ pub(super) async fn guard(State(s): State<Surface>, mut r: Request, next: Next) 
     a.headers_mut().insert(header::LOCATION, to);
   }
   if cfg!(feature = "tools")
-    && let Ok(v) = HeaderValue::from_str(&ask.own.tally.said())
+    && let Ok(v) = HeaderValue::from_str(&ask.state.own.tally.said())
   {
     a.headers_mut().append("server-timing", v);
   }
-  finish(a, strict)
+  let a = finish(a, strict);
+  maybe_compress(a, enc).await
 }
 
 #[cfg(test)]

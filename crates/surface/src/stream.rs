@@ -87,7 +87,7 @@ pub(crate) fn stream(ask: &Ask, speaker: impl Speaker) -> Response {
 struct Pack {
   begun: bool,
   crc: Crc,
-  now: Option<DeflateEncoder<Vec<u8>>>,
+  now: Option<Box<DeflateEncoder<Vec<u8>>>>,
 }
 impl Pack {
   fn pack(&mut self, said: &str, rests: bool) -> Bytes {
@@ -95,7 +95,22 @@ impl Pack {
       self.crc.update(STILL_HERE.as_bytes());
       return if std::mem::replace(&mut self.begun, true) { Bytes::from_static(&STILL_PACKED) } else { Bytes::from_static(&STILL_FIRST) };
     }
-    let z = self.now.get_or_insert_with(|| DeflateEncoder::new(Vec::new(), Compression::fast()));
+    if self.now.is_none() && rests && said.len() <= 256 {
+      let raw = said.as_bytes();
+      let len = raw.len() as u16;
+      let first = !std::mem::replace(&mut self.begun, true);
+      let mut out = Vec::with_capacity((if first { GZIP_HEAD.len() } else { 0 }) + 5 + raw.len());
+      if first {
+        out.extend_from_slice(&GZIP_HEAD);
+      }
+      out.push(0x00);
+      out.extend_from_slice(&len.to_le_bytes());
+      out.extend_from_slice(&(!len).to_le_bytes());
+      out.extend_from_slice(raw);
+      self.crc.update(raw);
+      return out.into();
+    }
+    let z = self.now.get_or_insert_with(|| Box::new(DeflateEncoder::new(Vec::new(), Compression::fast())));
     if !std::mem::replace(&mut self.begun, true) {
       z.get_mut().extend(GZIP_HEAD)
     }

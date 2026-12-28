@@ -50,20 +50,15 @@ use std::{
   pin::Pin,
   sync::{
     Arc, Mutex, OnceLock, RwLock,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
   },
 };
 use surface_view::{Data, Model, Moment, Ty, View, form, ir::Plan, reader::Reader, render};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tower::{Layer, Service, ServiceExt};
-use tower_http::{
-  CompressionLevel,
-  compression::{
-    CompressionLayer,
-    predicate::{NotForContentType, Predicate, SizeAbove},
-  },
-};
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 pub(crate) const BUILD: HeaderName = HeaderName::from_static("surface-build");
 const OUTLINES: usize = 2_000_000;
@@ -80,6 +75,7 @@ pub(super) struct KindHead {
 }
 
 pub(crate) struct Now {
+  pub(super) id: u64,
   pub release: Release,
   pub plans: HashMap<String, Plan>,
   pub texts: HashMap<String, Plan>,
@@ -102,12 +98,18 @@ impl Now {
   fn view<T: Data + ?Sized>(&self, name: &str, model: &T, reader: &Reader) -> View {
     render::draw(plan(&self.plans, name), model, reader)
   }
+  fn views<T: Data>(&self, name: &str, items: impl IntoIterator<Item = T>, reader: &Reader) -> View {
+    render::draw_many(plan(&self.plans, name), items, reader)
+  }
 }
 struct Inner {
+  id: u64,
   config: Config,
   build: PathBuf,
   store: Arc<dyn Store>,
   hosts: Vec<String>,
+  initial_now: Arc<Now>,
+  swapped: AtomicBool,
   now: RwLock<Arc<Now>>,
   news: Option<watch::Receiver<News>>,
   window: Window,
@@ -170,7 +172,20 @@ impl Now {
       .map_or_else(String::new, |f| format!("<link rel=\"icon\" type=\"image/svg+xml\" href=\"/assets/{f}\">"));
     let dev_script =
       release.files.get("surface.dev.js").map_or_else(String::new, |f| format!("<script type=\"module\" src=\"/assets/{f}\"></script>"));
-    Now { release, plans, texts, letters, maps, assets: HashMap::new(), build_header, app_css_href, face_preload, favicon_link, dev_script }
+    Now {
+      id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+      release,
+      plans,
+      texts,
+      letters,
+      maps,
+      assets: HashMap::new(),
+      build_header,
+      app_css_href,
+      face_preload,
+      favicon_link,
+      dev_script,
+    }
   }
   pub(crate) fn load(&mut self, build: &Path) {
     let dir = build.join("assets");
@@ -204,7 +219,9 @@ impl Surface {
     let reader = Reader::new(&config.reader.language, &config.reader.zone, None, Moment(0));
     let lang = escape(&config.reader.language).into_owned();
     let remembers = config.remembers.script().map(|(script, hash)| (format!("<script>{script}</script>"), format!(" 'sha256-{hash}'")));
+    let now_arc = Arc::new(now);
     Surface(Arc::new(Inner {
+      id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
       remembers,
       mine_cookie,
       reader,
@@ -223,7 +240,9 @@ impl Surface {
       build: p.build.clone(),
       store: settings.store.unwrap_or_else(|| Arc::new(Folder(p.store.clone()))),
       hosts: settings.hosts,
-      now: RwLock::new(Arc::new(now)),
+      initial_now: now_arc.clone(),
+      swapped: AtomicBool::new(false),
+      now: RwLock::new(now_arc),
       news,
       window,
       draining: AtomicBool::new(false),
@@ -295,14 +314,7 @@ impl Surface {
   + Send
   + Sync
   + 'static {
-    let small = SizeAbove::new(256)
-      .and(NotForContentType::IMAGES)
-      .and(NotForContentType::new("font/"))
-      .and(NotForContentType::new("text/event-stream"));
-    (
-      CompressionLayer::new().quality(CompressionLevel::Precise(4)).compress_when(small),
-      middleware::from_fn_with_state::<_, _, (State<Surface>, Request)>(self.clone(), guard::guard),
-    )
+    middleware::from_fn_with_state::<_, _, (State<Surface>, Request)>(self.clone(), guard::guard)
   }
   pub fn health(&self) -> Router {
     let s = self.clone();
@@ -341,9 +353,13 @@ impl Surface {
   #[cfg(feature = "tools")]
   pub(crate) fn swap(&self, mut n: Now) {
     n.load(&self.0.build);
-    *self.0.now.write().unwrap() = Arc::new(n)
+    *self.0.now.write().unwrap() = Arc::new(n);
+    self.0.swapped.store(true, Ordering::Release);
   }
   pub(crate) fn now(&self) -> Arc<Now> {
+    if !self.0.swapped.load(Ordering::Acquire) {
+      return self.0.initial_now.clone();
+    }
     self.0.now.read().unwrap().clone()
   }
 
@@ -414,6 +430,23 @@ pub(crate) fn takes(h: &HeaderMap, coding: &str) -> bool {
 }
 fn vary(shared: bool) -> &'static str {
   if shared { "accept" } else { "cookie" }
+}
+pub(crate) fn push_escaped(s: &str, out: &mut String) {
+  let mut from = 0;
+  for (i, b) in s.bytes().enumerate() {
+    let to = match b {
+      b'&' => "&amp;",
+      b'<' => "&lt;",
+      b'>' => "&gt;",
+      b'"' => "&quot;",
+      b'\'' => "&#39;",
+      _ => continue,
+    };
+    out.push_str(&s[from..i]);
+    out.push_str(to);
+    from = i + 1;
+  }
+  out.push_str(&s[from..]);
 }
 pub fn escape(s: &str) -> Cow<'_, str> {
   let mut from = 0;

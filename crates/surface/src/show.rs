@@ -195,7 +195,7 @@ impl<'a, E: Send + 'a> Show<'a, E> {
       })
       .collect();
     let made = try_join_all(parts.iter().map(|p| p.run(ask, document.shared || p.within.is_some_and(|f| !stands[f])))).await?;
-    let apart = ask.own.apart();
+    let apart = ask.state.own.apart();
     let (mut left, mut named, mut regions, mut since) = (stands.contains(&true), false, vec![], HashMap::new());
     for (p, m) in parts.iter().zip(made) {
       let Made::View(v, mut r) = m else {
@@ -210,7 +210,7 @@ impl<'a, E: Send + 'a> Show<'a, E> {
         named = true
       }
       if !document.shared && !(p.main && !ask.is_safe()) {
-        ask.receipts.lock().unwrap().insert(p.id.into(), r.text());
+        ask.state.receipts.lock().unwrap().insert(p.id.into(), r.text());
       }
       regions.push((p.seq, p.id, v));
     }
@@ -231,6 +231,7 @@ impl<'a, E: Send + 'a> Show<'a, E> {
       let v = Arc::new(Drawn::new(String::from((f.make)(&Pieces(inside.into_iter().collect())))));
       if !document.shared {
         ask
+          .state
           .receipts
           .lock()
           .unwrap()
@@ -285,7 +286,7 @@ impl<'a, E: Send + 'a> Part<'a, E> {
       && r.stands(ask)
     {
       reads.counts.left.fetch_add(1, Relaxed);
-      ask.own.tally.left.fetch_add(1, Relaxed);
+      ask.state.own.tally.left.fetch_add(1, Relaxed);
       return Ok(Made::Left);
     }
     let key = reads.key(("part", self.inputs));
@@ -306,7 +307,7 @@ impl<'a, E: Send + 'a> Part<'a, E> {
     let since = reads.changes.cursor();
     let (v, used) = noted((self.make)()).await;
     reads.counts.drawn.fetch_add(1, Relaxed);
-    ask.own.tally.drawn.fetch_add(1, Relaxed);
+    ask.state.own.tally.drawn.fetch_add(1, Relaxed);
     let v = Arc::new(Drawn::new(String::from(v?)));
     if self.shared && fixed {
       if used.personal {

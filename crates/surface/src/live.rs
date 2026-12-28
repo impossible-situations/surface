@@ -194,7 +194,7 @@ impl Live {
     }
     ask.headers = Arc::new(h);
     ask.only = Some(Arc::new(stale.clone()));
-    let sent = ask.sent.clone();
+    let state = ask.state.clone();
     let surface = self.ask.surface.clone();
     let (status, b) = match surface.visit_patch(ask).await {
       Ok((status, _, body)) if status == StatusCode::OK || status == StatusCode::NOT_FOUND => (status, body),
@@ -203,7 +203,7 @@ impl Live {
     };
     self.closing = status == StatusCode::NOT_FOUND;
     let mut same = !self.closing;
-    let returned = std::mem::take(&mut *sent.lock().unwrap());
+    let returned = std::mem::take(&mut *state.sent.lock().unwrap());
     let returned_ids: HashSet<String> = returned.iter().map(|(id, _)| id.clone()).collect();
     self.holds.retain(|h| !stale.contains(&h.id) || returned_ids.contains(&h.id));
     for (id, is) in returned {
