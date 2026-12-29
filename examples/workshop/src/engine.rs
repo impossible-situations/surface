@@ -1,6 +1,6 @@
 use crate::models::{Choice, FormView, Input, Kind, Level, Question, Row, Section, Standing};
 use serde::Deserialize;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use surface::view::{Fault, Pos, near};
 
 pub type Answers = BTreeMap<String, Vec<String>>;
@@ -38,6 +38,8 @@ pub struct Work {
 #[derive(Deserialize)]
 pub struct Field {
   id: String,
+  #[serde(skip)]
+  full_key: String,
   label: String,
   #[serde(rename = "type")]
   kind: Type,
@@ -87,6 +89,8 @@ pub struct Definition {
   pub id: String,
   pub title: String,
   fields: Vec<Field>,
+  #[serde(skip)]
+  field_index: HashMap<String, usize>,
   sections: Vec<Block>,
   alerts: Vec<Alert>,
 }
@@ -116,10 +120,17 @@ impl When {
 }
 
 impl Definition {
+  pub fn parse(text: &str) -> Result<Definition, serde_json::Error> {
+    let mut d: Definition = serde_json::from_str(text)?;
+    for (i, f) in d.fields.iter_mut().enumerate() {
+      f.full_key = format!("{}.{}", d.id, f.id);
+      d.field_index.entry(f.id.clone()).or_insert(i);
+    }
+    Ok(d)
+  }
   pub fn read(file: &str, text: &str, world: &dyn World) -> Result<Definition, Vec<Fault>> {
     let fault = |pos, words: String, help| Fault::new(file, pos, "form", words, help);
-    let d: Definition =
-      serde_json::from_str(text).map_err(|e| vec![fault(Pos { line: e.line(), col: e.column() }, e.to_string(), None)])?;
+    let d = Definition::parse(text).map_err(|e| vec![fault(Pos { line: e.line(), col: e.column() }, e.to_string(), None)])?;
     let place = |owner: &str, word: &str| {
       let from = text.find(&format!("\"id\": \"{owner}\"")).unwrap_or(0);
       let at = from + text[from..].find(&format!("\"{word}\"")).unwrap_or(0);
@@ -220,8 +231,10 @@ impl Definition {
     }
     out.into_iter().collect()
   }
+  #[inline]
   fn field(&self, id: &str) -> &Field {
-    self.fields.iter().find(|f| f.id == id).unwrap_or_else(|| panic!("{} has no field {id}", self.id))
+    let idx = *self.field_index.get(id).unwrap_or_else(|| panic!("{} has no field {id}", self.id));
+    &self.fields[idx]
   }
   fn starts(&self, s: &Block, row: &str, a: &mut Answers, world: &dyn World) {
     for f in s.fields.iter().map(|f| self.field(f)).filter(|f| !f.default.is_empty()) {
@@ -263,7 +276,7 @@ impl Definition {
   }
 }
 fn name(d: &Definition, s: &Block, row: &str, f: &Field) -> String {
-  if s.repeat.is_some() { format!("{}.{}.{row}.{}", d.id, s.id, f.id) } else { format!("{}.{}", d.id, f.id) }
+  if s.repeat.is_some() { format!("{}.{}.{row}.{}", d.id, s.id, f.id) } else { f.full_key.clone() }
 }
 
 impl Form<'_> {
@@ -271,15 +284,26 @@ impl Form<'_> {
     self.answers.get(n).and_then(|v| v.first()).map_or("", |v| v.trim())
   }
   pub fn get(&self, id: &str) -> String {
-    match &self.def.field(id).work {
+    let f = self.def.field(id);
+    match &f.work {
       Some(w) => self.world.work(&w.by, &self.get(&w.from), &if w.and.is_empty() { String::new() } else { self.get(&w.and) }),
-      None => self.raw(&format!("{}.{id}", self.def.id)).into(),
+      None => self.raw(&f.full_key).into(),
     }
   }
   fn holds(&self, w: &When) -> bool {
     match w {
-      When::Equals { field, value } => self.get(field) == *value,
-      When::AtLeast { field, value } => self.get(field).parse::<f64>().is_ok_and(|n| n >= *value),
+      When::Equals { field, value } => {
+        let f = self.def.field(field);
+        if f.work.is_none() { self.raw(&f.full_key) == value } else { self.get(field) == *value }
+      }
+      When::AtLeast { field, value } => {
+        let f = self.def.field(field);
+        if f.work.is_none() {
+          self.raw(&f.full_key).parse::<f64>().is_ok_and(|n| n >= *value)
+        } else {
+          self.get(field).parse::<f64>().is_ok_and(|n| n >= *value)
+        }
+      }
       When::And { all } => all.iter().all(|w| self.holds(w)),
       When::Not { it } => !self.holds(it),
     }

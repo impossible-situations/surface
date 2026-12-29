@@ -133,6 +133,7 @@ mod tests {
     let mut now = super::super::Now::new(s.now().release.clone(), vec![], vec![], std::collections::BTreeMap::new());
     now.load(&dir);
     *s.0.now.write().unwrap() = Arc::new(now);
+    s.0.swapped.store(true, std::sync::atomic::Ordering::Release);
     let _ = std::fs::remove_dir_all(&dir);
     let app = s.around(Router::new());
 

@@ -116,10 +116,15 @@ impl Patch<'_> {
       let was = escape(print(had));
       let out = self.short.get_or_insert_with(|| self.body.clone());
       write_region(out, &escaped_id, &is, inside, Some(&was), &s);
-    } else if let Some(out) = &mut self.short {
-      write_region(out, &escaped_id, &is, inside, None, &v.html);
+      if self.ask.get {
+        write_region(&mut self.body, &escaped_id, &is, inside, None, &v.html);
+      }
+    } else {
+      if let Some(out) = &mut self.short {
+        write_region(out, &escaped_id, &is, inside, None, &v.html);
+      }
+      write_region(&mut self.body, &escaped_id, &is, inside, None, &v.html);
     }
-    write_region(&mut self.body, &escaped_id, &is, inside, None, &v.html);
     self
   }
   pub fn insert(mut self, list: &str, at: At<'_>, html: &View) -> Self {

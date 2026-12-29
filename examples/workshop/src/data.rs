@@ -13,7 +13,7 @@ const DAY: i64 = 24 * 60 * 60;
 const FORMS: [(&str, &str); 2] =
   [("approval.json", include_str!("../forms/approval.json")), ("treatment.json", include_str!("../forms/treatment.json"))];
 static DEFINITIONS: LazyLock<Vec<Definition>> =
-  LazyLock::new(|| FORMS.map(|(_, s)| serde_json::from_str(s).expect("`check` reads every form definition")).into());
+  LazyLock::new(|| FORMS.map(|(_, s)| Definition::parse(s).expect("`check` reads every form definition")).into());
 
 pub fn fields() -> Result<Fields, Vec<Fault>> {
   let (mut names, mut bad) = (vec![], vec![]);

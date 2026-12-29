@@ -289,7 +289,17 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Later<T> {
 pub struct View(pub(crate) String);
 impl FromIterator<View> for View {
   fn from_iter<I: IntoIterator<Item = View>>(i: I) -> View {
-    View(i.into_iter().map(|v| v.0).collect())
+    let mut it = i.into_iter();
+    let Some(first) = it.next() else { return View(String::new()) };
+    let (low, _) = it.size_hint();
+    let mut out = first.0;
+    if low > 0 {
+      out.reserve(out.len().saturating_mul(low).min(4 * 1024 * 1024));
+    }
+    for v in it {
+      out.push_str(&v.0);
+    }
+    View(out)
   }
 }
 impl View {

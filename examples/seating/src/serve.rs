@@ -90,16 +90,18 @@ fn here(ask: &Ask, plan: &Laid, key: &str) -> View {
   let free = plan.seats.iter().filter(|s| s.who.is_none()).count() as u32;
   ask.view("here", &Here { count: plan.people.len() as u32, free, faces: plan.people.iter().map(face).collect() })
 }
+const OVER: [&str; TABLES] = ["over-0", "over-1", "over-2", "over-3", "over-4", "over-5"];
+
 fn told<'a>(room: &Room, ask: &'a Ask, what: &Told) -> Option<Patch<'a>> {
   let (key, answer) = (me(ask), ask.answer());
   Some(match what {
     Told::Here => answer.region("here", &here(ask, &room.plan(), key)),
     Told::Seat(n, by) => answer.by(by).region(&format!("seat-{n}"), &seat(ask, room, &room.plan(), *n, key)),
-    Told::At(who) if who == key => return None,
-    Told::At(who) => {
-      let plan = room.plan();
-      let (table, drawn) = pointer(ask, plan.people.get(who)?)?;
-      answer.insert(&format!("over-{table}"), At::End, &drawn)
+    Told::At { who, .. } if who == key => return None,
+    Told::At { id, name, tint, table, x, y, rendered, .. } => {
+      let drawn =
+        rendered.get_or_init(|| ask.view("pointer", &Pointer { id: id.clone(), name: name.clone(), tint: tint.to_string(), x: *x, y: *y }));
+      answer.insert(OVER[*table], At::End, drawn)
     }
     Told::Gone(id) => answer.remove(&format!("at-{id}")),
   })

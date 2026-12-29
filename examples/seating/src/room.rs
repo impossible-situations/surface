@@ -1,10 +1,10 @@
 use std::{
   collections::{BTreeMap, hash_map::RandomState},
   hash::BuildHasher,
-  sync::{Arc, Mutex, MutexGuard},
+  sync::{Arc, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard},
   time::{Duration, Instant},
 };
-use surface::Feed;
+use surface::{Feed, view::View};
 
 const KINDS: [&str; 16] = [
   "Amber", "Brave", "Calm", "Clever", "Coral", "Dusty", "Gentle", "Hazel", "Jolly", "Lucky", "Mellow", "Misty", "Nimble", "Olive", "Quiet",
@@ -23,7 +23,7 @@ const AWAY: Duration = Duration::from_secs(60);
 pub enum Told {
   Here,
   Seat(usize, String),
-  At(String),
+  At { who: String, id: String, name: String, tint: u64, table: usize, x: u32, y: u32, rendered: OnceLock<View> },
   Gone(String),
 }
 pub struct Person {
@@ -47,7 +47,7 @@ pub enum Refused {
 pub struct Room {
   pub feed: Feed<Told>,
   names: RandomState,
-  plan: Mutex<Laid>,
+  plan: RwLock<Laid>,
 }
 pub struct Laid {
   pub people: BTreeMap<String, Person>,
@@ -68,8 +68,11 @@ impl Room {
     let plan = Laid { people: BTreeMap::new(), seats: vec![Seat::default(); TABLES * PLACES], open: BTreeMap::new() };
     Room { feed: Feed::new(1024), names: RandomState::new(), plan: plan.into() }
   }
-  pub fn plan(&self) -> MutexGuard<'_, Laid> {
-    self.plan.lock().unwrap()
+  pub fn plan(&self) -> RwLockReadGuard<'_, Laid> {
+    self.plan.read().unwrap()
+  }
+  fn plan_mut(&self) -> RwLockWriteGuard<'_, Laid> {
+    self.plan.write().unwrap()
   }
   pub fn person(&self, key: &str) -> Person {
     let n = self.names.hash_one(key);
@@ -89,26 +92,40 @@ impl Room {
     Some(added)
   }
   pub fn seen(&self, key: &str) {
-    let mut plan = self.plan();
+    let mut plan = self.plan_mut();
     if self.welcome(&mut plan, key) == Some(true) {
       self.feed.send(Told::Here);
     }
   }
   pub fn point(&self, key: &str, at: Option<(usize, u32, u32)>) {
-    let mut plan = self.plan();
+    let mut plan = self.plan_mut();
     let Some(person) = plan.people.get_mut(key) else { return };
     person.until = Instant::now() + AWAY;
     if person.at == at {
       return;
     }
     let was = std::mem::replace(&mut person.at, at);
-    self.feed.send(if at.is_some() { Told::At(key.into()) } else { Told::Gone(person.id.clone()) });
+    let ev = match at {
+      Some((table, x, y)) => Told::At {
+        who: key.into(),
+        id: person.id.clone(),
+        name: person.name.clone(),
+        tint: person.tint,
+        table,
+        x,
+        y,
+        rendered: OnceLock::new(),
+      },
+      None => Told::Gone(person.id.clone()),
+    };
+    drop(plan);
+    self.feed.send(ev);
     if was.map(|x| x.0) != at.map(|x| x.0) {
       self.feed.send(Told::Here);
     }
   }
   pub fn sit(&self, key: &str, seat: usize, by: &str) -> Result<Option<usize>, Refused> {
-    let mut plan = self.plan();
+    let mut plan = self.plan_mut();
     let added = self.welcome(&mut plan, key).ok_or(Refused::Full)?;
     if let Some(who) = plan.seats[seat].who.clone() {
       if added {
@@ -122,7 +139,7 @@ impl Room {
     Ok(had)
   }
   pub fn stand(&self, key: &str, seat: usize, by: &str) {
-    let mut plan = self.plan();
+    let mut plan = self.plan_mut();
     if plan.seat_of(key) == Some(seat) {
       self.set(&mut plan, seat, None, by);
       self.feed.send(Told::Here);
@@ -140,7 +157,7 @@ impl Room {
   }
 
   fn sweep(&self) {
-    let mut plan = self.plan();
+    let mut plan = self.plan_mut();
     let now = Instant::now();
     let gone: Vec<String> = plan.people.iter().filter(|p| plan.is_away(p.0) && p.1.until < now).map(|p| p.0.clone()).collect();
     for key in &gone {
@@ -156,7 +173,7 @@ impl Room {
 pub struct Watching(Arc<Room>, Option<String>);
 impl Watching {
   pub fn new(room: &Arc<Room>, key: &str) -> Watching {
-    let mut plan = room.plan();
+    let mut plan = room.plan_mut();
     let tracked = if let Some(added) = room.welcome(&mut plan, key) {
       let open = plan.open.entry(key.into()).or_default();
       *open += 1;
@@ -177,7 +194,7 @@ impl Watching {
 impl Drop for Watching {
   fn drop(&mut self) {
     let Some(key) = &self.1 else { return };
-    let mut plan = self.0.plan();
+    let mut plan = self.0.plan_mut();
     if let Some(open) = plan.open.get_mut(key).filter(|n| **n > 1) {
       *open -= 1;
       return;
@@ -206,7 +223,7 @@ pub async fn programs(room: Arc<Room>) {
   for (i, name) in ["Lachlan", "Matilda", "Shane"].into_iter().enumerate() {
     let key = format!("program {i}");
     let person = Person { name: name.into(), tint: i as u64 * 2 + 1, program: true, ..room.person(&key) };
-    let mut plan = room.plan();
+    let mut plan = room.plan_mut();
     plan.people.insert(key.clone(), person);
     plan.open.insert(key.clone(), 1);
     drop(plan);

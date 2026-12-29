@@ -4,7 +4,6 @@ use jiff::{
   civil::{Date, DateTime},
   tz::{AmbiguousOffset, TimeZone},
 };
-use std::fmt::Write as _;
 
 #[derive(Clone, Debug)]
 pub struct Reader {
@@ -58,23 +57,90 @@ impl std::fmt::Display for Unclear {
 }
 impl std::error::Error for Unclear {}
 
-fn moment_form(look: Look, same_year: bool, same_day: bool, named: bool) -> &'static str {
-  match (look, same_year, named) {
-    (Look::Date, true, _) => "%-d %B",
-    (Look::Date, false, _) => "%-d %B %Y",
-    (Look::Time, _, true) => "%-I:%M %P %Z",
-    (Look::Time, _, false) => "%-I:%M %P",
-    (Look::Day, true, _) => "%A %-d %B",
-    (Look::Day, false, _) => "%A %-d %B %Y",
-    (Look::Short, _, _) => "%a %-d %b",
-    (Look::Usual, _, true) if same_day => "today, %-I:%M %P %Z",
-    (Look::Usual, _, false) if same_day => "today, %-I:%M %P",
-    (Look::Usual, true, true) => "%-d %B, %-I:%M %P %Z",
-    (Look::Usual, true, false) => "%-d %B, %-I:%M %P",
-    (Look::Usual, false, true) => "%-d %B %Y, %-I:%M %P %Z",
-    (Look::Usual, false, false) => "%-d %B %Y, %-I:%M %P",
-    (Look::Ago | Look::Iso, _, _) => unreachable!(),
+const MONTHS: [&str; 12] =
+  ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const MONTHS_SHORT: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const WEEKDAYS: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const WEEKDAYS_SHORT: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+pub(crate) fn push_u64(n: u64, o: &mut String) {
+  if n < 10 {
+    o.push((b'0' + n as u8) as char);
+    return;
   }
+  let mut buf = [0u8; 20];
+  let mut i = buf.len();
+  let mut cur = n;
+  while cur > 0 {
+    i -= 1;
+    buf[i] = b'0' + (cur % 10) as u8;
+    cur /= 10;
+  }
+  o.push_str(std::str::from_utf8(&buf[i..]).unwrap());
+}
+
+pub(crate) fn push_i64(n: i64, o: &mut String) {
+  if n < 0 {
+    o.push('-');
+  }
+  push_u64(n.unsigned_abs(), o);
+}
+
+pub(crate) fn push_i128(n: i128, o: &mut String) {
+  if n < 0 {
+    o.push('-');
+  }
+  let mut cur = n.unsigned_abs();
+  if cur < 10 {
+    o.push((b'0' + cur as u8) as char);
+    return;
+  }
+  let mut buf = [0u8; 39];
+  let mut i = buf.len();
+  while cur > 0 {
+    i -= 1;
+    buf[i] = b'0' + (cur % 10) as u8;
+    cur /= 10;
+  }
+  o.push_str(std::str::from_utf8(&buf[i..]).unwrap());
+}
+
+#[inline]
+fn push_two(n: i8, o: &mut String) {
+  let u = n as u8;
+  o.push((b'0' + u / 10) as char);
+  o.push((b'0' + u % 10) as char);
+}
+
+#[inline]
+fn push_year(y: i16, o: &mut String) {
+  if y < 0 {
+    o.push('-');
+  }
+  let u = y.unsigned_abs();
+  if u < 1000 {
+    if u < 10 {
+      o.push_str("000");
+    } else if u < 100 {
+      o.push_str("00");
+    } else {
+      o.push('0');
+    }
+  }
+  push_u64(u as u64, o);
+}
+
+#[inline]
+fn push_time_12h(hour: i8, minute: i8, o: &mut String) {
+  let h12 = match hour {
+    0 => 12u8,
+    1..=12 => hour as u8,
+    _ => (hour - 12) as u8,
+  };
+  push_u64(h12 as u64, o);
+  o.push(':');
+  push_two(minute, o);
+  o.push_str(if hour < 12 { " am" } else { " pm" });
 }
 
 fn fmt_u64(mut n: u64, neg: bool, buf: &mut [u8; 27]) -> &str {
@@ -135,23 +201,94 @@ impl Reader {
   pub(crate) fn write_moment(&self, m: Moment, look: Look, o: &mut String) {
     let Ok(t) = Timestamp::from_second(m.0) else { return };
     if look == Look::Iso {
-      let _ = write!(o, "{t}");
+      let dt = TimeZone::UTC.to_datetime(t);
+      push_year(dt.year(), o);
+      o.push('-');
+      push_two(dt.month(), o);
+      o.push('-');
+      push_two(dt.day(), o);
+      o.push('T');
+      push_two(dt.hour(), o);
+      o.push(':');
+      push_two(dt.minute(), o);
+      o.push(':');
+      push_two(dt.second(), o);
+      o.push('Z');
       return;
     }
     if look == Look::Ago {
       self.write_ago(m, o);
       return;
     }
-    if self.named && matches!(look, Look::Time | Look::Usual) {
-      let z = t.to_zoned_datetime(self.zone.clone());
-      let now = self.now_date().unwrap_or_else(|| z.date());
-      let form = moment_form(look, z.year() == now.year(), z.date() == now, true);
-      let _ = write!(o, "{}", z.strftime(form));
-    } else {
-      let dt = self.zone.to_datetime(t);
-      let now = self.now_date().unwrap_or_else(|| dt.date());
-      let form = moment_form(look, dt.year() == now.year(), dt.date() == now, false);
-      let _ = write!(o, "{}", dt.strftime(form));
+    let dt = self.zone.to_datetime(t);
+    let now = self.now_date().unwrap_or_else(|| dt.date());
+    let same_year = dt.year() == now.year();
+    let same_day = dt.date() == now;
+    let month_idx = (dt.month() - 1) as usize;
+    let wday_idx = dt.weekday().to_monday_zero_offset() as usize;
+    match look {
+      Look::Date => {
+        push_u64(dt.day() as u64, o);
+        o.push(' ');
+        o.push_str(MONTHS[month_idx]);
+        if !same_year {
+          o.push(' ');
+          push_year(dt.year(), o);
+        }
+      }
+      Look::Time => {
+        push_time_12h(dt.hour(), dt.minute(), o);
+        if self.named {
+          let info = self.zone.to_offset_info(t);
+          let abbr = info.abbreviation();
+          if !abbr.is_empty() {
+            o.push(' ');
+            o.push_str(abbr);
+          }
+        }
+      }
+      Look::Day => {
+        o.push_str(WEEKDAYS[wday_idx]);
+        o.push(' ');
+        push_u64(dt.day() as u64, o);
+        o.push(' ');
+        o.push_str(MONTHS[month_idx]);
+        if !same_year {
+          o.push(' ');
+          push_year(dt.year(), o);
+        }
+      }
+      Look::Short => {
+        o.push_str(WEEKDAYS_SHORT[wday_idx]);
+        o.push(' ');
+        push_u64(dt.day() as u64, o);
+        o.push(' ');
+        o.push_str(MONTHS_SHORT[month_idx]);
+      }
+      Look::Usual => {
+        if same_day {
+          o.push_str("today, ");
+        } else {
+          push_u64(dt.day() as u64, o);
+          o.push(' ');
+          o.push_str(MONTHS[month_idx]);
+          if !same_year {
+            o.push(' ');
+            push_year(dt.year(), o);
+          }
+          o.push_str(", ");
+        }
+        push_time_12h(dt.hour(), dt.minute(), o);
+        if self.named {
+          let info = self.zone.to_offset_info(t);
+          let abbr = info.abbreviation();
+          if !abbr.is_empty() {
+            o.push(' ');
+            o.push_str(abbr);
+          }
+        }
+      }
+      Look::Ago | Look::Iso => unreachable!(),
     }
   }
   pub fn moment(&self, m: Moment, look: Look) -> String {

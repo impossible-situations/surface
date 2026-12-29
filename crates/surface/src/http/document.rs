@@ -1,13 +1,20 @@
-use super::{Ask, Format, OWN, Patch, SHARED, escape, guard::local_path, patch::print, said, vary};
+use super::{Ask, Format, OWN, Patch, SHARED, guard::host, guard::local_path, patch::print, push_escaped, said, vary};
 use crate::{held::Drawn, live};
 use axum::{
-  http::{StatusCode, header},
+  http::{HeaderValue, StatusCode, header},
   response::{IntoResponse, Redirect, Response},
 };
 use base64::Engine;
+use memchr::memmem::Finder;
 use sha2::Digest;
-use std::{fmt::Write, sync::Arc};
+use std::{
+  cell::RefCell,
+  fmt::Write,
+  sync::{Arc, LazyLock},
+};
 use surface_view::View;
+
+static ISLAND_FINDER: LazyLock<Finder<'static>> = LazyLock::new(|| Finder::new("data-island=\""));
 
 #[derive(Default, Clone, Debug)]
 pub struct Document {
@@ -144,14 +151,14 @@ impl Ask {
     self.assemble(regions.map(|r| &*r.1.html), &d, follow)
   }
   pub(crate) fn fingerprint(&self, id: &str, v: &Drawn<'_>, had: Option<&str>) -> Option<(String, Option<Arc<str>>)> {
-    let receipt = self.receipts.lock().unwrap().get(id).cloned().unwrap_or_default();
+    let receipt = self.state.receipts.lock().unwrap().get(id).cloned().unwrap_or_default();
     let sent = self.surface.0.held.send(v, had.map(print), !receipt.is_empty())?;
     let is = sent.is + &receipt;
-    self.sent.lock().unwrap().push((id.into(), is.clone()));
+    self.state.sent.lock().unwrap().push((id.into(), is.clone()));
     Some((is, sent.short))
   }
   pub(crate) fn peek_fingerprint(&self, id: &str, v: &Drawn<'_>) -> Option<String> {
-    let receipt = self.receipts.lock().unwrap().get(id).cloned().unwrap_or_default();
+    let receipt = self.state.receipts.lock().unwrap().get(id).cloned().unwrap_or_default();
     let sent = self.surface.0.held.send(v, None, !receipt.is_empty())?;
     Some(sent.is + &receipt)
   }
@@ -222,7 +229,7 @@ impl Ask {
       html.push_str(k);
       if !v.is_empty() {
         html.push_str("=\"");
-        html.push_str(&escape(v));
+        push_escaped(v, &mut html);
         html.push('"');
       }
     }
@@ -232,14 +239,14 @@ impl Ask {
       html.push('"');
     }
     html.push_str("><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>");
-    html.push_str(&escape(&d.title));
+    push_escaped(&d.title, &mut html);
     html.push_str("</title>");
     html.push_str(first);
     html.push_str(face);
     html.push_str("<link rel=\"stylesheet\" href=\"");
     match d.sheet.as_deref() {
       Some(s) => {
-        html.push_str(&escape(s));
+        push_escaped(s, &mut html);
         html.push_str("\">");
       }
       None => {
@@ -254,14 +261,14 @@ impl Ask {
         html.push_str("=\"");
         html.push_str(k);
         html.push_str("\" content=\"");
-        html.push_str(&escape(v));
+        push_escaped(v, &mut html);
         html.push_str("\">");
       }
     }
     html.push_str(&now.favicon_link);
     if !d.canonical.is_empty() {
       html.push_str("<link rel=\"canonical\" href=\"");
-      html.push_str(&escape(&d.canonical));
+      push_escaped(&d.canonical, &mut html);
       html.push_str("\">");
     }
     if let Some(a) = &d.about {
@@ -294,29 +301,70 @@ impl Ask {
     html.push_str(&frame.body);
     html.push_str("</body></html>");
     let same = inner.news.is_some() || d.allow_embedding;
+    let csp = cached_policy(inner.id, now.id, host(&self.headers), kind, !first_hash.is_empty(), same, d.allow_frames, || {
+      policy(
+        &self.surface.origin(&self.headers),
+        &kind_head.map_hash,
+        first_hash,
+        &inner.config.styles,
+        &inner.leads,
+        if same { "'self'" } else { "'none'" },
+        d.allow_frames,
+      )
+    });
     (
       [
-        (header::CONTENT_TYPE, "text/html; charset=utf-8"),
-        (header::CACHE_CONTROL, if d.shared && inner.news.is_none() { SHARED } else { OWN }),
-        (header::VARY, vary(d.shared)),
-        (header::X_FRAME_OPTIONS, if same { "SAMEORIGIN" } else { "DENY" }),
-        (
-          header::CONTENT_SECURITY_POLICY,
-          &policy(
-            &self.surface.origin(&self.headers),
-            &kind_head.map_hash,
-            first_hash,
-            &inner.config.styles,
-            &inner.leads,
-            if same { "'self'" } else { "'none'" },
-            d.allow_frames,
-          ),
-        ),
+        (header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8")),
+        (header::CACHE_CONTROL, HeaderValue::from_static(if d.shared && inner.news.is_none() { SHARED } else { OWN })),
+        (header::VARY, HeaderValue::from_static(vary(d.shared))),
+        (header::X_FRAME_OPTIONS, HeaderValue::from_static(if same { "SAMEORIGIN" } else { "DENY" })),
+        (header::CONTENT_SECURITY_POLICY, csp),
       ],
       html,
     )
       .into_response()
   }
+}
+
+struct CspEntry {
+  surface_id: u64,
+  now_id: u64,
+  host: String,
+  kind: &'static str,
+  flags: u8,
+  value: HeaderValue,
+}
+
+thread_local! {
+  static CSP_CACHE: RefCell<Vec<CspEntry>> = const { RefCell::new(Vec::new()) };
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cached_policy(
+  surface_id: u64,
+  now_id: u64,
+  host_hdr: &str,
+  kind: &'static str,
+  has_first: bool,
+  same: bool,
+  frames: bool,
+  build: impl FnOnce() -> String,
+) -> HeaderValue {
+  let flags = (has_first as u8) | ((same as u8) << 1) | ((frames as u8) << 2);
+  CSP_CACHE.with(|cell| {
+    let mut cache = cell.borrow_mut();
+    if let Some(e) =
+      cache.iter().find(|e| e.surface_id == surface_id && e.now_id == now_id && e.flags == flags && e.kind == kind && e.host == host_hdr)
+    {
+      return e.value.clone();
+    }
+    let val = HeaderValue::from_str(&build()).expect("valid csp header");
+    if cache.len() >= 8 {
+      cache.remove(0);
+    }
+    cache.push(CspEntry { surface_id, now_id, host: host_hdr.to_owned(), kind, flags, value: val.clone() });
+    val
+  })
 }
 
 fn idle_preloads<'a, 'r: 'a>(
@@ -326,6 +374,7 @@ fn idle_preloads<'a, 'r: 'a>(
   follow: bool,
   out: &mut String,
 ) {
+  let finder = &*ISLAND_FINDER;
   let mut seen: Vec<&'a str> = Vec::new();
   let mut add = |href: &'a str| {
     if href.starts_with("/assets/") && !href.contains(['<', '>', '"']) && !seen.contains(&href) {
@@ -336,7 +385,7 @@ fn idle_preloads<'a, 'r: 'a>(
     }
   };
   let mut scan = |mut s: &'a str| {
-    while let Some(i) = s.find("data-island=\"") {
+    while let Some(i) = finder.find(s.as_bytes()) {
       s = &s[i + 13..];
       let Some((names, rest)) = s.split_once('"') else { break };
       let end = rest.find('>').unwrap_or(rest.len());

@@ -12,7 +12,10 @@ use axum::{
   routing::{get, post},
 };
 use std::{
-  sync::{Arc, Mutex, MutexGuard},
+  sync::{
+    Arc, RwLock, RwLockReadGuard, RwLockWriteGuard,
+    atomic::{AtomicU32, Ordering},
+  },
   time::Duration,
 };
 use surface::view::{Money, View, reader::Reader};
@@ -29,7 +32,12 @@ type Said = (u32, String);
 type Moved = Vec<u32>;
 
 pub struct App {
-  world: Mutex<World>,
+  world: RwLock<World>,
+  delay: AtomicU32,
+  refuse: AtomicU32,
+  others: AtomicU32,
+  mug_stock: AtomicU32,
+  bowl_stock: AtomicU32,
   board: Feed<Board>,
   thread: Feed<Said>,
   desk: Feed<Moved>,
@@ -70,12 +78,28 @@ impl Drop for Here {
 }
 
 impl App {
-  pub fn world(&self) -> MutexGuard<'_, World> {
-    self.world.lock().unwrap()
+  pub fn world(&self) -> RwLockWriteGuard<'_, World> {
+    self.world.write().unwrap()
+  }
+  pub fn world_read(&self) -> RwLockReadGuard<'_, World> {
+    self.world.read().unwrap()
   }
   pub fn setting(&self) -> (u32, u32, u32) {
-    let w = self.world();
-    (w.delay, w.refuse, w.others)
+    (self.delay.load(Ordering::Relaxed), self.refuse.load(Ordering::Relaxed), self.others.load(Ordering::Relaxed))
+  }
+  fn stock_for(&self, id: &str) -> Option<u32> {
+    match id {
+      "mug" => Some(self.mug_stock.load(Ordering::Relaxed)),
+      "bowl" => Some(self.bowl_stock.load(Ordering::Relaxed)),
+      _ => None,
+    }
+  }
+  fn set_stock_atomic(&self, id: &str, left: u32) {
+    match id {
+      "mug" => self.mug_stock.store(left, Ordering::Relaxed),
+      "bowl" => self.bowl_stock.store(left, Ordering::Relaxed),
+      _ => {}
+    }
   }
   pub fn sidebar(&self, ask: &Ask, path: &str) -> View {
     let link = |href: &str, name: &str, icon: Icon| Link { href: href.into(), name: name.into(), icon };
@@ -121,7 +145,7 @@ impl App {
     )
   }
   pub async fn slow(&self) {
-    let ms = self.world().delay;
+    let ms = self.delay.load(Ordering::Relaxed);
     if ms > 0 {
       tokio::time::sleep(Duration::from_millis(ms.into())).await
     }
@@ -138,28 +162,28 @@ impl App {
     (no, false)
   }
 
+  fn card_model(&self, ask: &Ask, who: &str, costs: bool, edits: bool, c: usize, x: &crate::world::Card) -> Card {
+    let starred = x.stars.contains(who);
+    Card {
+      id: x.id.to_string(),
+      title: x.title.clone(),
+      who: called(&x.who),
+      cost: if costs { ask.reader.money(&aud(x.cost)) } else { String::new() },
+      edits,
+      starred,
+      others: x.stars.len() as u32 - starred as u32,
+      before: if c > 0 { COLUMNS[c - 1].0.into() } else { String::new() },
+      after: COLUMNS.get(c + 1).map_or(String::new(), |c| c.0.into()),
+      version: x.version,
+    }
+  }
+  fn card_of(&self, ask: &Ask, c: usize, x: &crate::world::Card) -> View {
+    let role = may(ask);
+    ask.view("card", &self.card_model(ask, me(ask), role == "costs", role != "read", c, x))
+  }
   fn card(&self, ask: &Ask, w: &World, id: u32) -> Option<(usize, View)> {
     let (c, i) = w.card(id)?;
-    let (x, who) = (&w.columns[c][i], me(ask));
-    let starred = x.stars.contains(who);
-    Some((
-      c,
-      ask.view(
-        "card",
-        &Card {
-          id: id.to_string(),
-          title: x.title.clone(),
-          who: called(&x.who),
-          cost: if may(ask) == "costs" { ask.reader.money(&aud(x.cost)) } else { String::new() },
-          edits: may(ask) != "read",
-          starred,
-          others: x.stars.len() as u32 - starred as u32,
-          before: if c > 0 { COLUMNS[c - 1].0.into() } else { String::new() },
-          after: COLUMNS.get(c + 1).map_or(String::new(), |c| c.0.into()),
-          version: x.version,
-        },
-      ),
-    ))
+    Some((c, self.card_of(ask, c, &w.columns[c][i])))
   }
   fn here(&self, ask: &Ask, w: &World) -> String {
     let all: std::collections::BTreeSet<&str> = w.here.iter().filter(|x| *x.1 > 0).map(|x| x.0.as_str()).chain([me(ask)]).collect();
@@ -168,22 +192,30 @@ impl App {
   }
   fn board(&self, ask: &Ask) -> View {
     let at = self.board.at();
-    let w = self.world();
-    let columns = (0..3)
-      .map(|c| Column {
-        id: COLUMNS[c].0.into(),
-        name: COLUMNS[c].1.into(),
-        cards: w.columns[c].iter().filter_map(|x| self.card(ask, &w, x.id).map(|x| x.1)).collect(),
-      })
-      .collect();
+    let who = me(ask);
+    let role = may(ask);
+    let costs = role == "costs";
+    let edits = role != "read";
+    let (columns, here) = {
+      let w = self.world_read();
+      let columns = (0..3)
+        .map(|c| Column {
+          id: COLUMNS[c].0.into(),
+          name: COLUMNS[c].1.into(),
+          cards: ask.views("card", w.columns[c].iter().map(|x| self.card_model(ask, who, costs, edits, c, x))),
+        })
+        .collect();
+      let here = self.here(ask, &w);
+      (columns, here)
+    };
     let mine = ask.view(
       "card",
-      &Card { id: "new".into(), title: "{title}".into(), who: called(me(ask)), edits: true, after: "doing".into(), ..Default::default() },
+      &Card { id: "new".into(), title: "{title}".into(), who: called(who), edits: true, after: "doing".into(), ..Default::default() },
     );
-    ask.view("board", &BoardPage { me: called(me(ask)), at, here: self.here(ask, &w), edits: may(ask) != "read", mine, columns })
+    ask.view("board", &BoardPage { me: called(who), at, here, edits, mine, columns })
   }
   fn told<'a>(&self, ask: &'a Ask, what: &Board) -> Option<Patch<'a>> {
-    let (w, a) = (self.world(), ask.answer());
+    let (w, a) = (self.world_read(), ask.answer());
     Some(match what {
       Board::Changed(id, by) => a.by(by).region(&format!("card-{id}"), &self.card(ask, &w, *id)?.1),
       Board::Placed(id, to, by) => a.by(by).insert(COLUMNS[*to].0, At::Start, &self.card(ask, &w, *id).filter(|x| x.0 == *to)?.1),
@@ -198,7 +230,7 @@ impl App {
   }
   fn thread(&self, ask: &Ask) -> View {
     let at = self.thread.at();
-    let lines = self.world().lines.iter().map(|x| self.line(ask, x)).collect();
+    let lines = self.world_read().lines.iter().map(|x| self.line(ask, x)).collect();
     ask.view(
       "thread",
       &ThreadPage {
@@ -240,7 +272,7 @@ impl App {
   }
 
   fn yours(&self, ask: &Ask, refusal: &str) -> View {
-    let (w, who, empty) = (self.world(), me(ask), Default::default());
+    let (w, who, empty) = (self.world_read(), me(ask), Default::default());
     let bag = w.bags.get(who).unwrap_or(&empty);
     let off = if may(ask) == "costs" { 90 } else { 100 };
     let lines: Vec<BagLine> = GOODS
@@ -288,7 +320,7 @@ async fn add_card(State(a): S, ask: Ask, b: Bytes) -> Answer {
   if !ask.patch {
     return Ok(Redirect::to("/board").into_response());
   }
-  let html = a.card(&ask, &a.world(), id).ok_or(StatusCode::NOT_FOUND)?.1;
+  let html = a.card(&ask, &a.world_read(), id).ok_or(StatusCode::NOT_FOUND)?.1;
   Ok(ask.answer().insert("todo", At::Start, &html).send())
 }
 async fn move_card(State(a): S, Path(id): Path<u32>, ask: Ask, b: Bytes) -> Answer {
@@ -350,7 +382,7 @@ async fn say(State(a): S, ask: Ask, b: Bytes) -> Answer {
   if no || words.is_empty() {
     return Ok(ask.answer().toast("That message was not taken. Your words are back in the box.").refused().send());
   }
-  let id = if again { a.world().last } else { a.say(me(&ask), &words, &key) };
+  let id = if again { a.world_read().last } else { a.say(me(&ask), &words, &key) };
   if words.starts_with("/ask") {
     let a = a.clone();
     tokio::spawn(async move {
@@ -369,7 +401,7 @@ async fn say(State(a): S, ask: Ask, b: Bytes) -> Answer {
     return Ok(Redirect::to("/thread").into_response());
   }
   let html = {
-    let w = a.world();
+    let w = a.world_read();
     let x = w.lines.iter().find(|x| x.id == id).ok_or(StatusCode::NOT_FOUND)?;
     a.line(&ask, x)
   };
@@ -378,14 +410,14 @@ async fn say(State(a): S, ask: Ask, b: Bytes) -> Answer {
 
 async fn table(State(a): S, ask: Ask) -> Response {
   let n = ask.query("rows").parse::<usize>().unwrap_or(1000).min(10_000);
-  if a.world().rows.is_empty() || !ask.query("rows").is_empty() {
+  if a.world_read().rows.is_empty() || !ask.query("rows").is_empty() {
     a.world().fill(n)
   }
   a.page(&ask, "/table", "Table", a.table(&ask))
 }
 impl App {
   fn table(&self, ask: &Ask) -> View {
-    let w = self.world();
+    let w = self.world_read();
     ask.view(
       "table",
       &TablePage {
@@ -468,7 +500,7 @@ async fn sale(State(a): S, Path(id): Path<String>, mut ask: Ask) -> Answer {
   ask.reader = ask.surface.anyone();
   let at = a.sale.at();
   let g = GOODS.iter().find(|g| g.0 == id).ok_or(StatusCode::NOT_FOUND)?;
-  let left = a.world().stock[g.0];
+  let left = a.stock_for(g.0).unwrap_or_else(|| a.world_read().stock[g.0]);
   let main = ask.view(
     "sale",
     &SalePage {
@@ -499,7 +531,9 @@ async fn set_bag(State(a): S, ask: Ask, b: Bytes) -> Response {
       w.bags.get_mut(me(&ask)).unwrap().insert(g.0.into(), left);
       refusal = format!("There are {left} of the {} left, so that is what is in your bag.", g.1.to_lowercase())
     }
-    w.stock.insert(g.0, left - want.min(left));
+    let next_left = left - want.min(left);
+    w.stock.insert(g.0, next_left);
+    a.set_stock_atomic(g.0, next_left);
     drop(w);
     if want != had {
       a.sale.send(g.0)
@@ -516,7 +550,11 @@ async fn chaos(State(a): S, ask: Ask, b: Bytes) -> Response {
   let n = |k: &str| form(&b, k).parse().unwrap_or(0);
   {
     let mut w = a.world();
-    (w.delay, w.refuse, w.others, w.asked) = (n("delay"), n("refuse"), n("others"), 0);
+    let (d, r, o) = (n("delay"), n("refuse"), n("others"));
+    (w.delay, w.refuse, w.others, w.asked) = (d, r, o, 0);
+    a.delay.store(d, Ordering::Relaxed);
+    a.refuse.store(r, Ordering::Relaxed);
+    a.others.store(o, Ordering::Relaxed);
   }
   let may = MAY.iter().find(|m| m.0 == form(&b, "may")).map_or("edit", |m| m.0);
   let from = ask.came_from();
@@ -527,13 +565,13 @@ async fn chaos(State(a): S, ask: Ask, b: Bytes) -> Response {
 async fn others(a: Arc<App>) {
   let mut n = 0u32;
   loop {
-    let rate = a.world().others;
+    let rate = a.others.load(Ordering::Relaxed);
     tokio::time::sleep(Duration::from_millis(if rate == 0 { 200 } else { 100 })).await;
     for _ in 0..if rate > 0 && rate < 10 { u32::from(n.is_multiple_of(10 / rate)) } else { rate / 10 } {
       n = n.wrapping_mul(1_103_515_245).wrapping_add(12_345);
       let pick = (n >> 8) as usize;
       let card = {
-        let w = a.world();
+        let w = a.world_read();
         let l = &w.columns[pick % 3];
         l.get(pick % l.len().max(1)).map(|x| x.id)
       };
@@ -565,8 +603,16 @@ async fn others(a: Arc<App>) {
 }
 
 pub fn routes(_: Surface) -> Router {
+  let w = World::new();
+  let mug = w.stock["mug"];
+  let bowl = w.stock["bowl"];
   let a = Arc::new(App {
-    world: World::new().into(),
+    delay: AtomicU32::new(w.delay),
+    refuse: AtomicU32::new(w.refuse),
+    others: AtomicU32::new(w.others),
+    mug_stock: AtomicU32::new(mug),
+    bowl_stock: AtomicU32::new(bowl),
+    world: w.into(),
     board: Feed::new(512),
     thread: Feed::new(512),
     desk: Feed::new(512),
@@ -605,7 +651,7 @@ pub fn routes(_: Surface) -> Router {
       get(|State(a): S, ask: Ask| async move {
         let b = a.clone();
         a.thread.stream(ask, move |ask, (id, by)| {
-          let w = b.world();
+          let w = b.world_read();
           let x = w.lines.iter().rfind(|x| x.id == *id)?;
           let html = b.line(ask, x);
           Some(ask.answer().by(by).insert("lines", At::End, &html))
@@ -617,7 +663,7 @@ pub fn routes(_: Surface) -> Router {
       get(|State(a): S, ask: Ask| async move {
         let at = a.desk.at();
         let main = {
-          let w = a.world();
+          let w = a.world_read();
           ask.view(
             "desk",
             &DeskPage {
@@ -636,7 +682,7 @@ pub fn routes(_: Surface) -> Router {
       get(|State(a): S, ask: Ask| async move {
         let b = a.clone();
         a.desk.stream(ask, move |ask, moved| {
-          let w = b.world();
+          let w = b.world_read();
           Some(moved.iter().fold(ask.answer().text("worth", &ask.reader.money(&b.worth(ask, &w))), |p, i| {
             p.region(&format!("cell-{i}"), &b.cell(ask, &w, *i as usize))
           }))
@@ -652,7 +698,9 @@ pub fn routes(_: Surface) -> Router {
       get(|State(a): S, mut ask: Ask| async move {
         ask.reader = ask.surface.anyone();
         let b = a.clone();
-        a.sale.stream(ask, move |ask, id| (ask.query("of") == *id).then(|| ask.answer().text("stock", &stock(b.world().stock[id]))))
+        a.sale.stream(ask, move |ask, id| {
+          (ask.query("of") == *id).then(|| ask.answer().text("stock", &stock(b.stock_for(id).unwrap_or_else(|| b.world_read().stock[id]))))
+        })
       }),
     )
     .route("/ledger", get(crate::ledger::page))
@@ -664,7 +712,7 @@ pub fn routes(_: Surface) -> Router {
     .route("/chaos", post(chaos));
   if std::env::var_os("SURFACE_TEST").is_some() {
     app = app
-            .route("/truth", get(|State(a): S| async move { let w = a.world(); serde_json::json!({"columns": w.columns.iter().map(|c| c.iter().map(|x| x.id).collect::<Vec<_>>()).collect::<Vec<_>>(), "stars": w.columns.iter().flatten().filter(|x| x.stars.contains("ada")).map(|x| x.id).collect::<Vec<_>>(), "lines": w.lines.iter().map(|x| x.words.clone()).collect::<Vec<_>>(), "cells": w.cells.iter().map(|c| c.price).collect::<Vec<_>>(), "rows": w.rows.iter().map(|x| x.id).collect::<Vec<_>>(), "watching": a.board.watching() + a.thread.watching() + a.desk.watching() + a.sale.watching(), "now": Reader::now().0}).to_string() }));
+            .route("/truth", get(|State(a): S| async move { let w = a.world_read(); serde_json::json!({"columns": w.columns.iter().map(|c| c.iter().map(|x| x.id).collect::<Vec<_>>()).collect::<Vec<_>>(), "stars": w.columns.iter().flatten().filter(|x| x.stars.contains("ada")).map(|x| x.id).collect::<Vec<_>>(), "lines": w.lines.iter().map(|x| x.words.clone()).collect::<Vec<_>>(), "cells": w.cells.iter().map(|c| c.price).collect::<Vec<_>>(), "rows": w.rows.iter().map(|x| x.id).collect::<Vec<_>>(), "watching": a.board.watching() + a.thread.watching() + a.desk.watching() + a.sale.watching(), "now": Reader::now().0}).to_string() }));
   }
   app.layer(axum::middleware::from_fn(named)).with_state(a)
 }

@@ -110,8 +110,12 @@ impl Sessions {
     self.0.lock().unwrap()
   }
   pub fn of(&self, ask: &Ask) -> Session {
+    let id = ask.cookie(cookie(ask));
+    if id.is_empty() {
+      return Session::default();
+    }
     let mut all = self.all();
-    let Some(s) = all.get_mut(ask.cookie(cookie(ask))).filter(|s| s.seen.elapsed() < IDLE) else { return Session::default() };
+    let Some(s) = all.get_mut(id).filter(|s| s.seen.elapsed() < IDLE) else { return Session::default() };
     s.seen = Instant::now();
     s.clone()
   }
